@@ -1040,6 +1040,11 @@ namespace BetterGhPanel
                 if (_menu.Kind == CanvasMenuKind.Preview && index == CanvasPreviewRows.Values && ShowValuesHasSourceMenu)
                     tail = (PanelOwner.LabelSource == PanelLabelSource.Paired ? "F value" : PanelOwner.LabelSource == PanelLabelSource.PairedAndData ? "F · D" :
                         PanelOwner.LabelSource == PanelLabelSource.Data ? "D value" : "Off") + "…";
+                // Say what each scope draws right now, so an empty Selection doesn't look like a broken preview.
+                if (_menu.Kind == CanvasMenuKind.Preview && index == 0)
+                    tail = _selection.Count == 0 ? "none selected" : _selection.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " selected";
+                else if (_menu.Kind == CanvasMenuKind.Preview && index == 1)
+                    tail = PanelQueryEngine.HasItemFilter(options) || options.BranchPath != null ? "filtered" : "all";
                 if (tail.Length > 0)
                 {
                     using var trailing = new StringFormat(trim) { Alignment = StringAlignment.Far };

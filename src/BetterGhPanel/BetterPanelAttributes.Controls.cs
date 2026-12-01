@@ -368,8 +368,10 @@ namespace BetterGhPanel
         {
             e.Title = "Geometry preview";
             e.Text = CanvasMenu.PreviewLabel(PanelOwner.PreviewMode);
-            e.Description = "Selection: draws selected rows only.\nResults: draws every result and highlights the selection.\nOff: no Panel+ preview.\nItem order labels: " +
+            e.Description = "Selection: draws selected rows only.\nResults: draws every result (all items when nothing is filtered) and highlights the selection.\nOff: no Panel+ preview.\nItem order labels: " +
                 (PanelOwner.ShowItemOrder ? "on" : "off") + ".";
+            if (PanelOwner.PreviewMode == PanelPreviewMode.Selected && _selection.Count == 0)
+                e.Description += "\n\nNothing is selected. Select rows, or choose Results to draw every item.";
             if (PanelOwner.PreviewHiddenReason is string hidden) e.Description += "\n\n" + hidden;
             else if (!string.IsNullOrEmpty(PanelOwner.PreviewStatus)) e.Description += "\n\n" + PanelOwner.PreviewStatus +
                 "\nOversized geometry, unsupported nested types, custom UserData or mesh limits can prevent part of the preview.";
