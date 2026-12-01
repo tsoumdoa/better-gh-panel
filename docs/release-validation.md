@@ -1,5 +1,15 @@
 # Release validation records
 
+## 0.6.7-beta
+
+Adds scope details to the Preview menu (#97): **Selection** shows the selected row count (`none selected` at zero), and **Results** shows `all` when no search, type, invalid-only or path filter is active, or `filtered` otherwise. When Selection has nothing selected, the Preview tooltip points to Results. The trigger was a user report that Show values → F value drew nothing, because the default Selection scope had nothing selected. Also ships the test pruning from #96, which changes no product code.
+
+`npm run check` passed on the release branch: 74 managed tests on each of net48 and net8.0, the packaging test, both runtime builds and the native smoke host compile. The extracted net7.0 and net48 assemblies report `0.6.7-beta+ed9c74dcf3e5a998d5fe20f23b28b73019256c23`.
+
+**No Rhino validation.** The change is menu and tooltip text only. Neither the native fixtures nor a live Rhino session were run. Not exercised: whether the new trailing text fits the Preview menu at 100% and 150% DPI, Mac, and the Windows .NET Framework host.
+
+Artifact source commit: `ed9c74dcf3e5a998d5fe20f23b28b73019256c23`. Archive: `panel-plus-0.6.7-beta-rh8_0-any.yak`. SHA-256: `a8fe2f43d6c2fe6841e577d89b04bcf546b455e91d9f6fa050bdcc9b0b68c8e6`. GitHub prerelease and public Yak publication succeeded. Yak search lists `0.6.7-beta`, and a fresh GitHub asset download matches the archive SHA-256.
+
 ## 0.6.6-beta
 
 Fixes preview failures and raises the preview limits (#93).
