@@ -15,7 +15,7 @@ Created in [T3 Code](https://t3.codes).
 Panel+ is published on Yak as **`panel-plus`** (beta). In Rhino 8, run `PackageManager`, tick **Include pre-releases**, search for `panel-plus` and install. Or close Rhino and run:
 
 ```text
-yak install panel-plus 0.6.6-beta
+yak install panel-plus 0.6.7-beta
 ```
 
 If the earlier `better-gh-panel` package is installed, remove it first so the two copies don't both load. Find **Panel+** in **Params → Util** and connect a tree to **D**. Release notes for every version are on [GitHub Releases](https://github.com/tsoumdoa/better-gh-panel/releases).
@@ -28,13 +28,10 @@ If the earlier `better-gh-panel` package is installed, remove it first so the tw
 
 ## What's new
 
-**[`0.6.6-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.6.6-beta)**
+**[`0.6.7-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.6.7-beta)**
 
-- **Coloured previews no longer hide nearby geometry.** Colour by value and Match / No match colours, and selected rows' wires, no longer cover curves, surfaces or Rhino objects in front of them. They still win over the same geometry's own upstream preview or referenced Rhino object.
-- **Dots stay visible on coloured surfaces.** With colouring on, **Hide dots behind objects** could hide every dot behind its own colour, most often on flat surfaces in Top or elevation views and when zoomed out.
-- **Fixed dots disappearing from every Panel+** when one panel used Match / No match with Show values on and Colour by value off.
-- **Much larger previews.** All Panel+ components share one 4 GiB preview budget (was 64 MiB per panel). Detailed Breps (up to about 16,000 faces), meshes up to 2 million faces, and point clouds and polylines up to a million points now preview. Very fine mesh settings on very large geometry are coarsened instead of dropping the colour. Hidden panels don't use up the budget, and a panel waiting for memory fills in as soon as another frees it.
-- **Validation.** In a live Rhino 8.36 session, a new native fixture passed 33 checks covering large geometry, the shared budget, and coloured fills and selected wires against nearby and coplanar Rhino objects in Top, perspective and grazing views. The other 25 native fixtures gave the same results as 0.6.5 in that session.
+- **The Preview menu says what each scope will draw.** **Selection** shows how many rows are selected (`none selected` at zero), and **Results** shows **all** when nothing is filtered or **filtered** otherwise. Turning on **Show values** with nothing selected no longer looks like a broken preview: choose **Results** to label every item. The Preview tooltip says the same.
+- **Validation.** `npm run check` passed. This release changes menu and tooltip text only, and was not run in Rhino.
 
 See [CHANGELOG](CHANGELOG.md) for earlier releases.
 
