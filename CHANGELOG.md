@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.7-beta
+
+- **The Preview menu says what each scope will draw.** **Selection** shows how many rows are selected (`none selected` at zero), and **Results** shows **all** when nothing is filtered or **filtered** otherwise. Turning on **Show values** with nothing selected no longer looks like a broken preview: choose **Results** to label every item. The Preview tooltip says the same.
+- **Validation.** `npm run check` passed. This release changes menu and tooltip text only, and was not run in Rhino.
+
 ## 0.6.6-beta
 
 - **Coloured previews no longer hide nearby geometry.** Colour by value and Match / No match colours, and selected rows' wires, no longer cover curves, surfaces or Rhino objects in front of them. They still win over the same geometry's own upstream preview or referenced Rhino object.
