@@ -204,34 +204,19 @@ namespace BetterGhPanel.Runtime
             => CopyGeometryChecked(items, units, tolerance, () => true);
 
         internal static PanelGeometryActionResult CopyGeometryChecked(IEnumerable<IGH_Goo?> items, UnitSystem units, double tolerance, Func<bool> current)
-            => CopyGeometryCore(items, units, tolerance, current, () => RhinoDoc.ActiveDoc, null);
-
-        internal static PanelGeometryActionResult CopyGeometryWithCompletion(IEnumerable<IGH_Goo?> items, UnitSystem units,
-            double tolerance, Func<bool> current, Action<PanelGeometryActionResult>? completed)
-            => CopyGeometryCore(items, units, tolerance, current, () => RhinoDoc.ActiveDoc, completed);
+            => CopyGeometryCore(items, units, tolerance, current, null);
 
         internal static PanelGeometryActionResult CopyGeometryWithSnapshot(IEnumerable<IGH_Goo?> items, UnitSystem units,
             double tolerance, Func<bool> current, Func<bool> snapshotCurrent, Action<PanelGeometryActionResult>? completed)
-            => CopyGeometryCore(items, units, tolerance, current, () => RhinoDoc.ActiveDoc, completed, snapshotCurrent: snapshotCurrent);
-
-        internal static PanelGeometryActionResult CopyGeometryWithContext(IEnumerable<IGH_Goo?> items, UnitSystem units, double tolerance,
-            Func<bool> current, Func<RhinoDoc?> activeDocument)
-            => CopyGeometryCore(items, units, tolerance, current, activeDocument, null);
-
-        // Fixture-only observation of the exact archive handed to the production
-        // clipboard writer. The observer runs before the final freshness checks.
-        internal static PanelGeometryActionResult CopyGeometryWithArchiveObserver(IEnumerable<IGH_Goo?> items, UnitSystem units,
-            double tolerance, Action<byte[]> observer)
-            => CopyGeometryCore(items, units, tolerance, () => true, () => RhinoDoc.ActiveDoc, null, observer);
+            => CopyGeometryCore(items, units, tolerance, current, completed, snapshotCurrent);
 
         private static PanelGeometryActionResult CopyGeometryCore(IEnumerable<IGH_Goo?> items, UnitSystem units, double tolerance,
-            Func<bool> current, Func<RhinoDoc?> activeDocument, Action<PanelGeometryActionResult>? completed,
-            Action<byte[]>? archiveObserver = null, Func<bool>? snapshotCurrent = null)
+            Func<bool> current, Action<PanelGeometryActionResult>? completed, Func<bool>? snapshotCurrent = null)
         {
             long generation = ClipboardGeneration.Begin();
             if (!Rhino.Runtime.HostUtils.RunningOnWindows) return Failure("Copy geometry into Rhino is currently supported on Windows only.");
             if (units == UnitSystem.CustomUnits) return Failure("Copy geometry does not yet support custom Rhino model units.");
-            var document = activeDocument();
+            var document = RhinoDoc.ActiveDoc;
             if (document == null) return Failure("No active Rhino document is available for geometry copy.");
             uint documentSerial = document.RuntimeSerialNumber;
             UnitSystem documentUnits = document.ModelUnitSystem;
@@ -241,7 +226,7 @@ namespace BetterGhPanel.Runtime
             var sourceCurrent = current;
             bool ContextCurrent()
             {
-                var active = activeDocument();
+                var active = RhinoDoc.ActiveDoc;
                 return active != null && active.RuntimeSerialNumber == documentSerial && active.ModelUnitSystem == documentUnits &&
                     BitConverter.DoubleToInt64Bits(active.ModelAbsoluteTolerance) == documentTolerance;
             }
@@ -349,7 +334,6 @@ namespace BetterGhPanel.Runtime
                     return Failure(budget.Limited ? "Copy metadata verification limit reached; clipboard was not changed." :
                         "Rhino could not verify all copied metadata (" + metadataError + "); clipboard was not changed.", skipped, exhausted || budget.Limited);
                 }
-                archiveObserver?.Invoke(archive);
                 if (!current()) return Stale();
                 if (!StillCurrent(sources, budget, false, current, out bool limit)) return limit ?
                     Failure("Copy cancelled; source reinspection limit reached; clipboard was not changed.", skipped, true) : Stale();
