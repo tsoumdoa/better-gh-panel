@@ -1,5 +1,15 @@
 # Release validation records
 
+## 0.6.8-beta
+
+Removes unused geometry-copy hooks, a forwarding method, and unread preview mesh counters (#100, #101).
+
+`npm run check` passed 74 managed tests on each of net48 and net8.0, the package test, both runtime builds, and native smoke-host compilation.
+
+The extracted release archive passed **capture-safety** (195 assertions) and **standalone-compatibility** (47 assertions) on Windows with Rhino 8.36 and .NET 8. The default host timed out at startup. A separate safe-mode scheme with explicit registration of built-in Grasshopper objects ran the same fixtures against the archived binaries. **Preview-safety** failed at the oversized geometry budget assertion. The published 0.6.7-beta archive reproduced the same result under the same host (zero preview objects and 3,835,616 retained bytes). Subsequent preview assertions, Mac runtime, and Windows .NET Framework runtime were outside this validation.
+
+Artifact source commit: `ae6424b87416470b19d2b49133335739785a1504`. Archive: `panel-plus-0.6.8-beta-rh8_0-any.yak`. SHA-256: `e604540052058bd63eff15704ae3de0dba073107482b35067d228a6d87f51d21`. Public Yak and GitHub publication succeeded. The downloaded GitHub asset matches the archive SHA-256.
+
 ## 0.6.7-beta
 
 Adds scope details to the Preview menu (#97): **Selection** shows the selected row count (`none selected` at zero), and **Results** shows `all` when no search, type, invalid-only or path filter is active, or `filtered` otherwise. When Selection has nothing selected, the Preview tooltip points to Results. The trigger was a user report that Show values → F value drew nothing, because the default Selection scope had nothing selected. Also ships the test pruning from #96, which changes no product code.
