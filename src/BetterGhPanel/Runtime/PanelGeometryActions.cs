@@ -201,10 +201,7 @@ namespace BetterGhPanel.Runtime
         }
 
         internal static PanelGeometryActionResult CopyGeometry(IEnumerable<IGH_Goo?> items, UnitSystem units, double tolerance)
-            => CopyGeometryChecked(items, units, tolerance, () => true);
-
-        internal static PanelGeometryActionResult CopyGeometryChecked(IEnumerable<IGH_Goo?> items, UnitSystem units, double tolerance, Func<bool> current)
-            => CopyGeometryCore(items, units, tolerance, current, null);
+            => CopyGeometryCore(items, units, tolerance, () => true, null);
 
         internal static PanelGeometryActionResult CopyGeometryWithSnapshot(IEnumerable<IGH_Goo?> items, UnitSystem units,
             double tolerance, Func<bool> current, Func<bool> snapshotCurrent, Action<PanelGeometryActionResult>? completed)
