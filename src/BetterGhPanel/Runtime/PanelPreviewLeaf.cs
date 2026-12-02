@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Threading;
 using Grasshopper;
 using BetterGhPanel.Core;
 using Grasshopper.Kernel;
@@ -25,14 +24,10 @@ namespace BetterGhPanel.Runtime
         internal const int MaxGeneratedBytes = 256 * 1024 * 1024;
         internal const int MaxGeneratedFaces = 1_000_000;
         private const double MaxEdgeRatio = 512, MaxToleranceRatio = 65536;
-        private static int _liveGeneratedMeshes, _generatedMeshBuilds, _generatedMeshAttempts;
         // These public SDK properties were added after the project's 8.0
         // reference assembly. Use them when available in the running host.
         private static readonly PropertyInfo? CloudStyle = typeof(DisplayPipelineAttributes).GetProperty("PointCloudStyle");
         private static readonly PropertyInfo? CloudRadius = typeof(DisplayPipelineAttributes).GetProperty("PointCloudRadius");
-        internal static int LiveGeneratedMeshes => Volatile.Read(ref _liveGeneratedMeshes);
-        internal static int GeneratedMeshBuilds => Volatile.Read(ref _generatedMeshBuilds);
-        internal static int GeneratedMeshAttempts => Volatile.Read(ref _generatedMeshAttempts);
         private readonly object _value;
         private readonly GeometryBase? _owned;
         private readonly Mesh? _boxMesh;
@@ -654,7 +649,7 @@ namespace BetterGhPanel.Runtime
         {
             Mesh[]? meshes = null;
             PanelPreviewMemory.Lease? charge = null;
-            bool limited = false, counted = false;
+            bool limited = false;
             try
             {
                 int requestedDensity = -1;
@@ -681,7 +676,6 @@ namespace BetterGhPanel.Runtime
                 _meshParameters = new MeshingParameters(requested);
                 _meshDensity = requestedDensity;
                 _cacheLimited = true;
-                Interlocked.Increment(ref _generatedMeshAttempts);
                 using var parameters = new MeshingParameters(_meshParameters);
                 // Avoid pathological custom minimum grids and edge lengths before
                 // a native meshing allocation. Compare a private parameter copy
@@ -718,8 +712,6 @@ namespace BetterGhPanel.Runtime
                 }
                 if (meshes == null || meshes.Length == 0 || meshes.Length > PanelNativeGeometry.MaxCollection)
                 { SetMeshUnavailable(true); return; }
-                foreach (var mesh in meshes) if (mesh != null) Interlocked.Increment(ref _liveGeneratedMeshes);
-                counted = true;
                 long bytes = 0, faces = 0;
                 foreach (var mesh in meshes)
                 {
@@ -743,8 +735,7 @@ namespace BetterGhPanel.Runtime
                 if (!current()) return;
                 _generatedMeshes = meshes; _generatedFaces = faceIndices; _cacheLimited = limited;
                 _generatedCharge = charge; charge = null;
-                meshes = null; counted = false; // ownership moved to this entry
-                Interlocked.Increment(ref _generatedMeshBuilds);
+                meshes = null; // ownership moved to this entry
                 SetMeshUnavailable(limited);
             }
             catch (Exception)
@@ -761,7 +752,6 @@ namespace BetterGhPanel.Runtime
                 {
                     if (mesh == null) continue;
                     try { mesh.Dispose(); } catch (Exception) { }
-                    finally { if (counted) Interlocked.Decrement(ref _liveGeneratedMeshes); }
                 }
                 charge?.Dispose();
             }
@@ -814,7 +804,6 @@ namespace BetterGhPanel.Runtime
             foreach (var mesh in meshes)
             {
                 try { mesh.Dispose(); } catch (Exception) { }
-                finally { Interlocked.Decrement(ref _liveGeneratedMeshes); }
             }
         }
 
