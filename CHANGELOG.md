@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.8-beta
+
+- Remove unused geometry-copy hooks and preview counters, and simplify the native smoke fixture entry point (#100, #101).
+
 ## 0.6.7-beta
 
 - **The Preview menu says what each scope will draw.** **Selection** shows how many rows are selected (`none selected` at zero), and **Results** shows **all** when nothing is filtered or **filtered** otherwise. Turning on **Show values** with nothing selected no longer looks like a broken preview: choose **Results** to label every item. The Preview tooltip says the same.
