@@ -1,5 +1,15 @@
 # Release validation records
 
+## 0.6.9-beta
+
+With F connected, clicking **D** or **F** next to **Search in** in the Search mode menu now opens the search box, or the comparison list for value modes (#102). Before, the click only switched the target (or did nothing when it was already picked), so the keys typed next went to Grasshopper. The trigger was a user report.
+
+`npm run check` passed on the release branch: 74 managed tests on each of net48 and net8.0, the packaging test, both runtime builds and the native smoke host compile. The extracted net7.0 and net48 assemblies report `0.6.9-beta+03b75223bc79c946e154774cf1bcf061085cb88c`.
+
+**No Rhino validation.** Neither the native fixtures nor a live Rhino session were run. Not exercised: the click-then-type flow itself, keyboard focus handing over to the search box on Windows and Mac, and the Windows .NET Framework host.
+
+Artifact source commit: `03b75223bc79c946e154774cf1bcf061085cb88c`. Archive: `panel-plus-0.6.9-beta-rh8_0-any.yak`. SHA-256: `db2505f43c7a1163aa326a4a8bfc4746d8580d8a308e34d5f60581c1226431be`. GitHub prerelease and public Yak publication succeeded. Yak search lists `0.6.9-beta`, and a fresh GitHub asset download matches the archive SHA-256.
+
 ## 0.6.8-beta
 
 Removes unused geometry-copy hooks, a forwarding method, and unread preview mesh counters (#100, #101).
