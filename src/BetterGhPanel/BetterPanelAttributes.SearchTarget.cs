@@ -40,19 +40,24 @@ namespace BetterGhPanel
             bool paired = SearchTargetButton(row, paired: true).Contains(point);
             if (paired ? PanelOwner.PairedUnavailableReason != null : !SearchTargetButton(row, paired: false).Contains(point)) return;
             var before = PanelOwner.Session.Options;
-            if (before.SearchPaired == paired) return;
-            var options = before.Clone();
-            options.SearchPaired = paired;
-            if (!PanelOwner.SearchSnapshot(paired).SupportsSearchMode(options.SearchMode))
-            {
-                options.SearchMode = PanelSearchMode.Text;
-                options.DisplayFilterValue = false;
-            }
             _menu.Close();
-            PanelOwner.RecordQueryUndo("Panel+ search input", before, options);
-            _offset = 0;
-            PanelOwner.UpdateSearchTarget(options);
-            PanelOwner.OnPingDocument()?.Modified();
+            if (before.SearchPaired != paired)
+            {
+                var options = before.Clone();
+                options.SearchPaired = paired;
+                if (!PanelOwner.SearchSnapshot(paired).SupportsSearchMode(options.SearchMode))
+                {
+                    options.SearchMode = PanelSearchMode.Text;
+                    options.DisplayFilterValue = false;
+                }
+                PanelOwner.RecordQueryUndo("Panel+ search input", before, options);
+                _offset = 0;
+                PanelOwner.UpdateSearchTarget(options);
+                PanelOwner.OnPingDocument()?.Modified();
+            }
+            // Picking a column means "search it": open the search box so typing goes
+            // straight in, instead of leaving keys to Grasshopper behind a closed menu.
+            EditSearch(canvas);
             canvas.Invalidate();
         }
     }
