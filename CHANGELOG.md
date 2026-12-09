@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.9-beta
+
+- **Search in D / F opens the search box.** With F connected, clicking **D** or **F** next to **Search in** in the Search mode menu now opens the search box (or the comparison list for value modes), so you can type straight away. Before, the click only switched the column and your typing went to Grasshopper.
+- **Validation.** `npm run check` passed. This release changes one menu click, and was not run in Rhino.
+
 ## 0.6.8-beta
 
 - Remove unused geometry-copy hooks and preview counters, and simplify the native smoke fixture entry point (#100, #101).

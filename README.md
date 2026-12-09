@@ -15,7 +15,7 @@ Created in [T3 Code](https://t3.codes).
 Panel+ is published on Yak as **`panel-plus`** (beta). In Rhino 8, run `PackageManager`, tick **Include pre-releases**, search for `panel-plus` and install. Or close Rhino and run:
 
 ```text
-yak install panel-plus 0.6.8-beta
+yak install panel-plus 0.6.9-beta
 ```
 
 If the earlier `better-gh-panel` package is installed, remove it first so the two copies don't both load. Find **Panel+** in **Params → Util** and connect a tree to **D**. Release notes for every version are on [GitHub Releases](https://github.com/tsoumdoa/better-gh-panel/releases).
@@ -28,9 +28,10 @@ If the earlier `better-gh-panel` package is installed, remove it first so the tw
 
 ## What's new
 
-**[`0.6.8-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.6.8-beta)**
+**[`0.6.9-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.6.9-beta)**
 
-- Removes unused geometry-copy hooks, a forwarding method, and unread preview mesh counters. Panel+ retains the existing clipboard checks and mesh budgets.
+- **Search in D / F opens the search box.** With F connected, clicking **D** or **F** next to **Search in** in the Search mode menu now opens the search box (or the comparison list for value modes), so you can type straight away. Before, the click only switched the column and your typing went to Grasshopper.
+- **Validation.** `npm run check` passed. This release changes one menu click, and was not run in Rhino.
 
 See [CHANGELOG](CHANGELOG.md) for earlier releases.
 
