@@ -100,7 +100,8 @@ namespace BetterGhPanel.UI
         private bool[] _paintedRows = Array.Empty<bool>();
         private bool _paintedPrevious, _paintedNext;
         private static readonly CanvasMenuRow NoRow = new CanvasMenuRow(string.Empty) { Enabled = false };
-        private Func<int, CanvasMenuRow> _rowAt = _ => NoRow;
+        private static readonly Func<int, CanvasMenuRow> NoRows = _ => NoRow;
+        private Func<int, CanvasMenuRow> _rowAt = NoRows;
         private int _rowCount;
         // Open-time choices; the row builders read them.
         internal IReadOnlyList<string> Types => _types;
@@ -189,7 +190,7 @@ namespace BetterGhPanel.UI
             _searchChoices = Array.Empty<CanvasChoice<PanelSearchMode>>();
             _branchFilter = string.Empty;
             _branchMatches = null;
-            SetRows(Array.Empty<CanvasMenuRow>());
+            SetRows(NoRows);
         }
         internal bool IsCurrent(PanelSnapshot snapshot) => ReferenceEquals(_snapshot, snapshot);
 
@@ -204,7 +205,7 @@ namespace BetterGhPanel.UI
             HoveredIndex = -1;
             _branchFilter = string.Empty;
             _branchMatches = null;
-            SetRows(Array.Empty<CanvasMenuRow>());
+            SetRows(NoRows);
             if (Kind == CanvasMenuKind.Type)
             {
                 var keys = snapshot.TypeCounts.Keys;

@@ -109,7 +109,7 @@ namespace BetterGhPanel
         }
 
         // Per paint pass: one device pixel in canvas units, and whether the host's
-        // clip is a single rectangle. Panel code narrows it only with rectangles
+        // clip is a single unrotated rectangle. Panel code narrows it only with rectangles
         // (list, frozen column, table cells), so the clip then stays one rectangle.
         private (SizeF Pixel, bool Rectangle) _targetClip;
 
@@ -119,7 +119,10 @@ namespace BetterGhPanel
             graphics.TransformPoints(CoordinateSpace.World, CoordinateSpace.Device, pixel);
             using var clip = graphics.Clip;
             using var identity = new Matrix();
-            bool rectangle = clip.IsInfinite(graphics) || clip.GetRegionScans(identity).Length <= 1;
+            using var transform = graphics.Transform;
+            var elements = transform.Elements;
+            bool rectangle = elements[1] == 0 && elements[2] == 0 &&
+                (clip.IsInfinite(graphics) || clip.GetRegionScans(identity).Length <= 1);
             return (new SizeF(Math.Abs(pixel[1].X - pixel[0].X), Math.Abs(pixel[1].Y - pixel[0].Y)), rectangle);
         }
 

@@ -1325,7 +1325,6 @@ namespace BetterGhPanel
 
         private void ChooseMenu(int index, GH_Canvas canvas)
         {
-            RefreshMenuRows();
             if (index < 0 || index >= _menu.Count) return;
             var row = _menu.Row(index);
             if (row.Enabled) row.Choose?.Invoke(canvas);
