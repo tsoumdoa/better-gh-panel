@@ -54,9 +54,18 @@ namespace BetterGhPanel.Core
     {
         public static readonly IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> Empty =
             new ReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>(new Dictionary<PanelSearchMode, PanelPropertyValue?>());
+        // Captured Boolean scalars share one of two frozen dictionaries. Captured text
+        // scalars share TextScalar's keys; TryGet derives its values from StringValue.
+        internal static readonly IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> BooleanTrue = Single(PanelSearchMode.BooleanValue, PanelPropertyValue.Boolean(true));
+        internal static readonly IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> BooleanFalse = Single(PanelSearchMode.BooleanValue, PanelPropertyValue.Boolean(false));
+        internal static readonly IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> TextScalar =
+            new ReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>(new Dictionary<PanelSearchMode, PanelPropertyValue?> { [PanelSearchMode.TextValue] = null, [PanelSearchMode.CharacterCount] = null });
+        private static IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> Single(PanelSearchMode mode, PanelPropertyValue value) =>
+            new ReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>(new Dictionary<PanelSearchMode, PanelPropertyValue?> { [mode] = value });
         public static IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> Freeze(IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>? values)
         {
             if (values == null || values.Count == 0) return Empty;
+            if (ReferenceEquals(values, TextScalar) || ReferenceEquals(values, BooleanTrue) || ReferenceEquals(values, BooleanFalse)) return values;
             var copy = new Dictionary<PanelSearchMode, PanelPropertyValue?>();
             foreach (var pair in values) copy.Add(pair.Key, pair.Value);
             return new ReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>(copy);
@@ -115,6 +124,12 @@ namespace BetterGhPanel.Core
             };
             if (IsMetadata(mode)) return true;
             if (!row.IsValid || row.IsNull) return false;
+            if (ReferenceEquals(row.Properties, TextScalar) && row.StringValue is string text &&
+                (mode == PanelSearchMode.TextValue || mode == PanelSearchMode.CharacterCount))
+            {
+                value = mode == PanelSearchMode.TextValue ? PanelPropertyValue.String(text) : PanelPropertyValue.Integer(text.Length);
+                return true;
+            }
             var geometry = measured ?? row.GeometryInfo;
             return row.Properties.TryGetValue(mode, out value) || geometry != null && geometry.Properties.TryGetValue(mode, out value);
         }

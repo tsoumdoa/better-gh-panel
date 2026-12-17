@@ -202,7 +202,9 @@ namespace BetterGhPanel.Core
             if (sourceAddresses != null)
             {
                 if (sourceAddresses.Count != rows.Count) throw new ArgumentException("Source addresses must match the rows.", nameof(sourceAddresses));
-                _sourceAddresses = Array.AsReadOnly(new List<PanelSourceAddress>(sourceAddresses).ToArray());
+                var addresses = new PanelSourceAddress[sourceAddresses.Count];
+                for (int i = 0; i < addresses.Length; i++) addresses[i] = sourceAddresses[i];
+                _sourceAddresses = Array.AsReadOnly(addresses);
             }
             var rowCopy = new PanelRow[rows.Count];
             var typeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

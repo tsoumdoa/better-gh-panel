@@ -176,16 +176,8 @@ namespace BetterGhPanel.Runtime
                                 components = new PanelComponents(origin.X, origin.Y, origin.Z, geometryUnits);
                             if (scalar.Available && scalar.IsNumeric) properties = PanelProperties.Empty;
                             else if (scalar.Available)
-                            {
-                                var captured = new Dictionary<PanelSearchMode, PanelPropertyValue?>();
-                                if (stringValue != null)
-                                {
-                                    captured[PanelSearchMode.TextValue] = PanelPropertyValue.String(stringValue);
-                                    captured[PanelSearchMode.CharacterCount] = PanelPropertyValue.Integer(stringValue.Length);
-                                }
-                                else if (inspected.GetType() == typeof(GH_Boolean)) captured[PanelSearchMode.BooleanValue] = PanelPropertyValue.Boolean(display == "True");
-                                properties = captured;
-                            }
+                                properties = stringValue != null ? PanelProperties.TextScalar : inspected.GetType() != typeof(GH_Boolean) ? null :
+                                    display == "True" ? PanelProperties.BooleanTrue : PanelProperties.BooleanFalse;
                             else properties = PanelPropertyCapture.Scalar(inspected, geometryUnits);
                             if (groupSummary != null) properties = new Dictionary<PanelSearchMode, PanelPropertyValue?>
                             {
@@ -200,7 +192,7 @@ namespace BetterGhPanel.Runtime
                             if (capturedGeometry is TextDot || capturedGeometry is TextEntity || capturedGeometry is Leader) stringValue = geometry?.Description;
                             display = geometry?.FormatCompact(PanelUnitConversion.None, PanelUnits.AutomaticDecimals) ?? display;
                         }
-                        capabilities = Capabilities(inspected, validity, capturedGeometry) | (components == null ? PanelSearchCapabilities.None : PanelSearchCapabilities.Components);
+                        capabilities = Capabilities(inspected, validity, capturedGeometry, geometry) | (components == null ? PanelSearchCapabilities.None : PanelSearchCapabilities.Components);
                     }
                     catch (Exception)
                     {
@@ -328,7 +320,8 @@ namespace BetterGhPanel.Runtime
             return true;
         }
 
-        private static PanelSearchCapabilities Capabilities(IGH_Goo? item, PanelValidity validity, GeometryBase? geometry)
+        // BrepInfo and MeshInfo already read IsSolid/IsClosed into the summary's power.
+        private static PanelSearchCapabilities Capabilities(IGH_Goo? item, PanelValidity validity, GeometryBase? geometry, PanelGeometryInfo? info)
         {
             if (item == null) return PanelSearchCapabilities.None;
             Type type = item.GetType();
@@ -341,9 +334,9 @@ namespace BetterGhPanel.Runtime
             if (type == typeof(GH_Rectangle) || type == typeof(GH_Surface)) return PanelSearchCapabilities.Area;
             if (type == typeof(GH_Box)) return PanelSearchCapabilities.Volume | PanelSearchCapabilities.Area;
             if (type == typeof(GH_Brep) && validity == PanelValidity.VerifiedValid && geometry is Brep brep)
-                return PanelSearchCapabilities.Area | (brep.IsSolid ? PanelSearchCapabilities.Volume : PanelSearchCapabilities.None);
+                return PanelSearchCapabilities.Area | ((info != null ? info.Power == 3 : brep.IsSolid) ? PanelSearchCapabilities.Volume : PanelSearchCapabilities.None);
             if (type == typeof(GH_Mesh) && validity == PanelValidity.VerifiedValid && geometry is Mesh mesh)
-                return PanelSearchCapabilities.Area | (mesh.IsClosed ? PanelSearchCapabilities.Volume : PanelSearchCapabilities.None);
+                return PanelSearchCapabilities.Area | ((info != null ? info.Power == 3 : mesh.IsClosed) ? PanelSearchCapabilities.Volume : PanelSearchCapabilities.None);
             return PanelSearchCapabilities.None;
         }
 

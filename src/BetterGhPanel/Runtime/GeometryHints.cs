@@ -214,7 +214,7 @@ namespace BetterGhPanel.Runtime
                     var summary = surface ? SurfaceInfo(brep, units) : BrepInfo(brep, units);
                     string? surfaceShape = brep.Faces.Count == 1 ? (brep.Faces[0].IsPlanar() ? "planar" : "nonplanar") : null;
                     string? surfaceDetails = surfaceShape == null ? null : "Planarity: " + (surfaceShape == "planar" ? "Planar" : "Nonplanar");
-                    if (surface || !brep.IsSolid) return Area(summary, brep, units, surfaceShape, surfaceDetails);
+                    if (surface || summary.Power != 3) return Area(summary, brep, units, surfaceShape, surfaceDetails);
                     using (var mass = VolumeMassProperties.Compute(brep, true, false, false, false))
                     using (var area = AreaMassProperties.Compute(brep, true, false, false, false))
                         return SolidMetric(summary, mass?.Volume, area?.Area, units, surfaceShape, surfaceDetails);
@@ -222,7 +222,7 @@ namespace BetterGhPanel.Runtime
                     var meshSummary = MeshInfo(mesh, units);
                     using (var area = AreaMassProperties.Compute(mesh, true, false, false, false))
                     {
-                        if (!mesh.IsClosed)
+                        if (meshSummary.Power != 3)
                             return area == null ? null : Metric(meshSummary, area.Area, 2, units, "Area", "A");
                         using (var mass = VolumeMassProperties.Compute(mesh, true, false, false, false))
                             return SolidMetric(meshSummary, mass?.Volume, area?.Area, units);

@@ -10,18 +10,20 @@ namespace BetterGhPanel.Runtime
     // property getters, arbitrary ToString calls, or retained native objects.
     internal static class PanelPropertyCapture
     {
-        internal static Dictionary<PanelSearchMode, PanelPropertyValue?> Scalar(IGH_Goo goo, string units)
+        internal static Dictionary<PanelSearchMode, PanelPropertyValue?>? Scalar(IGH_Goo goo, string units)
         {
-            var values = new Dictionary<PanelSearchMode, PanelPropertyValue?>();
-            void N(PanelSearchMode mode, double value, int power = 0) => values[mode] = PanelPropertyValue.Numeric(value, power, units);
-            void I(PanelSearchMode mode, int value) => values[mode] = PanelPropertyValue.Integer(value);
+            // Most holders have no scalar properties; allocate only when one is found.
+            Dictionary<PanelSearchMode, PanelPropertyValue?>? values = null;
+            Dictionary<PanelSearchMode, PanelPropertyValue?> V() => values ??= new Dictionary<PanelSearchMode, PanelPropertyValue?>();
+            void N(PanelSearchMode mode, double value, int power = 0) => V()[mode] = PanelPropertyValue.Numeric(value, power, units);
+            void I(PanelSearchMode mode, int value) => V()[mode] = PanelPropertyValue.Integer(value);
             Type type = goo.GetType();
             if (type == typeof(GH_Vector)) N(PanelSearchMode.Magnitude, ((GH_Vector)goo).Value.Length, 1);
             else if (type == typeof(GH_Colour))
             {
                 var colour = ((GH_Colour)goo).Value;
                 I(PanelSearchMode.Red, colour.R); I(PanelSearchMode.Green, colour.G); I(PanelSearchMode.Blue, colour.B); I(PanelSearchMode.Alpha, colour.A);
-                if (colour.IsNamedColor) values[PanelSearchMode.ColourName] = PanelPropertyValue.String(colour.Name);
+                if (colour.IsNamedColor) V()[PanelSearchMode.ColourName] = PanelPropertyValue.String(colour.Name);
             }
             else if (type == typeof(GH_Interval))
             { var d = ((GH_Interval)goo).Value; N(PanelSearchMode.DomainStart, d.T0); N(PanelSearchMode.DomainEnd, d.T1); }
@@ -32,19 +34,19 @@ namespace BetterGhPanel.Runtime
             }
             else if (type == typeof(GH_Time))
             {
-                var date = ((GH_Time)goo).Value; values[PanelSearchMode.DateTime] = PanelPropertyValue.Time(date);
+                var date = ((GH_Time)goo).Value; V()[PanelSearchMode.DateTime] = PanelPropertyValue.Time(date);
                 I(PanelSearchMode.Year, date.Year); I(PanelSearchMode.Month, date.Month); I(PanelSearchMode.Day, date.Day);
                 I(PanelSearchMode.Hour, date.Hour); I(PanelSearchMode.Minute, date.Minute); I(PanelSearchMode.Second, date.Second);
             }
-            else if (type == typeof(GH_Guid)) values[PanelSearchMode.GuidValue] = PanelPropertyValue.String(((GH_Guid)goo).Value.ToString("D"));
-            else if (type == typeof(GH_Line)) Analytic(values, 1, false, "Linear");
+            else if (type == typeof(GH_Guid)) V()[PanelSearchMode.GuidValue] = PanelPropertyValue.String(((GH_Guid)goo).Value.ToString("D"));
+            else if (type == typeof(GH_Line)) Analytic(V(), 1, false, "Linear");
             else if (type == typeof(GH_Arc))
             {
-                var arc = ((GH_Arc)goo).Value; Analytic(values, 2, arc.IsCircle, arc.IsCircle ? "Circle" : "Arc");
+                var arc = ((GH_Arc)goo).Value; Analytic(V(), 2, arc.IsCircle, arc.IsCircle ? "Circle" : "Arc");
                 N(PanelSearchMode.Radius, arc.Radius, 1); N(PanelSearchMode.Angle, arc.Angle, -1);
             }
             else if (type == typeof(GH_Circle))
-            { Analytic(values, 2, true, "Circle"); N(PanelSearchMode.Radius, ((GH_Circle)goo).Value.Radius, 1); }
+            { Analytic(V(), 2, true, "Circle"); N(PanelSearchMode.Radius, ((GH_Circle)goo).Value.Radius, 1); }
             else if (type == typeof(GH_Rectangle))
             {
                 var rect = ((GH_Rectangle)goo).Value;
@@ -144,7 +146,7 @@ namespace BetterGhPanel.Runtime
             {
                 I(PanelSearchMode.FaceCount, brep.Faces.Count);
                 if (!surface)
-                { B(PanelSearchMode.Solid, brep.IsSolid); B(PanelSearchMode.Closed, brep.IsSolid); I(PanelSearchMode.EdgeCount, brep.Edges.Count); I(PanelSearchMode.VertexCount, brep.Vertices.Count); }
+                { bool solid = brep.IsSolid; B(PanelSearchMode.Solid, solid); B(PanelSearchMode.Closed, solid); I(PanelSearchMode.EdgeCount, brep.Edges.Count); I(PanelSearchMode.VertexCount, brep.Vertices.Count); }
                 if (brep.Faces.Count == 1)
                 {
                     if (surface)
@@ -155,9 +157,9 @@ namespace BetterGhPanel.Runtime
             else if (geometry is Mesh mesh)
             { B(PanelSearchMode.Closed, mesh.IsClosed); I(PanelSearchMode.VertexCount, mesh.Vertices.Count); I(PanelSearchMode.FaceCount, mesh.Faces.Count); }
             else if (geometry is SubD subd)
-            { B(PanelSearchMode.Solid, subd.IsSolid); B(PanelSearchMode.Closed, subd.IsSolid); I(PanelSearchMode.VertexCount, subd.Vertices.Count); I(PanelSearchMode.EdgeCount, subd.Edges.Count); I(PanelSearchMode.FaceCount, subd.Faces.Count); }
+            { bool solid = subd.IsSolid; B(PanelSearchMode.Solid, solid); B(PanelSearchMode.Closed, solid); I(PanelSearchMode.VertexCount, subd.Vertices.Count); I(PanelSearchMode.EdgeCount, subd.Edges.Count); I(PanelSearchMode.FaceCount, subd.Faces.Count); }
             else if (geometry is Extrusion extrusion)
-            { B(PanelSearchMode.Solid, extrusion.IsSolid); B(PanelSearchMode.Closed, extrusion.IsSolid); I(PanelSearchMode.ProfileCount, extrusion.ProfileCount); N(PanelSearchMode.Height, extrusion.PathStart.DistanceTo(extrusion.PathEnd), 1); }
+            { bool solid = extrusion.IsSolid; B(PanelSearchMode.Solid, solid); B(PanelSearchMode.Closed, solid); I(PanelSearchMode.ProfileCount, extrusion.ProfileCount); N(PanelSearchMode.Height, extrusion.PathStart.DistanceTo(extrusion.PathEnd), 1); }
             else if (geometry is PointCloud cloud) I(PanelSearchMode.PointCount, cloud.Count);
             return values;
         }
