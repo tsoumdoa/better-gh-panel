@@ -11,32 +11,14 @@ namespace BetterGhPanel.Core
     public sealed class PanelColumnSortKeys
     {
         private readonly Func<int, PanelRow?> _rowAt;
-        private readonly Func<PanelSnapshot, IReadOnlyList<int>, IEnumerable<PanelRow?>>? _groupRows;
-        internal PanelColumnSortKeys(IReadOnlyDictionary<int, PanelRow?> rows) =>
-            _rowAt = position => rows.TryGetValue(position, out var row) ? row : null;
+        private readonly Func<PanelSnapshot, IReadOnlyList<int>, IEnumerable<PanelRow?>> _groupRows;
         // Runtime providers close over immutable snapshots and pairing identities only.
         // They are evaluated by the cooperative query, never by header input handlers.
         internal PanelColumnSortKeys(Func<int, PanelRow?> rowAt,
             Func<PanelSnapshot, IReadOnlyList<int>, IEnumerable<PanelRow?>> groupRows)
         { _rowAt = rowAt; _groupRows = groupRows; }
         internal PanelRow? RowAt(int position) => _rowAt(position);
-        internal IEnumerable<PanelRow?> GroupRows(PanelSnapshot snapshot, IReadOnlyList<int> members) =>
-            _groupRows != null ? _groupRows(snapshot, members) : members.Select(_rowAt);
-        internal int Compare(int left, int right, bool descending)
-        {
-            var a = _rowAt(left);
-            var b = _rowAt(right);
-            bool missingA = a == null || a.IsNull, missingB = b == null || b.IsNull;
-            if (missingA != missingB) return missingA ? 1 : -1;
-            if (missingA) return left.CompareTo(right);
-            bool numericA = Finite(a!), numericB = Finite(b!);
-            if (numericA != numericB) return numericA ? -1 : 1;
-            int comparison = numericA ? a!.NumericValue!.Value.CompareTo(b!.NumericValue!.Value) :
-                StringComparer.OrdinalIgnoreCase.Compare(a!.DisplayValue, b!.DisplayValue);
-            return comparison == 0 ? left.CompareTo(right) : descending ? -comparison : comparison;
-        }
-        private static bool Finite(PanelRow row) => row.IsValid && row.NumericValue.HasValue &&
-            !double.IsNaN(row.NumericValue.Value) && !double.IsInfinity(row.NumericValue.Value);
+        internal IEnumerable<PanelRow?> GroupRows(PanelSnapshot snapshot, IReadOnlyList<int> members) => _groupRows(snapshot, members);
     }
 
     /// <summary>A non-D row's identity shared across independently paired columns.</summary>

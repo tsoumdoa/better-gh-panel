@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -19,9 +18,9 @@ namespace BetterGhPanel.Core
         private readonly double _roundUpFactor;
         private readonly bool _paired;
         private readonly PanelFormula? _formula;
-        private readonly Dictionary<PanelGroupKey, bool> _groupMatches = new Dictionary<PanelGroupKey, bool>();
-        private readonly Queue<PanelGroupKey> _groupMatchOrder = new Queue<PanelGroupKey>();
-        private const int MaxCachedGroupMatches = 16384;
+        // Rows of one repeated group share a single display string, so match it once.
+        private string? _matchedText;
+        private bool _textMatches;
 
         internal PanelSearchFilter(PanelQueryOptions options)
         {
@@ -88,23 +87,12 @@ namespace BetterGhPanel.Core
             {
                 token.ThrowIfCancellationRequested();
                 if (_regexBudget!.ElapsedMilliseconds >= 2000) throw RegexTooSlow();
-                var value = DisplayText(row, conversion, measured);
-                if (TryGroupMatch(value, out bool cached)) return cached;
-                try
-                {
-                    bool match = _regex.IsMatch(value.ToString());
-                    RememberGroupMatch(value, match);
-                    return match;
-                }
+                try { return MatchesText(DisplayText(row, conversion, measured)); }
                 catch (RegexMatchTimeoutException) { throw RegexTooSlow(); }
             }
             if (_comparison == null)
             {
-                var value = DisplayText(row, conversion, measured);
-                bool matches;
-                if (TryGroupMatch(value, out bool cached)) matches = cached;
-                else { matches = value.Contains(_text); RememberGroupMatch(value, matches); }
-                return matches ||
+                return MatchesText(DisplayText(row, conversion, measured)) ||
                     Contains(row.Path, _text) || Contains(row.TypeName, _text);
             }
             if (!IsGeometry)
@@ -114,32 +102,23 @@ namespace BetterGhPanel.Core
             return PanelFilterValue.TryGeometryValue(row, _mode, conversion, measured, out double geometryValue) && ComparePresented(geometryValue, _roundUpFactor);
         }
 
-        private PanelText DisplayText(PanelRow row, PanelUnitConversion conversion, PanelGeometryInfo? measured) =>
+        private bool MatchesText(string text)
+        {
+            if (ReferenceEquals(text, _matchedText)) return _textMatches;
+            _textMatches = _regex?.IsMatch(text) ?? Contains(text, _text);
+            _matchedText = text;
+            return _textMatches;
+        }
+
+        private string DisplayText(PanelRow row, PanelUnitConversion conversion, PanelGeometryInfo? measured) =>
             _paired && row.IsValid && !row.IsNull && row.NumericValue.HasValue
-                ? new PanelText(PanelTableText.Value(row, conversion, _decimals, _roundUpFactor))
-                : PanelValuePresentation.DisplayText(row, conversion, _decimals, measured, _roundUpFactor, _formula);
+                ? PanelTableText.Value(row, conversion, _decimals, _roundUpFactor)
+                : PanelValuePresentation.FormatDisplay(row, conversion, _decimals, measured, _roundUpFactor, _formula);
 
         private bool ComparePresented(double value, double factor)
         {
             value = PanelUnits.Transform(value, PanelUnitConversion.None, factor, _decimals, _formula);
             return IsFinite(value) && _comparison!(value);
-        }
-
-        private void RememberGroupMatch(PanelText value, bool match)
-        {
-            var key = value.GroupKey;
-            if (!key.HasValue) return;
-            if (_groupMatches.Count == MaxCachedGroupMatches) _groupMatches.Remove(_groupMatchOrder.Dequeue());
-            _groupMatches.Add(key.Value, match);
-            _groupMatchOrder.Enqueue(key.Value);
-        }
-
-        private bool TryGroupMatch(PanelText value, out bool match)
-        {
-            var key = value.GroupKey;
-            if (key.HasValue && _groupMatches.TryGetValue(key.Value, out match)) return true;
-            match = false;
-            return false;
         }
 
         private static ArgumentException RegexTooSlow() => new ArgumentException("Regular expression took too long. Simplify the pattern and try again.");

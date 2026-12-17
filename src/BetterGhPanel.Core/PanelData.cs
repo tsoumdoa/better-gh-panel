@@ -22,66 +22,21 @@ namespace BetterGhPanel.Core
         public string Units { get; }
     }
 
-    /// <summary>Captured group name and direct count, with optional bounded formatted-text retention.</summary>
+    /// <summary>Captured group name and direct count. Capture shares one summary per group.</summary>
     public sealed class PanelGroupSummary
     {
-        private readonly string _name;
-        private readonly int _count;
-        private readonly string _prefix, _suffix;
-        private readonly string? _retainedText;
-        private WeakReference<string>? _transientText, _transientInvalidText;
-        private int _hash, _invalidHash;
-        private volatile bool _hasHash, _hasInvalidHash;
-
-        public PanelGroupSummary(string? name, int count, bool retainFormattedText)
+        public PanelGroupSummary(string? name, int count)
         {
             if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
-            _name = name ?? string.Empty;
-            _count = count;
-            _prefix = count == 0 ? "Empty Group" : "Group";
-            _suffix = count == 0 ? "" : " with " + count.ToString(System.Globalization.CultureInfo.InvariantCulture) +
-                (count == 1 ? " object" : " objects");
-            if (retainFormattedText) _retainedText = FormatCore();
+            Name = name ?? string.Empty;
+            Count = count;
+            Text = string.Concat(count == 0 ? "Empty Group" : "Group", Name.Length == 0 ? "" : " (", Name, Name.Length == 0 ? "" : ")",
+                count == 0 ? "" : " with " + count.ToString(System.Globalization.CultureInfo.InvariantCulture) + (count == 1 ? " object" : " objects"));
         }
 
-        public string Name => _name;
-        public int Count => _count;
-        public string Format() => Format(false);
-        internal string Format(bool invalid)
-        {
-            if (!invalid && _retainedText != null) return _retainedText;
-            var weak = invalid ? _transientInvalidText : _transientText;
-            if (weak != null && weak.TryGetTarget(out string? cached)) return cached;
-            string text = FormatCore(invalid);
-            // Weak references allow immediate repeated display/copy to reuse one
-            // allocation without adding to the capture's retained-text budget.
-            if (invalid) _transientInvalidText = new WeakReference<string>(text);
-            else _transientText = new WeakReference<string>(text);
-            return text;
-        }
-        private string FormatCore(bool invalid = false) => string.Concat(invalid ? "Invalid · " : "", _prefix,
-            _name.Length == 0 ? "" : " (", _name, _name.Length == 0 ? "" : ")", _suffix);
-
-        internal string Part(int index, bool invalid) => index switch
-        {
-            0 => invalid ? "Invalid · " : "",
-            1 => _prefix,
-            2 => _name.Length == 0 ? "" : " (",
-            3 => _name,
-            4 => _name.Length == 0 ? "" : ")",
-            5 => _suffix,
-            _ => ""
-        };
-
-        internal int Hash(bool invalid)
-        {
-            if (invalid ? _hasInvalidHash : _hasHash) return invalid ? _invalidHash : _hash;
-            int hash = PanelText.HashParts(new PanelText(this, invalid));
-            if (invalid) { _invalidHash = hash; _hasInvalidHash = true; }
-            else { _hash = hash; _hasHash = true; }
-            return hash;
-        }
-        internal PanelGroupKey Key(bool invalid) => new PanelGroupKey(_name, _count, invalid);
+        public string Name { get; }
+        public int Count { get; }
+        public string Text { get; }
     }
 
     /// <summary>A lightweight presentation record. It never contains a live Rhino object.</summary>
@@ -127,7 +82,7 @@ namespace BetterGhPanel.Core
         private readonly string _displayValue;
         private readonly PanelGroupSummary? _groupSummary;
         internal PanelGroupSummary? GroupSummary => _groupSummary;
-        public string DisplayValue => _groupSummary?.Format() ?? _displayValue;
+        public string DisplayValue => _groupSummary?.Text ?? _displayValue;
         public double? NumericValue { get; }
         public double? RawNumericValue { get; }
         public PanelComponents? Components { get; }
@@ -185,11 +140,6 @@ namespace BetterGhPanel.Core
 
         public PanelSnapshot(IReadOnlyList<PanelRow> rows, IReadOnlyList<PanelBranch> branches,
             PanelUnitConversion unitConversion, IReadOnlyList<PanelSourceAddress>? sourceAddresses, int inspectionVisitCount)
-            : this(rows, branches, unitConversion, sourceAddresses, inspectionVisitCount, 0, 0) { }
-
-        public PanelSnapshot(IReadOnlyList<PanelRow> rows, IReadOnlyList<PanelBranch> branches,
-            PanelUnitConversion unitConversion, IReadOnlyList<PanelSourceAddress>? sourceAddresses, int inspectionVisitCount,
-            int retainedGroupSummaryBytes, int cachedGroupSummaryCount)
         {
             if (rows == null) throw new ArgumentNullException(nameof(rows));
             if (branches == null) throw new ArgumentNullException(nameof(branches));
@@ -235,8 +185,6 @@ namespace BetterGhPanel.Core
             }
             UnitConversion = unitConversion;
             InspectionVisitCount = inspectionVisitCount;
-            RetainedGroupSummaryBytes = retainedGroupSummaryBytes;
-            CachedGroupSummaryCount = cachedGroupSummaryCount;
             HasMeasurableGeometry = hasMeasurableGeometry;
             HasGeometryMetrics = hasGeometryMetrics;
             CommonGeometryMetric = mixedMetrics ? null : commonMetric;
@@ -261,9 +209,6 @@ namespace BetterGhPanel.Core
         public int UnavailableTypeIdentityCount { get; }
         /// <summary>Bounded capture graph visits, for diagnostics and performance verification.</summary>
         public int InspectionVisitCount { get; }
-        /// <summary>Estimated retained formatted group-text bytes and identity-cache entries for this capture.</summary>
-        public int RetainedGroupSummaryBytes { get; }
-        public int CachedGroupSummaryCount { get; }
         /// <summary>Reports choices for this input only. A caller must retain an already saved unavailable mode.</summary>
         public bool SupportsSearchMode(PanelSearchMode mode) => mode switch
         {
@@ -467,10 +412,10 @@ namespace BetterGhPanel.Core
         public int StatDecimals { get; internal set; } = PanelUnits.AutomaticDecimals;
         internal Dictionary<Guid, IReadOnlyDictionary<string, PanelBranchStats>> ColumnBranchStats { get; } = new Dictionary<Guid, IReadOnlyDictionary<string, PanelBranchStats>>();
         internal Dictionary<Guid, PanelTableColumnSummary> TableSummaries { get; } = new Dictionary<Guid, PanelTableColumnSummary>();
-        private readonly PanelResultPositionIndex _viewIndices;
+        private readonly int[] _viewIndices;
         private readonly HashSet<string> _branchPaths;
 
-        internal PanelQueryResult(PanelSnapshot snapshot, int[] rowPositions, PanelResultPositionIndex viewIndices,
+        internal PanelQueryResult(PanelSnapshot snapshot, int[] rowPositions, int[] viewIndices,
             PanelStatistics statistics, List<string> orderedBranches, HashSet<string> branchPaths,
             PanelViewIndex viewIndex, PanelDisplaySetResult? displaySet = null,
             Dictionary<int, PanelPropertyValue?>? outputValues = null, PanelDataWarnings? warnings = null, bool hasFormulaValues = false)
@@ -492,7 +437,11 @@ namespace BetterGhPanel.Core
         /// <summary>Positions in Snapshot.Rows, retaining each row's original tree address.</summary>
         public IReadOnlyList<int> RowPositions { get; }
         /// <summary>Finds a visible source position in this result's view order.</summary>
-        public bool TryGetViewIndex(int position, out int index) => _viewIndices.TryGet(position, out index);
+        public bool TryGetViewIndex(int position, out int index)
+        {
+            index = (uint)position < (uint)_viewIndices.Length ? _viewIndices[position] - 1 : -1;
+            return index >= 0;
+        }
         public PanelStatistics Statistics { get; }
         public PanelDataWarnings Warnings { get; }
         /// <summary>Matching paths, including empty branches when no item filter is active.</summary>

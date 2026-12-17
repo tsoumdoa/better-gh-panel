@@ -11,6 +11,7 @@ namespace BetterGhPanel.Core
         private const int ClockStride = 32;
         private IEnumerator<PanelQueryResult?>? _steps;
         private Func<bool, bool>? _shouldYield;
+        private bool _timed;
 
         internal PanelQueryWork(Func<PanelQueryWork, IEnumerator<PanelQueryResult?>> createSteps) => _steps = createSteps(this);
 
@@ -26,26 +27,31 @@ namespace BetterGhPanel.Core
             bool expired = false;
             // Reading the clock costs more than a typical row step, so sample it every
             // ClockStride steps and before every slow one; once expired, every later check yields.
-            return TryAdvance(slow => expired || (slow || calls++ % ClockStride == 0) && (expired = clock.Elapsed >= budget));
+            return TryAdvance(slow => expired || (slow || calls++ % ClockStride == 0) && (expired = clock.Elapsed >= budget), timed: true);
         }
 
         // A deterministic yield policy lets tests exercise handoff at every phase
         // without depending on machine speed or sleeping to exhaust a wall-clock budget.
-        internal bool TryComplete(Func<bool> shouldYield) => TryAdvance(_ => shouldYield());
+        internal bool TryComplete(Func<bool> shouldYield) => TryAdvance(_ => shouldYield(), timed: false);
 
-        private bool TryAdvance(Func<bool, bool> shouldYield)
+        private bool TryAdvance(Func<bool, bool> shouldYield, bool timed)
         {
             if (Result != null) return true;
             if (_steps == null) throw new ObjectDisposedException(nameof(PanelQueryWork));
             if (shouldYield(false)) return false;
             _shouldYield = shouldYield;
+            _timed = timed;
             try { return Advance(); }
             finally { _shouldYield = null; }
         }
 
         // Background completion bypasses clocks and iterator handoffs, retaining
-        // the throughput of the ordinary scan and merge loops.
+        // the throughput of the ordinary scan loops.
         internal bool ShouldYield(bool beforeSlowStep = false) => _shouldYield != null && _shouldYield(beforeSlowStep);
+
+        // A step that cannot pause and can outlast any UI budget always leaves a timed
+        // slice for the background. Deterministic test policies still decide for themselves.
+        internal bool ShouldYieldBeforeLongStep() => _shouldYield != null && (_timed || _shouldYield(true));
 
         public PanelQueryResult Complete()
         {
