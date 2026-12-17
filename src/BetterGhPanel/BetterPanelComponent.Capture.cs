@@ -24,7 +24,8 @@ namespace BetterGhPanel
         private PreparedMeasurement<PanelGeometryInfo>? PrepareGeometrySource(IGH_Goo? holder,
             CapturedMeasurementSource? capture, Func<bool> current)
         {
-            if (capture == null || capture.Geometry == null || !capture.Leaf.Trusted || !capture.Leaf.HasReference) return null;
+            if (capture == null || capture.Geometry == null || !capture.Leaf.Trusted || !capture.Leaf.HasReference ||
+                !Rhino.RhinoMath.IsValidDouble(_geometryTolerance)) return null;
             var source = capture.Geometry;
             try
             {
