@@ -110,7 +110,7 @@ namespace BetterGhPanel
                 Instances.ActiveCanvas?.Invalidate();
             });
 
-        // A view-only change with its own undo record: undo and redo re-apply it
+        // A setting change with its own undo record: undo and redo re-apply it
         // without reloading the component or discarding its selection.
         private void ChangeSetting<T>(string name, T before, T after, Action<BetterPanelComponent, T> apply)
         {
@@ -149,30 +149,35 @@ namespace BetterGhPanel
             internal bool Fit;
             internal TableViewState(bool split, float scale, bool fit = false) { Split = split; Scale = scale; Fit = fit; }
         }
-        // The table view still waiting for its one-time width fit at the next paint.
+        // The table view still waiting for its one-time width fit, and whether the next
+        // paint may run it. Pressing the resize grip only pauses the fit; a real resize
+        // cancels it, also for redo.
         private TableViewState? _fittingTableState;
         private bool _tableWidthFitted;
-        internal bool TableFitPending => _fittingTableState != null;
-        internal void CancelTableFit()
-        {
-            if (_fittingTableState != null) _fittingTableState.Fit = false;
-            _fittingTableState = null;
-        }
+        internal bool TableFitPending { get; private set; }
+        internal void PauseTableFit() => TableFitPending = false;
         internal void FitTableWidth(float desired)
         {
             TableWidthScale = Math.Max(1, Math.Min(2, desired / CanvasWidth));
             _tableWidthFitted = true;
-            if (_fittingTableState != null) { _fittingTableState.Scale = TableWidthScale; _fittingTableState.Fit = false; }
-            _fittingTableState = null;
+            if (_fittingTableState != null) _fittingTableState.Scale = TableWidthScale;
+            CancelTableFit();
             Attributes.ExpireLayout();
             OnPingDocument()?.Modified();
+        }
+        private void CancelTableFit()
+        {
+            if (_fittingTableState != null) _fittingTableState.Fit = false;
+            _fittingTableState = null;
+            TableFitPending = false;
         }
         private void RestoreTableView(TableViewState state)
         {
             _fittingTableState = null;
+            TableFitPending = false;
             TableWidthScale = state.Scale;
             ApplyPanelSplit(state.Split);
-            if (state.Split && state.Fit) _fittingTableState = state;
+            if (state.Split && state.Fit) { _fittingTableState = state; TableFitPending = true; }
         }
         internal int TrimDepth { get; private set; }
         internal bool FlattenTree { get; private set; }
@@ -746,6 +751,7 @@ namespace BetterGhPanel
             reader.TryGetSingle("PanelTableWidthScale", ref tableScale);
             TableWidthScale = float.IsNaN(tableScale) || float.IsInfinity(tableScale) ? 2 : Math.Max(1, Math.Min(2, tableScale));
             _fittingTableState = null;
+            TableFitPending = false;
             CanvasDisplay = ReadEnum(reader, "PanelDisplay", CanvasPanelDisplay.Full);
             PanelMinimized = ReadBool(reader, "PanelMinimized");
             PanelSplit = ReadBool(reader, "PanelSplit");

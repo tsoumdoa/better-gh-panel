@@ -22,7 +22,7 @@ namespace BetterGhPanel
         // "D: 1 filter ×" chip (59 units; 300-wide panels keep the 48 minimum).
         private float UnitsWidth(float panelWidth) => Math.Max(48, Math.Min(_unitsWidth, panelWidth - 263));
 
-        // Computes the immutable fixed-control layout and, in the original
+        // Computes the fixed-control layout and, in the original
         // calculation order, updates the list rectangle, _warningsHeight and
         // _singleLineFooter. This helper deliberately includes those layout side effects.
         private PanelLayout ComputePanelLayout()
