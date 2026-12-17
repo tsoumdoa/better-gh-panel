@@ -129,7 +129,10 @@ namespace BetterGhPanel.Runtime
             var anchor = entry.Leaves.Count == 1 ? entry.Leaves[0].Anchor(current) : entry.Bounds.Center;
             if (current()) _orderLabels.Add(entry.Order, entry.Position, anchor, entry.Bounds);
         }
-        private readonly BoundsIndex _bounds = new BoundsIndex();
+        // Every entry's bounds are valid. A removal only marks the union stale; the
+        // next ClippingBox read recomputes it once rather than on every eviction.
+        private BoundingBox _bounds = BoundingBox.Empty;
+        private bool _boundsStale;
         private Action<int, object>? _admissionObserver;
         private IReadOnlyList<IGH_Goo?>? _source;
         private PanelQueryResult? _result, _orderResult;
@@ -193,7 +196,17 @@ namespace BetterGhPanel.Runtime
         private bool SharesBudget => !_displayFlushFailed && (Drawable?.Invoke() ?? true);
         internal int LastVisitedRows { get; private set; }
         internal int LastVisitedNodes { get; private set; }
-        internal BoundingBox ClippingBox => _bounds.Box;
+        internal BoundingBox ClippingBox
+        {
+            get
+            {
+                if (!_boundsStale) return _bounds;
+                _bounds = BoundingBox.Empty;
+                foreach (var entry in _entries.Values) _bounds.Union(entry.Bounds);
+                _boundsStale = false;
+                return _bounds;
+            }
+        }
         internal string Status => _displayFlushFailed ? "Preview partial: display flush failed; drawn resources retained" :
             _partial || _recovery.Pending || _filteredRecovery.Pending || _unavailable > 0 || _meshFailures > 0
             ? "Preview partial: " + (_entries.Count >= PreviewLimit ? "memory or " + EntryLimitReason : _partialReason ?? (_recovery.Pending ? "selected geometry is awaiting admission" :
@@ -527,7 +540,7 @@ namespace BetterGhPanel.Runtime
                 var entry = new Entry(position, order, bounds, estimate, leaves);
                 _entries.Add(order, entry); _byPosition.Add(position, entry);
                 _bytes += estimate; _stagedBytes -= estimate; reserved = false; admitted = true;
-                _bounds.Add(bounds);
+                _bounds.Union(bounds);
                 if (_membership.Contains(position))
                 { _selectedCount++; RequestMeshPriority(); }
                 else _unselected.Add(order);
@@ -590,7 +603,7 @@ namespace BetterGhPanel.Runtime
             if (leaf == null) { RememberUnavailable(position); return true; }
             var entry = new Entry(position, order, leaf.Bounds, estimate, new List<PanelPreviewLeaf> { leaf });
             _entries.Add(order, entry); _byPosition.Add(position, entry);
-            _bytes += estimate; _bounds.Add(entry.Bounds);
+            _bytes += estimate; _bounds.Union(entry.Bounds);
             if (_membership.Contains(position))
             { _selectedCount++; RequestMeshPriority(); }
             else _unselected.Add(order);
@@ -616,7 +629,7 @@ namespace BetterGhPanel.Runtime
             _orderLabels.Remove(entry.Order);
             _orderLabels.PreviewRemoved(entry.Position);
             if (_membership.Contains(entry.Position)) _selectedCount--;
-            _bytes -= entry.Bytes; _bounds.Remove(entry.Bounds);
+            _bytes -= entry.Bytes; _boundsStale = true;
             if (dispose) { Retire(entry); FlushRetired(); }
         }
 
@@ -879,7 +892,7 @@ namespace BetterGhPanel.Runtime
             _scopeToken = new object();
             _entries.Clear(); _byPosition.Clear(); _unselected.Clear(); _attempted.Clear(); _unavailablePositions.Clear(); _attemptOrder.Clear(); _membership.Clear();
             _orderLabels.ClearPreviewAdmissions();
-            _bounds.Clear(); _orderLabels.ClearEntries(); _selectedCount = _unavailable = _meshFailures = 0; _bytes = 0; _partial = false; _partialReason = null;
+            _bounds = BoundingBox.Empty; _boundsStale = false; _orderLabels.ClearEntries(); _selectedCount = _unavailable = _meshFailures = 0; _bytes = 0; _partial = false; _partialReason = null;
             _source = null; _result = null; _meshPriorityDirty = false;
             _passFail = false;
             foreach (var entry in old) Retire(entry);
@@ -1187,30 +1200,6 @@ namespace BetterGhPanel.Runtime
             internal RetiredCurves(NurbsCurve[] curves, PanelPreviewMemory.Lease? charge) { Curves = curves; Charge = charge; }
             internal readonly NurbsCurve[] Curves;
             internal readonly PanelPreviewMemory.Lease? Charge;
-        }
-
-        // Incremental extrema avoid a full admitted-row scan on a sparse eviction.
-        private sealed class BoundsIndex
-        {
-            private readonly Axis _x = new Axis(), _y = new Axis(), _z = new Axis();
-            internal BoundingBox Box => _x.Empty ? BoundingBox.Empty : new BoundingBox(
-                new Point3d(_x.Min, _y.Min, _z.Min), new Point3d(_x.Max, _y.Max, _z.Max));
-            internal void Add(BoundingBox b) { _x.Add(b.Min.X, b.Max.X); _y.Add(b.Min.Y, b.Max.Y); _z.Add(b.Min.Z, b.Max.Z); }
-            internal void Remove(BoundingBox b) { _x.Remove(b.Min.X, b.Max.X); _y.Remove(b.Min.Y, b.Max.Y); _z.Remove(b.Min.Z, b.Max.Z); }
-            internal void Clear() { _x.Clear(); _y.Clear(); _z.Clear(); }
-            private sealed class Axis
-            {
-                private readonly SortedSet<double> _values = new SortedSet<double>();
-                private readonly Dictionary<double, int> _counts = new Dictionary<double, int>();
-                internal bool Empty => _values.Count == 0;
-                internal double Min => _values.Min;
-                internal double Max => _values.Max;
-                internal void Add(double a, double b) { Add(a); Add(b); }
-                internal void Remove(double a, double b) { Remove(a); Remove(b); }
-                internal void Clear() { _values.Clear(); _counts.Clear(); }
-                private void Add(double value) { if (!_counts.TryGetValue(value, out int count)) _values.Add(value); _counts[value] = count + 1; }
-                private void Remove(double value) { int count = _counts[value]; if (count == 1) { _counts.Remove(value); _values.Remove(value); } else _counts[value] = count - 1; }
-            }
         }
     }
 }
