@@ -159,7 +159,7 @@ internal static partial class PreviewSafetyChecks
             Check(aliveDuringCallback && cappedDuringCallback && nestedRejected,
                 "reentrant admission counts staged geometry and rejects a nested build over the live-memory cap");
             Check(stagedLeaf != null && stagedGeometry != null && stagedGeometry.Disposed && FieldValue<bool>(stagedLeaf, "_disposed") &&
-                PropertyValue<long>(highlight, "RetainedBytes") == 0, "the abandoned staged leaf is disposed exactly once after reentry");
+                PropertyValue<long>(highlight, "RetainedBytes") == 0, "the abandoned staged leaf is disposed and its memory released after reentry");
             Set(highlight, new IGH_Goo?[] { nested });
             var recovered = OwnedGeometry(highlight).ToArray();
             Check(Count(highlight) == 1 && recovered.Length == 5 && recovered.All(item => !item.Disposed) &&
