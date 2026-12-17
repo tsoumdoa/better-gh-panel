@@ -210,12 +210,15 @@ namespace BetterGhPanel.Runtime
             }
             long generation = _valueGeneration;
             var current = _current; var sample = _sample; var result = _valueResult;
-            long started = Stopwatch.GetTimestamp(); int sampled = 0, prioritised = 0, visited = 0;
-            while (sampled < 256 && (_prioritySamples.Count > 0 || _positionScan != null))
+            // Each 16 ms tick samples for up to 4 ms, checking the clock before every
+            // sample because one geometry or paired-column sample can be slow.
+            long started = Stopwatch.GetTimestamp(); int prioritised = 0, visited = 0;
+            while (_prioritySamples.Count > 0 || _positionScan != null)
             {
                 if (visited++ > 0 && (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency >= 4) break;
-                // Start each slice with admitted labels; reserve scope work too so
-                // repeated geometry completions cannot starve the stable range scan.
+                // Start each slice with at most 128 admitted labels, then give the rest
+                // of the slice to the scope scan so repeated geometry completions
+                // cannot starve the stable range scan.
                 bool priority = _prioritySamples.Count > 0 && (prioritised < 128 || _positionScan == null);
                 if (!priority && !_positionScan!.MoveNext())
                 { _positionScan.Dispose(); _positionScan = null; continue; }
@@ -228,7 +231,7 @@ namespace BetterGhPanel.Runtime
                     if (!priority) RememberCategory(_buildingValues[position]);
                     continue;
                 }
-                var value = sample(position, admitted); sampled++; if (priority) prioritised++;
+                var value = sample(position, admitted); if (priority) prioritised++;
                 if (generation != _valueGeneration || current?.Invoke() != true || !ReferenceEquals(result, _valueResult)) return;
                 if (_values.TryGetValue(position, out var previous) || _colourValues.TryGetValue(position, out previous)) value = value.RetainNumber(previous);
                 // Only admitted positions need the live text cache. Keep each
@@ -270,7 +273,10 @@ namespace BetterGhPanel.Runtime
                 if (generation != _valueGeneration || current?.Invoke() != true) return;
             }
             if (complete) ClearBuild();
-            RebuildLabels(); UpdateEnabled(); ValuesChanged?.Invoke();
+            // Colours change only with a complete scan; labels report their own changes.
+            long labels = _labelRevision;
+            RebuildLabels(); UpdateEnabled();
+            if (complete || labels != _labelRevision) ValuesChanged?.Invoke();
             if (generation == _valueGeneration && current?.Invoke() == true && complete && !_dirty) _refresh?.Stop();
         }
 
