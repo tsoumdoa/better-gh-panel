@@ -31,7 +31,7 @@ namespace BetterGhPanel
             float gutter = renderer.GutterWidth;
             if (TableVisible)
             {
-                PrepareTable(g, result, font, gutter);
+                PrepareTable(g, result, PanelOwner.Session.Options, font, gutter);
                 DrawTableHeader(g, font, trim, gutter);
             }
             var state = g.Save();

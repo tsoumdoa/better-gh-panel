@@ -46,8 +46,8 @@ namespace BetterGhPanel
         private static void DrawSetBadge(Graphics g, RectangleF bounds, bool repeated)
         {
             using var shape = TreeToolIcons.PillPath(bounds, 6);
-            using var fill = new SolidBrush(repeated ? PanelTheme.Rgb(237, 243, 232) : PanelTheme.Rgb(250, 251, 249));
-            using var border = new Pen(repeated ? PanelTheme.Rgb(210, 223, 203) : PanelTheme.Rgb(228, 233, 223));
+            var fill = CanvasPaint.Brush(repeated ? PanelTheme.Rgb(237, 243, 232) : PanelTheme.Rgb(250, 251, 249));
+            var border = CanvasPaint.Pen(repeated ? PanelTheme.Rgb(210, 223, 203) : PanelTheme.Rgb(228, 233, 223));
             var state = g.Save();
             try
             {

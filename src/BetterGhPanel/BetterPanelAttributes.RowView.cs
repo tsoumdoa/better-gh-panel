@@ -10,11 +10,8 @@ namespace BetterGhPanel
     {
         private bool HasPairView => TableVisible && PanelOwner.Session.Result.TableIndex != null;
         private PanelTableIndex TableIndex(PanelQueryResult result) => result.TableIndex!;
-        private (int Index, bool Sorted) RowAddress(PanelQueryResult result, int sourcePosition)
-        {
-            int index = result.DisplaySet?.MemberIndices.TryGetValue(sourcePosition, out int k) == true ? k : result.Snapshot.Rows[sourcePosition].OriginalIndex;
-            return (index, PanelOwner.Session.Options.SortMode != PanelSortMode.SourceOrder);
-        }
+        private static int RowAddress(PanelQueryResult result, int sourcePosition) =>
+            result.DisplaySet?.MemberIndices.TryGetValue(sourcePosition, out int k) == true ? k : result.Snapshot.Rows[sourcePosition].OriginalIndex;
         private int ViewCount(PanelQueryResult result) => HasPairView ? TableIndex(result).Entries.Count : result.ViewIndex.Count;
         private void ViewEntry(PanelQueryResult result, int offset, out int item, out string? empty, out int extra)
         {

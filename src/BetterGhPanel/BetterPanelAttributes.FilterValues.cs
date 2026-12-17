@@ -15,7 +15,7 @@ namespace BetterGhPanel
             ref int shown = ref _shown;
             offset = Math.Max(0, Math.Min(Math.Max(0, Count - 1), offset));
             using var renderer = new CanvasRowRenderer(graphics, result.Snapshot.Branches.Count, false);
-            if (TableVisible) { PrepareTable(graphics, result, font, renderer.GutterWidth); DrawTableHeader(graphics, font, trim, renderer.GutterWidth); }
+            if (TableVisible) { PrepareTable(graphics, result, PanelOwner.Session.Options, font, renderer.GutterWidth); DrawTableHeader(graphics, font, trim, renderer.GutterWidth); }
             list = _list;
             var selected = _selection.BranchPaths(result);
             bool set = result.DisplaySet?.IsBranchSet == true;

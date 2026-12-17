@@ -63,8 +63,7 @@ namespace BetterGhPanel
                 top += bounds.Height;
                 if (actions[i].Action == PanelRowAction.Separator)
                 {
-                    using var separator = new Pen(PanelTheme.Rgb(224, 229, 222));
-                    g.DrawLine(separator, bounds.Left + 8, bounds.Y + bounds.Height / 2, bounds.Right - 8, bounds.Y + bounds.Height / 2);
+                    g.DrawLine(CanvasPaint.Pen(PanelTheme.Rgb(224, 229, 222)), bounds.Left + 8, bounds.Y + bounds.Height / 2, bounds.Right - 8, bounds.Y + bounds.Height / 2);
                     continue;
                 }
                 if (i == _rowMenuHovered) Fill(g, PanelTheme.Rgb(226, 236, 226), bounds);
@@ -72,7 +71,7 @@ namespace BetterGhPanel
                 int pathStart = actions[i].Action == PanelRowAction.CopyPath ? label.IndexOf("  {", StringComparison.Ordinal) : -1;
                 if (pathStart >= 0)
                 {
-                    using var mono = new Font(FontFamily.GenericMonospace, font.Size, font.Style, font.Unit);
+                    var mono = CanvasPaint.Font(FontFamily.GenericMonospace, font.Size, font.Style, font.Unit);
                     using var right = (StringFormat)trim.Clone();
                     right.Alignment = StringAlignment.Far;
                     Text(g, label.Substring(pathStart + 2), mono, Muted, new RectangleF(bounds.X + 80, bounds.Y, bounds.Width - 88, bounds.Height), right);
@@ -109,18 +108,34 @@ namespace BetterGhPanel
                 _rowMenuActions[index].Action != PanelRowAction.Unpainted;
         }
 
-        private static bool FullyVisible(Graphics graphics, RectangleF bounds)
+        // Per paint pass: one device pixel in canvas units, and whether the host's
+        // clip is a single rectangle. Panel code narrows it only with rectangles
+        // (list, frozen column, table cells), so the clip then stays one rectangle.
+        private (SizeF Pixel, bool Rectangle) _targetClip;
+
+        private static (SizeF Pixel, bool Rectangle) MeasureTargetClip(Graphics graphics)
         {
-            if (!graphics.IsVisible(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2)) return false;
-            // Canvas projection is scale/translation. GDI+ can round a clip edge
-            // inward when converting it back to canvas units at fractional zoom.
-            // Test the interior with one device pixel of tolerance, retaining the
-            // region check so real partial paints (including clip holes) stay inert.
             var pixel = new[] { PointF.Empty, new PointF(1, 1) };
             graphics.TransformPoints(CoordinateSpace.World, CoordinateSpace.Device, pixel);
-            float dx = Math.Abs(pixel[1].X - pixel[0].X), dy = Math.Abs(pixel[1].Y - pixel[0].Y);
+            using var clip = graphics.Clip;
+            using var identity = new Matrix();
+            bool rectangle = clip.IsInfinite(graphics) || clip.GetRegionScans(identity).Length <= 1;
+            return (new SizeF(Math.Abs(pixel[1].X - pixel[0].X), Math.Abs(pixel[1].Y - pixel[0].Y)), rectangle);
+        }
+
+        private bool FullyVisible(Graphics graphics, RectangleF bounds)
+        {
+            var (pixel, rectangle) = _targetClip;
+            var visible = rectangle ? graphics.VisibleClipBounds : RectangleF.Empty;
+            if (rectangle ? !visible.Contains(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2)
+                : !graphics.IsVisible(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2)) return false;
+            // Canvas projection is scale/translation. GDI+ can round a clip edge
+            // inward when converting it back to canvas units at fractional zoom.
+            // Test the interior with one device pixel of tolerance, so real
+            // partial paints (including clip holes) stay inert.
             // Tiny viewport slivers must retain their full coverage requirement.
-            bounds.Inflate(bounds.Width > 2 * dx ? -dx : 0, bounds.Height > 2 * dy ? -dy : 0);
+            bounds.Inflate(bounds.Width > 2 * pixel.Width ? -pixel.Width : 0, bounds.Height > 2 * pixel.Height ? -pixel.Height : 0);
+            if (rectangle) return visible.Contains(bounds);
             using (var unpainted = new Region(bounds))
             using (var clip = graphics.Clip)
             {

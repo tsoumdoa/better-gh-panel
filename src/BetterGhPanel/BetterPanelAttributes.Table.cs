@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Linq;
 using BetterGhPanel.Core;
 using BetterGhPanel.Runtime;
@@ -26,7 +27,22 @@ namespace BetterGhPanel
         private Guid _headerSortColumn;
         private readonly Dictionary<Guid, float> _autoWidths = new Dictionary<Guid, float>();
         private PanelQueryResult? _autoWidthResult;
-        internal void ClearTableWidths() { _autoWidths.Clear(); _autoWidthResult = null; _setCountResult = null; }
+        internal void ClearTableWidths() { _autoWidths.Clear(); _autoWidthResult = null; _setCountResult = null; _tableTextWidths.Clear(); }
+
+        // PrepareTable measures the visible cells on every table paint. A width depends
+        // only on the text, the font and the canvas scale and text hint, so paints that
+        // show the same strings (hover, selection, scroll back) reuse the widths.
+        private readonly Dictionary<(string Text, string Font, float Size, FontStyle Style, GraphicsUnit Unit), float> _tableTextWidths =
+            new Dictionary<(string, string, float, FontStyle, GraphicsUnit), float>();
+        private (SizeF Pixel, TextRenderingHint Hint) _tableTextScale;
+
+        private float TableTextWidth(Graphics g, string text, Font font)
+        {
+            var key = (text, font.Name, font.Size, font.Style, font.Unit);
+            if (_tableTextWidths.TryGetValue(key, out float width)) return width;
+            if (_tableTextWidths.Count >= 4096) _tableTextWidths.Clear();
+            return _tableTextWidths[key] = TightWidth(g, text, font);
+        }
         private RectangleF HeaderTarget(int index, bool border)
         {
             var rect = _columnRects[index];
@@ -41,9 +57,10 @@ namespace BetterGhPanel
         {
             if (!PanelOwner.TableFitPending || !TableVisible || !PanelOwner.Session.HasCurrentResult ||
                 !PanelOwner.TableSummariesCurrent) return;
-            using var renderer = new CanvasRowRenderer(g, result.Snapshot.Rows.Count, PanelOwner.Session.Options.SortMode != PanelSortMode.SourceOrder);
+            var options = PanelOwner.Session.Options;
+            using var renderer = new CanvasRowRenderer(g, result.Snapshot.Rows.Count, options.SortMode != PanelSortMode.SourceOrder);
             if (PanelOwner.CreateSetTree) SizeSetColumn(g, renderer, result);
-            PrepareTable(g, result, font, renderer.GutterWidth);
+            PrepareTable(g, result, options, font, renderer.GutterWidth);
             float desired = renderer.GutterWidth + _autoWidths.Values.Sum(width => Math.Min(PanelTableText.MaximumColumnWidth, width)) + 36;
             PanelOwner.FitTableWidth(desired);
             Layout();
@@ -162,12 +179,14 @@ namespace BetterGhPanel
             return "";
         }
 
-        private void PrepareTable(Graphics g, PanelQueryResult result, Font font, float gutter)
+        private void PrepareTable(Graphics g, PanelQueryResult result, PanelQueryOptions options, Font font, float gutter)
         {
             PanelOwner.ResolveColumnWidths();
+            var scale = (_targetClip.Pixel, g.TextRenderingHint);
+            if (scale != _tableTextScale) { _tableTextWidths.Clear(); _tableTextScale = scale; }
             using var number = CanvasRowRenderer.MonospaceFont(11);
             using var pathFont = CanvasRowRenderer.MonospaceFont(10);
-            float Measure(string value, bool numeric = false) => TightWidth(g, Short(value, 256).Replace('\r', ' ').Replace('\n', ' '), numeric ? number : font);
+            float Measure(string value, bool numeric = false) => TableTextWidth(g, Short(value, 256).Replace('\r', ' ').Replace('\n', ' '), numeric ? number : font);
             float CellWidth(PanelTableColumn column, PanelRow row, string text)
             {
                 string lane = column.MetricLane(row);
@@ -177,7 +196,7 @@ namespace BetterGhPanel
             }
             using var headerFont = new Font(font, FontStyle.Bold);
             var widths = new float[PanelOwner.TableColumns.Count + 1];
-            for (int index = 0; index < widths.Length; index++) widths[index] = Math.Max(PanelTableText.MinimumColumnWidth, TightWidth(g, ColumnTitle(index), headerFont) + 24);
+            for (int index = 0; index < widths.Length; index++) widths[index] = Math.Max(PanelTableText.MinimumColumnWidth, TableTextWidth(g, ColumnTitle(index), headerFont) + 24);
             if (result.BranchStats != null)
             {
                 foreach (string path in result.StatPaths.Skip(_offset / (result.StatRows.Count + 1)).Take(16))
@@ -200,7 +219,7 @@ namespace BetterGhPanel
                     if (result.DisplaySet?.IsBranchSet == true)
                     {
                         string label = result.DisplaySet.BranchIndices[path] + " · " + path;
-                        widths[0] = Math.Max(widths[0], TightWidth(g, label, pathFont) + 76 + 40 + 12 - gutter);
+                        widths[0] = Math.Max(widths[0], TableTextWidth(g, label, pathFont) + 76 + 40 + 12 - gutter);
                     }
                     for (int index = 1; index < widths.Length; index++)
                     {
@@ -238,7 +257,7 @@ namespace BetterGhPanel
                         if (extra >= 0)
                         {
                             using var noteFont = new Font(font.FontFamily, 10, FontStyle.Regular, GraphicsUnit.Pixel);
-                            widths[0] = Math.Max(widths[0], TightWidth(g, ExtraNote(result, extra), noteFont) + 16 - gutter);
+                            widths[0] = Math.Max(widths[0], TableTextWidth(g, ExtraNote(result, extra), noteFont) + 16 - gutter);
                             for (int column = 0; column < PanelOwner.TableColumns.Count; column++)
                             {
                                 int cell = TableIndex(result).Entries[extra].Cells[column];
@@ -251,10 +270,10 @@ namespace BetterGhPanel
                     }
                     int position = result.RowPositions[item];
                     var dataRow = result.Snapshot.Rows[position];
-                    bool metric = PanelOwner.Session.Options.DisplaysDataFilterValue || result.DisplaySet != null;
-                    bool showType = ShowDataTypes(result) && (metric || dataRow.GeometryInfo == null || StockTypeLabels.SeparateLabel(dataRow.TypeName));
+                    bool metric = options.DisplaysDataFilterValue || result.DisplaySet != null;
+                    bool showType = ShowDataTypes(result, options) && (metric || dataRow.GeometryInfo == null || StockTypeLabels.SeparateLabel(dataRow.TypeName));
                     bool numeric = result.DisplaySet != null ? result.DisplaySet.Values[position].IsNumeric :
-                        metric ? !PanelProperties.IsProperty(PanelOwner.Session.Options.SearchMode) || PanelProperties.Kind(PanelOwner.Session.Options.SearchMode) == PanelPropertyKind.Number : dataRow.NumericValue.HasValue;
+                        metric ? !PanelProperties.IsProperty(options.SearchMode) || PanelProperties.Kind(options.SearchMode) == PanelPropertyKind.Number : dataRow.NumericValue.HasValue;
                     var statuses = CanvasStatistics.RowSourceStatuses(result, position);
                     float reserved = (PanelOwner.CreateSetTree && result.DisplaySet?.IsPaired != true ? _setCountWidth : 0) + (showType ? TypeColumnWidth + CellGap : 12) + 6 +
                         (statuses.VerifiedInvalid > 0 || statuses.Unverified > 0 ? 12 : 0);
@@ -479,6 +498,8 @@ namespace BetterGhPanel
 
         private void DrawTableBadge(Graphics g, string path, RectangleF bounds, Font small, StringFormat trim)
         {
+            using var untrimmed = (StringFormat)trim.Clone();
+            untrimmed.Trimming = StringTrimming.None;
             for (int column = 0; column < PanelOwner.TableColumns.Count; column++)
             {
                 if (!(ColumnHeading(path, column) is PanelPairedData.PairHeading heading) || !heading.Unequal) continue;
@@ -487,10 +508,7 @@ namespace BetterGhPanel
                 PaintColumn(g, column + 1, bounds.Y, bounds.Height, cell =>
                 {
                     var badge = new RectangleF(cell.X + 6, bounds.Y + 1, width, bounds.Height - 2);
-                    using var pen = new Pen(PanelTheme.PairingWarning, 0.75f);
-                    g.DrawRectangle(pen, badge.X, badge.Y, badge.Width, badge.Height);
-                    using var untrimmed = (StringFormat)trim.Clone();
-                    untrimmed.Trimming = StringTrimming.None;
+                    g.DrawRectangle(CanvasPaint.Pen(PanelTheme.PairingWarning, 0.75f), badge.X, badge.Y, badge.Width, badge.Height);
                     Text(g, text, small, PanelTheme.PairingWarning, new RectangleF(badge.X + 4, badge.Y, badge.Width - 8, badge.Height), untrimmed);
                 });
             }
@@ -498,10 +516,11 @@ namespace BetterGhPanel
 
         private void RenderTableRows(Graphics g, PanelQueryResult result, RectangleF visibleRegion, Font font, Font small, Font mono, StringFormat trim)
         {
-            bool sorted = PanelOwner.Session.Options.SortMode != PanelSortMode.SourceOrder;
+            var options = PanelOwner.Session.Options;
+            bool sorted = options.SortMode != PanelSortMode.SourceOrder;
             using var renderer = new CanvasRowRenderer(g, result.Snapshot.Rows.Count, sorted);
             if (PanelOwner.CreateSetTree) SizeSetColumn(g, renderer, result);
-            PrepareTable(g, result, font, renderer.GutterWidth);
+            PrepareTable(g, result, options, font, renderer.GutterWidth);
             DrawTableHeader(g, font, trim, renderer.GutterWidth);
             float y = _list.Y;
             string? previous = null;
@@ -542,15 +561,14 @@ namespace BetterGhPanel
                     var row = result.Snapshot.Rows[position];
                     bool selected = _selection.Contains(position);
                     Fill(g, selected ? PanelTheme.Rgb(216, 232, 219) : (_shown & 1) == 0 ? PanelTheme.Background : PanelTheme.Rgb(247, 249, 246), bounds);
-                    var address = RowAddress(result, position);
-                    renderer.DrawAddress(g, new RectangleF(bounds.X, y, _frozenWidth, RowHeight), item + 1, address.Index, address.Sorted, selected);
+                    renderer.DrawAddress(g, new RectangleF(bounds.X, y, _frozenWidth, RowHeight), item + 1, RowAddress(result, position), sorted, selected);
                     if (selected) Fill(g, Accent, new RectangleF(bounds.X, y, 2, RowHeight));
                     var frozen = new RectangleF(bounds.X, y, _frozenWidth, RowHeight);
                     var dataClip = g.Save(); g.SetClip(frozen, CombineMode.Intersect);
-                    DrawDataCell(g, renderer, result, position, frozen, renderer.GutterWidth,
+                    DrawDataCell(g, renderer, result, options, position, frozen, renderer.GutterWidth,
                         PanelOwner.CreateSetTree && result.DisplaySet?.IsPaired != true ? _setCountWidth : 0, font, small, mono);
                     g.Restore(dataClip);
-                    using (var separator = new Pen(PanelTheme.Rgb(224, 229, 222))) g.DrawLine(separator, frozen.Right - 0.5f, y, frozen.Right - 0.5f, y + RowHeight);
+                    g.DrawLine(CanvasPaint.Pen(PanelTheme.Rgb(224, 229, 222)), frozen.Right - 0.5f, y, frozen.Right - 0.5f, y + RowHeight);
                     DrawTableCells(g, renderer, result, position, offset, bounds, font, small);
                     if (TargetPainted(g, bounds) && !_rowHits.Any(hit => hit.Bounds == bounds && hit.SourcePosition == position)) _rowHits.Add(new RowHit(bounds, position, item + 1));
                     if (bounds.IntersectsWith(visibleRegion))

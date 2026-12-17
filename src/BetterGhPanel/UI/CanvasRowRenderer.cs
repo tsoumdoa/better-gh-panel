@@ -47,10 +47,9 @@ namespace BetterGhPanel.UI
 
         internal void DrawAddress(Graphics graphics, RectangleF row, int viewNumber, int originalIndex, bool sorted, bool selected)
         {
-            using (var brush = new SolidBrush(selected ? PanelTheme.Rgb(209, 225, 211) : PanelTheme.Rgb(238, 242, 236)))
-                graphics.FillRectangle(brush, row.X, row.Y, GutterWidth, row.Height);
-            using (var pen = new Pen(selected ? PanelTheme.Rgb(194, 213, 195) : PanelTheme.Rgb(223, 230, 220)))
-                graphics.DrawLine(pen, row.X + GutterWidth - 0.5f, row.Y, row.X + GutterWidth - 0.5f, row.Bottom);
+            graphics.FillRectangle(CanvasPaint.Brush(selected ? PanelTheme.Rgb(209, 225, 211) : PanelTheme.Rgb(238, 242, 236)), row.X, row.Y, GutterWidth, row.Height);
+            graphics.DrawLine(CanvasPaint.Pen(selected ? PanelTheme.Rgb(194, 213, 195) : PanelTheme.Rgb(223, 230, 220)),
+                row.X + GutterWidth - 0.5f, row.Y, row.X + GutterWidth - 0.5f, row.Bottom);
             float indexStart = row.X + GutterWidth - 8 - _indexWidth;
             DrawCell(graphics, (sorted ? viewNumber : originalIndex).ToString(CultureInfo.InvariantCulture),
                 _number, PanelTheme.Rgb(78, 92, 82),
@@ -84,8 +83,7 @@ namespace BetterGhPanel.UI
             float ascent = font.Size * font.FontFamily.GetCellAscent(font.Style) / font.FontFamily.GetEmHeight(font.Style);
             float top = bounds.Y + Baseline + baselineOffset - ascent;
             _format.Alignment = rightAligned ? StringAlignment.Far : StringAlignment.Near;
-            using (var brush = new SolidBrush(color))
-                graphics.DrawString(value, font, brush, new RectangleF(bounds.X, top, bounds.Width, bounds.Bottom - top), _format);
+            graphics.DrawString(value, font, CanvasPaint.Brush(color), new RectangleF(bounds.X, top, bounds.Width, bounds.Bottom - top), _format);
         }
 
         public void Dispose()

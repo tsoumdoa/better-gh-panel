@@ -34,6 +34,7 @@ namespace BetterGhPanel
         private RectangleF ClearFiltersHit => _clearFiltersBounds.IsEmpty ? RectangleF.Empty :
             new RectangleF(_clearFiltersBounds.Right - ChipClearWidth, _clearFiltersBounds.Y, ChipClearWidth, _clearFiltersBounds.Height);
         // Typographic measurement for inline chips, footer segments and the Data checks line.
+        private static readonly StringFormat Centered = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         private static readonly StringFormat Tight = new StringFormat(StringFormat.GenericTypographic)
         {
             FormatFlags = StringFormat.GenericTypographic.FormatFlags | StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces,
@@ -336,6 +337,14 @@ namespace BetterGhPanel
 
         protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel)
         {
+            // Measured before any panel clip, so it describes the host's clip.
+            _targetClip = channel == GH_CanvasChannel.Objects || channel == GH_CanvasChannel.Overlay ? MeasureTargetClip(graphics) : default;
+            try { RenderChannel(canvas, graphics, channel); }
+            finally { CanvasPaint.Release(); }
+        }
+
+        private void RenderChannel(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel)
+        {
             if (channel == GH_CanvasChannel.Wires) { base.Render(canvas, graphics, channel); return; }
             if (channel == GH_CanvasChannel.Overlay) { RenderMenus(canvas, graphics); return; }
             if (channel != GH_CanvasChannel.Objects) return;
@@ -594,9 +603,10 @@ namespace BetterGhPanel
             string? previousPath = null;
             // A half-height panel at the minimum saved size still has room for a
             // value, even when a separate branch heading would consume that row.
-            bool sorted = PanelOwner.Session.Options.SortMode != PanelSortMode.SourceOrder;
+            var options = PanelOwner.Session.Options;
+            bool sorted = options.SortMode != PanelSortMode.SourceOrder;
             bool grouped = list.Height >= BranchHeight + RowHeight;
-            bool showTypes = ShowDataTypes(result);
+            bool showTypes = ShowDataTypes(result, options);
             using var rowRenderer = new CanvasRowRenderer(g, result.Snapshot.Rows.Count, sorted);
             if (PanelOwner.CreateSetTree) SizeSetColumn(g, rowRenderer, result);
             float setWidth = PanelOwner.CreateSetTree ? _setCountWidth : 0;
@@ -605,7 +615,6 @@ namespace BetterGhPanel
                 (showTypes ? TypeColumnWidth + CellGap : 12) - 40 - setWidth));
             float valueStart = rowRenderer.GutterWidth + pathWidth;
             var measurements = new List<int>();
-            var options = PanelOwner.Session.Options;
             // Sets grouped by F already show their F key, so they get no F suffix.
             var pairedMeasurements = options.SearchPaired && options.DisplayFilterValue && result.DisplaySet?.IsPaired != true ? new List<int>() : null;
             offset = Math.Max(0, Math.Min(Math.Max(0, Count - 1), offset));
@@ -647,9 +656,9 @@ namespace BetterGhPanel
                     bool selected = _selection.Contains(sourcePosition);
                     Fill(g, selected ? PanelTheme.Rgb(216, 232, 219) : (shown & 1) == 0 ? PanelTheme.Background : PanelTheme.Rgb(247, 249, 246), bounds);
 
-                    var address = RowAddress(result, sourcePosition);
-                    if (address.Index >= 0) rowRenderer.DrawAddress(g, bounds, i + 1, address.Index, address.Sorted, selected);
-                    DrawDataCell(g, rowRenderer, result, sourcePosition, bounds, valueStart, setWidth, font, small, mono,
+                    int address = RowAddress(result, sourcePosition);
+                    if (address >= 0) rowRenderer.DrawAddress(g, bounds, i + 1, address, sorted, selected);
+                    DrawDataCell(g, rowRenderer, result, options, sourcePosition, bounds, valueStart, setWidth, font, small, mono,
                         grouped, pathWidth, showPairedSuffix: pairedMeasurements != null);
                     if (TargetPainted(g, bounds) && !_rowHits.Any(hit => hit.Bounds == bounds && hit.SourcePosition == sourcePosition))
                         _rowHits.Add(new RowHit(bounds, sourcePosition, i + 1));
@@ -700,11 +709,11 @@ namespace BetterGhPanel
         private string EmptyTreeMessage() => PanelOwner.CleanedEmptyBranches > 0
             ? $"All {PanelOwner.CleanedEmptyBranches} branches are empty" : "Connect a tree to start exploring.";
 
-        private bool ShowDataTypes(PanelQueryResult result) => PanelOwner.Session.Options.DisplaysDataFilterValue ||
+        private static bool ShowDataTypes(PanelQueryResult result, PanelQueryOptions options) => options.DisplaysDataFilterValue ||
             result.DisplaySet != null ||
-            result.Statistics.TypeCounts.Count > 1 || PanelOwner.Session.Options.OnlyInvalid;
+            result.Statistics.TypeCounts.Count > 1 || options.OnlyInvalid;
 
-        private void DrawDataCell(Graphics g, CanvasRowRenderer renderer, PanelQueryResult result, int position,
+        private void DrawDataCell(Graphics g, CanvasRowRenderer renderer, PanelQueryResult result, PanelQueryOptions options, int position,
             RectangleF bounds, float valueStart, float setWidth, Font font, Font small, Font mono, bool grouped = true, float pathWidth = 0,
             bool showPairedSuffix = false)
         {
@@ -713,10 +722,10 @@ namespace BetterGhPanel
             bool selected = _selection.Contains(position);
             float y = bounds.Y;
             bool pairedSet = result.DisplaySet?.IsPaired == true;
-            bool displayMetric = !pairedSet && (PanelOwner.Session.Options.DisplaysDataFilterValue || result.DisplaySet != null);
-            bool numericMetric = displayMetric && (!PanelProperties.IsProperty(PanelOwner.Session.Options.SearchMode) ||
-                PanelProperties.Kind(PanelOwner.Session.Options.SearchMode) == PanelPropertyKind.Number);
-            bool showTypes = ShowDataTypes(result);
+            bool displayMetric = !pairedSet && (options.DisplaysDataFilterValue || result.DisplaySet != null);
+            bool numericMetric = displayMetric && (!PanelProperties.IsProperty(options.SearchMode) ||
+                PanelProperties.Kind(options.SearchMode) == PanelPropertyKind.Number);
+            bool showTypes = ShowDataTypes(result, options);
             var sourceStatuses = CanvasStatistics.RowSourceStatuses(result, position);
             // The selection bar owns the edge; validity marks always start beside it.
             if (selected) Fill(g, Accent, new RectangleF(bounds.X, bounds.Y, 2, bounds.Height));
@@ -764,12 +773,9 @@ namespace BetterGhPanel
         {
             var mode = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var brush = new SolidBrush(color)) g.FillEllipse(brush, center.X - 5, center.Y - 5, 10, 10);
+            g.FillEllipse(CanvasPaint.Brush(color), center.X - 5, center.Y - 5, 10, 10);
             g.SmoothingMode = mode;
-            using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            using var bold = new Font(font, FontStyle.Bold);
-            using var text = new SolidBrush(PanelTheme.Background);
-            g.DrawString(glyph, bold, text, new RectangleF(center.X - 6, center.Y - 6, 12, 12), format);
+            g.DrawString(glyph, CanvasPaint.Font(font, FontStyle.Bold), CanvasPaint.Brush(PanelTheme.Background), new RectangleF(center.X - 6, center.Y - 6, 12, 12), Centered);
         }
 
         private int ActiveFilterCount()
@@ -994,6 +1000,7 @@ namespace BetterGhPanel
             Fill(g, PanelTheme.Background, _menu.Bounds);
             int visible = _menu.Visible;
             bool searchPaired = PanelOwner.Session.Options.SearchPaired;
+            using var trailing = new StringFormat(trim) { Alignment = StringAlignment.Far };
             for (int i = 0; i < visible && i + _menu.Offset < _menu.Count; i++)
             {
                 int index = i + _menu.Offset;
@@ -1010,18 +1017,14 @@ namespace BetterGhPanel
                 if (enabled && (index == _menu.HoveredIndex || selected))
                     Fill(g, index == _menu.HoveredIndex ? PanelTheme.Rgb(226, 236, 226) : PanelTheme.Rgb(242, 247, 241), row);
                 if (item.Section)
-                    using (var divider = new Pen(item.StrongSection ? PanelTheme.Rgb(197, 207, 196) : PanelTheme.Rgb(225, 231, 224)))
-                        g.DrawLine(divider, row.X + 7, row.Y, row.Right - 7, row.Y);
+                    g.DrawLine(CanvasPaint.Pen(item.StrongSection ? PanelTheme.Rgb(197, 207, 196) : PanelTheme.Rgb(225, 231, 224)), row.X + 7, row.Y, row.Right - 7, row.Y);
                 if (selected && (enabled || item.CheckWhenDisabled))
-                    using (var check = new Pen(enabled ? Accent : PanelTheme.Disabled, 1.3f))
-                        g.DrawLines(check, new[] { new PointF(row.X + 7, row.Y + 10), new PointF(row.X + 10, row.Y + 13), new PointF(row.X + 16, row.Y + 7) });
+                    g.DrawLines(CanvasPaint.Pen(enabled ? Accent : PanelTheme.Disabled, 1.3f),
+                        new[] { new PointF(row.X + 7, row.Y + 10), new PointF(row.X + 10, row.Y + 13), new PointF(row.X + 16, row.Y + 7) });
                 float inset = item.Heading ? 7 : 23;
                 string tail = item.Tail;
                 if (tail.Length > 0)
-                {
-                    using var trailing = new StringFormat(trim) { Alignment = StringAlignment.Far };
                     Text(g, tail, small, enabled ? PanelTheme.Muted : PanelTheme.Disabled, new RectangleF(row.Right - 112, row.Y, 105, 20), trailing);
-                }
                 var swatch = item.Swatch;
                 if (swatch != PanelValuePalette.Off)
                 {
@@ -1708,13 +1711,13 @@ namespace BetterGhPanel
             }
         }
 
-        private static void Fill(Graphics g, Color color, RectangleF bounds) { using (var brush = new SolidBrush(color)) g.FillRectangle(brush, bounds); }
+        private static void Fill(Graphics g, Color color, RectangleF bounds) => g.FillRectangle(CanvasPaint.Brush(color), bounds);
         private static void Text(Graphics g, string value, Font font, Color color, RectangleF bounds, StringFormat trim)
         {
             value = value ?? string.Empty;
             if (value.Length > 256) value = value.Substring(0, 253) + "…";
             value = value.Replace('\r', ' ').Replace('\n', ' ');
-            using (var brush = new SolidBrush(color)) g.DrawString(value, font, brush, bounds, trim);
+            g.DrawString(value, font, CanvasPaint.Brush(color), bounds, trim);
         }
         private static void Control(Graphics g, RectangleF bounds, string value, Font font, StringFormat trim, bool active)
         {
