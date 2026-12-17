@@ -1,5 +1,15 @@
 # Release validation records
 
+## 0.7.0-beta
+
+Ships the simplification and speed series (#105–#110, #112, #114, #116, #117): the set-occurrence drawer, the double-click full-value window and measurement retention are removed; row clicks expire only the outputs they change; capture, sorting, search, selection, colour by value and menus do less work. Each PR was reviewed by a second model and its findings were fixed or recorded.
+
+`npm run check` passed on the release branch: 73 managed tests on each of net48 and net8.0, the packaging test, both runtime builds and the native smoke host compile. The managed capture checks (`--tree-only`, Grasshopper libraries without a Rhino process) passed 155 checks. The extracted net7.0 and net48 assemblies report `0.7.0-beta+1eb28a7cd0c42111ae15db5c5bb5c2f94fda10b2`.
+
+**No Rhino validation.** **capture-safety** was attempted on the merged code before release and timed out at host startup, because the Windows session was disconnected. No native fixture or live Rhino session was run. Not exercised: downstream refresh after row clicks and after Esc, native geometry capture and measurement, preview drawing and colour by value, every menu, Mac, and the Windows .NET Framework host. The live checks are listed in the PR descriptions.
+
+Artifact source commit: `1eb28a7cd0c42111ae15db5c5bb5c2f94fda10b2`. Archive: `panel-plus-0.7.0-beta-rh8_0-any.yak`. SHA-256: `4b409c46a8a2eb01ab63fa3472bed9e0144c8f7d7f8e053c6a9b0d7f7e9ece27`. GitHub prerelease and public Yak publication succeeded, and a fresh GitHub asset download matches the archive SHA-256.
+
 ## 0.6.9-beta
 
 With F connected, clicking **D** or **F** next to **Search in** in the Search mode menu now opens the search box, or the comparison list for value modes (#102). Before, the click only switched the target (or did nothing when it was already picked), so the keys typed next went to Grasshopper. The trigger was a user report.
