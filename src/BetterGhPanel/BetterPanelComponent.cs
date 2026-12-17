@@ -217,11 +217,12 @@ namespace BetterGhPanel
                 if (!KeptOutput(i, OutputScope)) Params.Output[i].ExpireSolution(false);
         }
 
-        protected override void AfterSolveInstance()
+        public override void ComputeData()
         {
-            // No publication or a changed kept tree: expire those recipients next solution.
+            base.ComputeData();
+            // No publication (disabled included) or a changed kept tree: expire those
+            // recipients next solution.
             if (_keptScope is PanelOutputScope kept) ExpireKeptOutputsLater(kept);
-            base.AfterSolveInstance();
         }
 
         public override void ClearData()
