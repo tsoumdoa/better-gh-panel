@@ -38,7 +38,7 @@ namespace BetterGhPanel
                 if (width <= 0) return;
                 hasSegment = true;
                 var bounds = new RectangleF(x, y, width, 16);
-                using var link = new Font(small, bounds == _hoverBounds ? FontStyle.Underline : FontStyle.Regular);
+                var link = CanvasPaint.Font(small, bounds == _hoverBounds ? FontStyle.Underline : FontStyle.Regular);
                 Text(graphics, text, link, PanelTheme.Warning, bounds, Tight);
                 if (TargetPainted(graphics, bounds)) _warningHits.Add((bounds, kind));
                 x += width;

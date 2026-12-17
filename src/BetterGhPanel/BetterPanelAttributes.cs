@@ -34,6 +34,7 @@ namespace BetterGhPanel
         private RectangleF ClearFiltersHit => _clearFiltersBounds.IsEmpty ? RectangleF.Empty :
             new RectangleF(_clearFiltersBounds.Right - ChipClearWidth, _clearFiltersBounds.Y, ChipClearWidth, _clearFiltersBounds.Height);
         // Typographic measurement for inline chips, footer segments and the Data checks line.
+        private static readonly StringFormat Centered = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
         private static readonly StringFormat Tight = new StringFormat(StringFormat.GenericTypographic)
         {
             FormatFlags = StringFormat.GenericTypographic.FormatFlags | StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces,
@@ -336,6 +337,14 @@ namespace BetterGhPanel
 
         protected override void Render(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel)
         {
+            // Measured before any panel clip, so it describes the host's clip.
+            _targetClip = channel == GH_CanvasChannel.Objects || channel == GH_CanvasChannel.Overlay ? MeasureTargetClip(graphics) : default;
+            try { RenderChannel(canvas, graphics, channel); }
+            finally { CanvasPaint.Release(); }
+        }
+
+        private void RenderChannel(GH_Canvas canvas, Graphics graphics, GH_CanvasChannel channel)
+        {
             if (channel == GH_CanvasChannel.Wires) { base.Render(canvas, graphics, channel); return; }
             if (channel == GH_CanvasChannel.Overlay) { RenderMenus(canvas, graphics); return; }
             if (channel != GH_CanvasChannel.Objects) return;
@@ -594,9 +603,10 @@ namespace BetterGhPanel
             string? previousPath = null;
             // A half-height panel at the minimum saved size still has room for a
             // value, even when a separate branch heading would consume that row.
-            bool sorted = PanelOwner.Session.Options.SortMode != PanelSortMode.SourceOrder;
+            var options = PanelOwner.Session.Options;
+            bool sorted = options.SortMode != PanelSortMode.SourceOrder;
             bool grouped = list.Height >= BranchHeight + RowHeight;
-            bool showTypes = ShowDataTypes(result);
+            bool showTypes = ShowDataTypes(result, options);
             using var rowRenderer = new CanvasRowRenderer(g, result.Snapshot.Rows.Count, sorted);
             if (PanelOwner.CreateSetTree) SizeSetColumn(g, rowRenderer, result);
             float setWidth = PanelOwner.CreateSetTree ? _setCountWidth : 0;
@@ -605,7 +615,6 @@ namespace BetterGhPanel
                 (showTypes ? TypeColumnWidth + CellGap : 12) - 40 - setWidth));
             float valueStart = rowRenderer.GutterWidth + pathWidth;
             var measurements = new List<int>();
-            var options = PanelOwner.Session.Options;
             // Sets grouped by F already show their F key, so they get no F suffix.
             var pairedMeasurements = options.SearchPaired && options.DisplayFilterValue && result.DisplaySet?.IsPaired != true ? new List<int>() : null;
             offset = Math.Max(0, Math.Min(Math.Max(0, Count - 1), offset));
@@ -647,9 +656,9 @@ namespace BetterGhPanel
                     bool selected = _selection.Contains(sourcePosition);
                     Fill(g, selected ? PanelTheme.Rgb(216, 232, 219) : (shown & 1) == 0 ? PanelTheme.Background : PanelTheme.Rgb(247, 249, 246), bounds);
 
-                    var address = RowAddress(result, sourcePosition);
-                    if (address.Index >= 0) rowRenderer.DrawAddress(g, bounds, i + 1, address.Index, address.Sorted, selected);
-                    DrawDataCell(g, rowRenderer, result, sourcePosition, bounds, valueStart, setWidth, font, small, mono,
+                    int address = RowAddress(result, sourcePosition);
+                    if (address >= 0) rowRenderer.DrawAddress(g, bounds, i + 1, address, sorted, selected);
+                    DrawDataCell(g, rowRenderer, result, options, sourcePosition, bounds, valueStart, setWidth, font, small, mono,
                         grouped, pathWidth, showPairedSuffix: pairedMeasurements != null);
                     if (TargetPainted(g, bounds) && !_rowHits.Any(hit => hit.Bounds == bounds && hit.SourcePosition == sourcePosition))
                         _rowHits.Add(new RowHit(bounds, sourcePosition, i + 1));
@@ -700,11 +709,11 @@ namespace BetterGhPanel
         private string EmptyTreeMessage() => PanelOwner.CleanedEmptyBranches > 0
             ? $"All {PanelOwner.CleanedEmptyBranches} branches are empty" : "Connect a tree to start exploring.";
 
-        private bool ShowDataTypes(PanelQueryResult result) => PanelOwner.Session.Options.DisplaysDataFilterValue ||
+        private static bool ShowDataTypes(PanelQueryResult result, PanelQueryOptions options) => options.DisplaysDataFilterValue ||
             result.DisplaySet != null ||
-            result.Statistics.TypeCounts.Count > 1 || PanelOwner.Session.Options.OnlyInvalid;
+            result.Statistics.TypeCounts.Count > 1 || options.OnlyInvalid;
 
-        private void DrawDataCell(Graphics g, CanvasRowRenderer renderer, PanelQueryResult result, int position,
+        private void DrawDataCell(Graphics g, CanvasRowRenderer renderer, PanelQueryResult result, PanelQueryOptions options, int position,
             RectangleF bounds, float valueStart, float setWidth, Font font, Font small, Font mono, bool grouped = true, float pathWidth = 0,
             bool showPairedSuffix = false)
         {
@@ -713,10 +722,10 @@ namespace BetterGhPanel
             bool selected = _selection.Contains(position);
             float y = bounds.Y;
             bool pairedSet = result.DisplaySet?.IsPaired == true;
-            bool displayMetric = !pairedSet && (PanelOwner.Session.Options.DisplaysDataFilterValue || result.DisplaySet != null);
-            bool numericMetric = displayMetric && (!PanelProperties.IsProperty(PanelOwner.Session.Options.SearchMode) ||
-                PanelProperties.Kind(PanelOwner.Session.Options.SearchMode) == PanelPropertyKind.Number);
-            bool showTypes = ShowDataTypes(result);
+            bool displayMetric = !pairedSet && (options.DisplaysDataFilterValue || result.DisplaySet != null);
+            bool numericMetric = displayMetric && (!PanelProperties.IsProperty(options.SearchMode) ||
+                PanelProperties.Kind(options.SearchMode) == PanelPropertyKind.Number);
+            bool showTypes = ShowDataTypes(result, options);
             var sourceStatuses = CanvasStatistics.RowSourceStatuses(result, position);
             // The selection bar owns the edge; validity marks always start beside it.
             if (selected) Fill(g, Accent, new RectangleF(bounds.X, bounds.Y, 2, bounds.Height));
@@ -764,12 +773,9 @@ namespace BetterGhPanel
         {
             var mode = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var brush = new SolidBrush(color)) g.FillEllipse(brush, center.X - 5, center.Y - 5, 10, 10);
+            g.FillEllipse(CanvasPaint.Brush(color), center.X - 5, center.Y - 5, 10, 10);
             g.SmoothingMode = mode;
-            using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            using var bold = new Font(font, FontStyle.Bold);
-            using var text = new SolidBrush(PanelTheme.Background);
-            g.DrawString(glyph, bold, text, new RectangleF(center.X - 6, center.Y - 6, 12, 12), format);
+            g.DrawString(glyph, CanvasPaint.Font(font, FontStyle.Bold), CanvasPaint.Brush(PanelTheme.Background), new RectangleF(center.X - 6, center.Y - 6, 12, 12), Centered);
         }
 
         private int ActiveFilterCount()
@@ -965,6 +971,7 @@ namespace BetterGhPanel
         private void LayoutMenu()
         {
             _menu.Flattened = PanelOwner.FlattenTree;
+            RefreshMenuRows();
             _menu.Layout(_layout.Panel, _layout.Type, _menu.Kind == CanvasMenuKind.HeaderSort ? _headerMenuAnchor : _layout.Sort, _layout.Branch, _layout.Units, _layout.Search, _layout.Preview,
             _menu.Kind == CanvasMenuKind.CreateSet ? _layout.CreateSet : _layout.BranchStats,
             _renderVisibleRegion);
@@ -992,44 +999,33 @@ namespace BetterGhPanel
             Fill(g, PanelTheme.Shadow, new RectangleF(_menu.Bounds.X + 1, _menu.Bounds.Y + 2, _menu.Bounds.Width, _menu.Bounds.Height));
             Fill(g, PanelTheme.Background, _menu.Bounds);
             int visible = _menu.Visible;
-            var options = PanelOwner.Session.Options;
-            var palette = PanelOwner.ActiveValuePalette;
+            bool searchPaired = PanelOwner.Session.Options.SearchPaired;
+            using var trailing = new StringFormat(trim) { Alignment = StringAlignment.Far };
             for (int i = 0; i < visible && i + _menu.Offset < _menu.Count; i++)
             {
                 int index = i + _menu.Offset;
+                var item = _menu.Row(index);
                 var row = new RectangleF(_menu.Bounds.X + 1, _menu.Bounds.Y + i * 20, _menu.Bounds.Width - 2, 20);
-                if (_menu.Kind == CanvasMenuKind.SearchMode && index < _menu.SearchTargetRows)
+                var target = new RectangleF(_menu.Bounds.X, row.Y, _menu.Bounds.Width, row.Height);
+                if (item.SearchTarget)
                 {
-                    DrawSearchTarget(g, row, small, trim, options.SearchPaired);
-                    if (TargetPainted(g, new RectangleF(_menu.Bounds.X, row.Y, _menu.Bounds.Width, row.Height))) _menu.MarkRowPainted(i);
+                    DrawSearchTarget(g, row, small, trim, searchPaired);
+                    if (TargetPainted(g, target)) _menu.MarkRowPainted(i);
                     continue;
                 }
-                bool enabled = (_menu.Kind != CanvasMenuKind.HeaderSort || HeaderSortEnabled) && MenuRowEnabled(index);
-                bool selected = _menu.IsSelected(index, options, PanelOwner.UnitConversion, PanelOwner.DecimalPlaces, PanelOwner.PreviewMode, PanelOwner.ShowItemOrder, PanelOwner.RoundUpFactor, PanelOwner.ShowValues, PanelOwner.DotPlacement, palette, PanelOwner.ReversePalette, PanelOwner.DotSize, PanelOwner.PreviewLimit, PanelOwner.HideOccludedDots, PanelOwner.LabelSource, PanelOwner.ColourByPaired, PanelOwner.ShowAllDots, PanelOwner.NoMatchStyle);
+                bool enabled = item.Enabled, selected = item.Selected;
                 if (enabled && (index == _menu.HoveredIndex || selected))
                     Fill(g, index == _menu.HoveredIndex ? PanelTheme.Rgb(226, 236, 226) : PanelTheme.Rgb(242, 247, 241), row);
-                if (_menu.IsSectionStart(index))
-                    using (var divider = new Pen(_menu.PaletteSettingsStart(index) ? PanelTheme.Rgb(197, 207, 196) : PanelTheme.Rgb(225, 231, 224)))
-                        g.DrawLine(divider, row.X + 7, row.Y, row.Right - 7, row.Y);
-                if (selected && (enabled || _menu.PairedSourceRow(index)))
-                    using (var check = new Pen(enabled ? Accent : PanelTheme.Disabled, 1.3f))
-                        g.DrawLines(check, new[] { new PointF(row.X + 7, row.Y + 10), new PointF(row.X + 10, row.Y + 13), new PointF(row.X + 16, row.Y + 7) });
-                float inset = _menu.Kind == CanvasMenuKind.BranchStats && !_menu.StatsSourceRow(index) && (_menu.StatsIndex(index) == 1 || _menu.StatsIndex(index) == 10) ? 7 : 23;
-                string tail = _menu.Trailing(index, PanelOwner.DotPlacement, palette, PanelOwner.DotSize, PanelOwner.PreviewLimit, PanelOwner.NoMatchStyle);
-                if (_menu.Kind == CanvasMenuKind.Preview && index == CanvasPreviewRows.Values && ShowValuesHasSourceMenu)
-                    tail = (PanelOwner.LabelSource == PanelLabelSource.Paired ? "F value" : PanelOwner.LabelSource == PanelLabelSource.PairedAndData ? "F · D" :
-                        PanelOwner.LabelSource == PanelLabelSource.Data ? "D value" : "Off") + "…";
-                // Say what each scope draws right now, so an empty Selection doesn't look like a broken preview.
-                if (_menu.Kind == CanvasMenuKind.Preview && index == 0)
-                    tail = _selection.Count == 0 ? "none selected" : _selection.Count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " selected";
-                else if (_menu.Kind == CanvasMenuKind.Preview && index == 1)
-                    tail = PanelQueryEngine.HasItemFilter(options) || options.BranchPath != null ? "filtered" : "all";
+                if (item.Section)
+                    g.DrawLine(CanvasPaint.Pen(item.StrongSection ? PanelTheme.Rgb(197, 207, 196) : PanelTheme.Rgb(225, 231, 224)), row.X + 7, row.Y, row.Right - 7, row.Y);
+                if (selected && (enabled || item.CheckWhenDisabled))
+                    g.DrawLines(CanvasPaint.Pen(enabled ? Accent : PanelTheme.Disabled, 1.3f),
+                        new[] { new PointF(row.X + 7, row.Y + 10), new PointF(row.X + 10, row.Y + 13), new PointF(row.X + 16, row.Y + 7) });
+                float inset = item.Heading ? 7 : 23;
+                string tail = item.Tail;
                 if (tail.Length > 0)
-                {
-                    using var trailing = new StringFormat(trim) { Alignment = StringAlignment.Far };
                     Text(g, tail, small, enabled ? PanelTheme.Muted : PanelTheme.Disabled, new RectangleF(row.Right - 112, row.Y, 105, 20), trailing);
-                }
-                var swatch = _menu.Swatch(index);
+                var swatch = item.Swatch;
                 if (swatch != PanelValuePalette.Off)
                 {
                     var swatchBounds = new RectangleF(row.Right - 72, row.Y + 6, 65, 8);
@@ -1041,9 +1037,8 @@ namespace BetterGhPanel
                     };
                     g.FillRectangle(gradient, swatchBounds);
                 }
-                Text(g, _menu.Label(index, PanelOwner.DecimalPlaces, PanelOwner.RoundUpFactor, PanelOwner.Formula), _menu.Kind == CanvasMenuKind.Branch ? mono : small,
+                Text(g, item.Label, _menu.Kind == CanvasMenuKind.Branch ? mono : small,
                     !enabled ? (_menu.Kind == CanvasMenuKind.BranchStats ? Muted : PanelTheme.Disabled) : selected ? Accent : Ink, new RectangleF(row.X + inset, row.Y, row.Width - inset - 7 - (tail.Length > 0 ? 110 : swatch != PanelValuePalette.Off ? 75 : 0), 20), trim);
-                var target = new RectangleF(_menu.Bounds.X, row.Y, _menu.Bounds.Width, row.Height);
                 if (TargetPainted(g, target)) _menu.MarkRowPainted(i);
             }
             if (_menu.Count > visible)
@@ -1236,9 +1231,10 @@ namespace BetterGhPanel
                     sender.Invalidate();
                     return GH_ObjectResponse.Handled;
                 }
+                RefreshMenuRows();
                 if (_menu.TrySelect(point, out var index))
                 {
-                    if (_menu.Kind == CanvasMenuKind.SearchMode && index < _menu.SearchTargetRows) ChooseSearchTarget(point, sender);
+                    if (_menu.Row(index).SearchTarget) ChooseSearchTarget(point, sender);
                     else ChooseMenu(index, sender);
                 }
                 if (_menu.Kind == CanvasMenuKind.None)
@@ -1329,127 +1325,9 @@ namespace BetterGhPanel
 
         private void ChooseMenu(int index, GH_Canvas canvas)
         {
-            if (index < 0 || index >= _menu.Count || !MenuRowEnabled(index) ||
-                _menu.Kind == CanvasMenuKind.HeaderSort && !HeaderSortEnabled) return;
-            var kind = _menu.Kind;
-            if (_menu.IsPreviewPage) { ChoosePreviewMenu(index, canvas); return; }
-            if (kind == CanvasMenuKind.CreateSet)
-            {
-                _menu.Close();
-                PanelOwner.SetTreeTools(PanelOwner.TrimDepth, PanelOwner.FlattenTree, PanelOwner.ReverseTree,
-                    PanelOwner.SimplifyTree, index > 0, PanelOwner.CleanTree, index == 2);
-                canvas.Invalidate(); return;
-            }
-            if (kind == CanvasMenuKind.BranchStats)
-            {
-                if (_menu.StatsSourceRow(index))
-                {
-                    PanelOwner.SetStatsGrouping(true, null, index == 2);
-                    canvas.Invalidate(); return;
-                }
-                index = _menu.StatsIndex(index);
-                if (index == 0) { _menu.Close(); PanelOwner.SetBranchStats(false); }
-                else if (index >= 2 && index <= 9)
-                {
-                    var picks = PanelOwner.StatKinds ^ CanvasMenu.StatAt(index);
-                    if (picks == 0) ShowNotice(canvas, "Keep at least one stat, or use Turn off");
-                    else PanelOwner.SetBranchStats(true, picks);
-                }
-                canvas.Invalidate(); return;
-            }
-            // Resolve choices before closing releases the captured menu data.
-            var selectedType = kind == CanvasMenuKind.Type && index > 1 ? _menu.TypeNameAt(index) : null;
-            var selectedPath = kind == CanvasMenuKind.Branch && index > 1 ? _menu.BranchPathAt(index) : null;
-            var selectedSearch = kind == CanvasMenuKind.SearchMode ? _menu.SearchModeAt(index) : (PanelSearchMode?)null;
-            var selectedSort = kind == CanvasMenuKind.Sort || kind == CanvasMenuKind.HeaderSort ? _menu.SortModeAt(index) : (PanelSortMode?)null;
-            var selectedUnit = kind == CanvasMenuKind.Units ? _menu.UnitChoiceAt(index) : (CanvasUnitChoice?)null;
-            var selectedValue = kind == CanvasMenuKind.Comparison ? _menu.ComparisonChoiceAt(index).Value : null;
-            var branchFilter = kind == CanvasMenuKind.Branch ? _menu.BranchFilter : string.Empty;
-            _menu.Close();
-            if (kind == CanvasMenuKind.HeaderSort)
-            { PanelOwner.SetColumnSort(_headerSortColumn, selectedSort!.Value); canvas.Invalidate(); return; }
-            if (kind == CanvasMenuKind.Units)
-            {
-                if (selectedUnit!.Value.Conversion.HasValue)
-                    PanelOwner.SetUnits(selectedUnit.Value.Conversion!.Value, PanelOwner.DecimalPlaces);
-                else if (selectedUnit.Value.Setting == CanvasNumberSetting.FormulaOff)
-                    PanelOwner.ClearFormula();
-                else if (selectedUnit.Value.Setting == CanvasNumberSetting.Formula)
-                    EditFormula(canvas);
-                else if (selectedUnit.Value.Setting == CanvasNumberSetting.Automatic)
-                    PanelOwner.SetUnits(PanelOwner.UnitConversion, PanelUnits.AutomaticDecimals);
-                else if (selectedUnit.Value.Setting == CanvasNumberSetting.RoundingOff)
-                    PanelOwner.SetUnits(PanelOwner.UnitConversion, PanelOwner.DecimalPlaces, 0);
-                else if (selectedUnit.Value.Setting == CanvasNumberSetting.RoundingFactor)
-                    CanvasTextInput.Show(canvas, PanelOwner, _layout.Units,
-                        PanelUnits.FormatFactor(PanelOwner.RoundUpFactor > 0 ? PanelOwner.RoundUpFactor : 1, "R"), text =>
-                    {
-                        if (double.TryParse(text.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double factor) &&
-                            PanelUnits.IsRoundingFactor(factor))
-                            PanelOwner.SetUnits(PanelOwner.UnitConversion, PanelOwner.DecimalPlaces, factor);
-                        else ShowNotice(canvas, "Rounding factor must be a positive number, using . for decimals (for example 5 or 0.25)");
-                    }, valid: text => double.TryParse(text.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double factor) && PanelUnits.IsRoundingFactor(factor));
-                else CanvasTextInput.Show(canvas, PanelOwner, _layout.Units, Math.Max(0, PanelOwner.DecimalPlaces).ToString(), text =>
-                {
-                    if (int.TryParse(text.Trim(), out var decimals) && decimals >= 0 && decimals <= PanelUnits.MaximumDecimals)
-                        PanelOwner.SetUnits(PanelOwner.UnitConversion, decimals);
-                    else ShowNotice(canvas, $"Decimal places must be a whole number from 0 to {PanelUnits.MaximumDecimals}");
-                }, valid: text => int.TryParse(text.Trim(), out int decimals) && decimals >= 0 && decimals <= PanelUnits.MaximumDecimals);
-                canvas.Invalidate();
-                return;
-            }
-            var options = PanelOwner.Session.Options;
-            var oldOptions = options.Clone();
-            if (kind == CanvasMenuKind.SearchMode)
-            {
-                var mode = selectedSearch!.Value;
-                if (CanvasMenu.IsComparisonMode(mode))
-                {
-                    if (options.SearchMode == mode && (options.DisplayFilterValue || !string.IsNullOrEmpty(options.Search)))
-                    { EditSearch(canvas); return; }
-                    SetSearch(canvas, mode, string.Empty, true);
-                    EditSearch(canvas);
-                }
-                else EditSearch(canvas, mode, options.SearchMode == mode ? options.Search : string.Empty);
-                return;
-            }
-            if (kind == CanvasMenuKind.Comparison)
-            {
-                // The menu applies to the mode it was opened for, even if an undo changed it since.
-                if (selectedValue == null) SetSearch(canvas, _editingSearchMode, string.Empty, true);
-                else SetSearch(canvas, _editingSearchMode, "= " + selectedValue, false);
-                return;
-            }
-            if (kind == CanvasMenuKind.Type)
-            {
-                if (index == 1) options.OnlyInvalid = !options.OnlyInvalid;
-                else { options.TypeName = selectedType; if (index == 0) options.OnlyInvalid = false; }
-            }
-            else if (kind == CanvasMenuKind.Sort) { options.SortMode = selectedSort!.Value; options.SortColumn = Guid.Empty; options.ColumnSortKeys = null; }
-            else if (index == 1)
-            {
-                // Digits typed into the open menu jump straight to that path.
-                if (branchFilter.Length > 0) SetBranchFilter(branchFilter);
-                else ShowQueryEditor(canvas, _layout.Branch, options.BranchPath ?? "{0}", SetBranchFilter, valid: text =>
-                {
-                    var query = PanelOwner.Session.Options;
-                    query.BranchPath = text;
-                    return PanelQueryEngine.IsValidSearch(query);
-                });
-                canvas.Invalidate();
-                return;
-            }
-            else
-            {
-                SetBranchFilter(selectedPath);
-                canvas.Invalidate();
-                return;
-            }
-            if (PanelQueryPolicy.SameQuery(oldOptions, options)) { canvas.Invalidate(); return; }
-            PanelOwner.RecordUndoEvent(kind == CanvasMenuKind.Sort ? "Panel+ Sort" : "Panel+ type filter");
-            PanelOwner.Session.UpdateQuery(options);
-            PanelOwner.OnPingDocument()?.Modified();
-            canvas.Invalidate();
+            if (index < 0 || index >= _menu.Count) return;
+            var row = _menu.Row(index);
+            if (row.Enabled) row.Choose?.Invoke(canvas);
         }
 
         private void SetSearch(GH_Canvas canvas, PanelSearchMode mode, string search, bool showValues)
@@ -1832,13 +1710,13 @@ namespace BetterGhPanel
             }
         }
 
-        private static void Fill(Graphics g, Color color, RectangleF bounds) { using (var brush = new SolidBrush(color)) g.FillRectangle(brush, bounds); }
+        private static void Fill(Graphics g, Color color, RectangleF bounds) => g.FillRectangle(CanvasPaint.Brush(color), bounds);
         private static void Text(Graphics g, string value, Font font, Color color, RectangleF bounds, StringFormat trim)
         {
             value = value ?? string.Empty;
             if (value.Length > 256) value = value.Substring(0, 253) + "…";
             value = value.Replace('\r', ' ').Replace('\n', ' ');
-            using (var brush = new SolidBrush(color)) g.DrawString(value, font, brush, bounds, trim);
+            g.DrawString(value, font, CanvasPaint.Brush(color), bounds, trim);
         }
         private static void Control(Graphics g, RectangleF bounds, string value, Font font, StringFormat trim, bool active)
         {

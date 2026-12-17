@@ -3,22 +3,11 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using BetterGhPanel.Core;
+using Grasshopper.GUI.Canvas;
 
 namespace BetterGhPanel.UI
 {
     internal enum CanvasMenuKind { None, Type, Sort, HeaderSort, Branch, Units, SearchMode, Comparison, Preview, DotPlacement, ValuePalette, BranchStats, DotSize, PreviewLimit, CreateSet, ShowValues, NoMatchStyle }
-    internal enum CanvasNumberSetting { Automatic, Custom, RoundingOff, RoundingFactor, FormulaOff, Formula }
-    internal enum CanvasPreviewSetting { None, ItemOrder, Values, Placement, Colour, Size, Limit, HideOccludedDots, ShowAllDots }
-    internal static class CanvasPreviewRows
-    {
-        internal const int ScopeCount = 4;
-        internal const int MatchScope = 2;
-        internal const int ShowAllDots = ScopeCount, Limit = ShowAllDots + 1, ItemOrder = Limit + 1, Values = ItemOrder + 1, Placement = Values + 1;
-        internal const int Colour = Placement + 1, Size = Colour + 1, HideOccludedDots = Size + 1;
-        internal const int Back = 0, FirstChoice = 1, PaletteFirst = 2, PaletteLast = 4, Reverse = 5;
-        internal const int PlacementCount = 4, PaletteCount = 6;
-    }
-
     internal readonly struct CanvasChoice<T>
     {
         internal CanvasChoice(T value, string label) { Value = value; Label = label; }
@@ -26,34 +15,30 @@ namespace BetterGhPanel.UI
         internal string Label { get; }
     }
 
-    internal readonly struct CanvasPreviewChoice
+    // One menu row as the next paint shows it. Each menu kind has one builder;
+    // layout, paint, hit testing, hover, keys, tooltips and choosing read only rows.
+    internal sealed class CanvasMenuRow
     {
-        internal CanvasPreviewChoice(PanelPreviewMode? mode, string label, CanvasPreviewSetting setting = CanvasPreviewSetting.None)
-        { Mode = mode; Label = label; Setting = setting; }
-        internal PanelPreviewMode? Mode { get; }
-        internal CanvasPreviewSetting Setting { get; }
-        internal bool IsItemOrder => Setting == CanvasPreviewSetting.ItemOrder;
-        internal string Label { get; }
+        internal CanvasMenuRow(string label, bool selected = false, Action<GH_Canvas>? choose = null)
+        { Label = label; Selected = selected; Choose = choose; }
+        internal string Label;
+        internal string Tail = string.Empty;
+        internal bool Enabled = true;
+        internal bool Selected;
+        // A divider above the row; the strong one separates palette settings from their source.
+        internal bool Section, StrongSection;
+        // Headings start at the left edge, without room for a check mark.
+        internal bool Heading;
+        // A selected F row that F cannot serve keeps a grey check.
+        internal bool CheckWhenDisabled;
+        // The Search in D / F buttons, drawn and clicked by position.
+        internal bool SearchTarget;
+        internal PanelValuePalette Swatch;
+        internal string? TooltipTitle, TooltipText, TooltipDescription;
+        internal Action<GH_Canvas>? Choose;
     }
 
-    internal readonly struct CanvasUnitChoice
-    {
-        internal CanvasUnitChoice(PanelUnitConversion conversion) { Conversion = conversion; Setting = null; }
-        internal CanvasUnitChoice(CanvasNumberSetting decimals) { Conversion = null; Setting = decimals; }
-        internal PanelUnitConversion? Conversion { get; }
-        internal CanvasNumberSetting? Setting { get; }
-    }
-
-    internal readonly struct CanvasComparisonChoice
-    {
-        internal CanvasComparisonChoice(string label, string? value = null) { Label = label; Value = value; }
-        internal string? Value { get; }
-        internal bool IsValue => Value != null;
-        internal bool IsDisplayValue => !IsValue;
-        internal string Label { get; }
-    }
-
-    // One owner for menu lifetime, snapshot validity, layout, and paging.
+    // One owner for menu lifetime, snapshot validity, layout, paging and the current rows.
     internal sealed class CanvasMenu
     {
         private const int MaximumRows = 12;
@@ -61,26 +46,36 @@ namespace BetterGhPanel.UI
             "Dots follow Preview and stay on when minimized. Curves label a point on the curve; closed solids and meshes keep their centre, while open surfaces stay on the material. " +
             "Choose Box top or Box bottom to move dots above or below their geometry. Crowded dots can overlap slightly, shrink their text, or become small colour dots that leave room for other labels. Text favours selected items and spreads across visible values. Nearby dots with the same value share one label when Show item order is off. Turn on Show all dots to keep full text on every dot, even behind objects or overlapping. " +
             "Show values can label D, F or both, with F first. When item order is on, the index comes first. D uses its chosen numeric Search value or usual measurement; circles show radius in other Search modes.";
-        private static readonly CanvasChoice<PanelSortMode>[] SortChoices =
+        internal static readonly CanvasChoice<PanelSortMode>[] SortChoices =
         {
             new CanvasChoice<PanelSortMode>(PanelSortMode.SourceOrder, "Source order"),
             new CanvasChoice<PanelSortMode>(PanelSortMode.ValueAscending, "Value ascending"),
             new CanvasChoice<PanelSortMode>(PanelSortMode.ValueDescending, "Value descending")
         };
-        private static readonly CanvasPreviewChoice[] PreviewChoices =
+        internal static readonly CanvasChoice<PanelSortMode>[] HeaderSortChoices =
         {
-            new CanvasPreviewChoice(PanelPreviewMode.Selected, "Selection"),
-            new CanvasPreviewChoice(PanelPreviewMode.FilteredResults, "Results"),
-            new CanvasPreviewChoice(PanelPreviewMode.PassFail, "Match / No match"),
-            new CanvasPreviewChoice(PanelPreviewMode.Off, "Off"),
-            new CanvasPreviewChoice(null, "Show all dots", CanvasPreviewSetting.ShowAllDots),
-            new CanvasPreviewChoice(null, "Preview limit", CanvasPreviewSetting.Limit),
-            new CanvasPreviewChoice(null, "Show item order", CanvasPreviewSetting.ItemOrder),
-            new CanvasPreviewChoice(null, "Show values", CanvasPreviewSetting.Values),
-            new CanvasPreviewChoice(null, "Dot placement", CanvasPreviewSetting.Placement),
-            new CanvasPreviewChoice(null, "Colour by value", CanvasPreviewSetting.Colour),
-            new CanvasPreviewChoice(null, "Dot size", CanvasPreviewSetting.Size),
-            new CanvasPreviewChoice(null, "Hide dots behind objects", CanvasPreviewSetting.HideOccludedDots)
+            new CanvasChoice<PanelSortMode>(PanelSortMode.ValueAscending, "Sort ascending"),
+            new CanvasChoice<PanelSortMode>(PanelSortMode.ValueDescending, "Sort descending"),
+            new CanvasChoice<PanelSortMode>(PanelSortMode.SourceOrder, "Clear sort")
+        };
+        internal static readonly CanvasChoice<PanelPreviewMode>[] PreviewScopes =
+        {
+            new CanvasChoice<PanelPreviewMode>(PanelPreviewMode.Selected, "Selection"),
+            new CanvasChoice<PanelPreviewMode>(PanelPreviewMode.FilteredResults, "Results"),
+            new CanvasChoice<PanelPreviewMode>(PanelPreviewMode.PassFail, "Match / No match"),
+            new CanvasChoice<PanelPreviewMode>(PanelPreviewMode.Off, "Off")
+        };
+        internal static readonly PanelUnitConversion[] UnitConversions =
+        {
+            PanelUnitConversion.None,
+            PanelUnitConversion.MillimetersToMeters,
+            PanelUnitConversion.MetersToMillimeters,
+            PanelUnitConversion.SquareMillimetersToSquareMeters,
+            PanelUnitConversion.SquareMetersToSquareMillimeters,
+            PanelUnitConversion.RadiansToDegrees,
+            PanelUnitConversion.DegreesToRadians,
+            PanelUnitConversion.CubicMillimetersToCubicMeters,
+            PanelUnitConversion.CubicMetersToCubicMillimeters
         };
         private static readonly CanvasChoice<PanelSearchMode>[] SearchChoices = new[]
         {
@@ -96,26 +91,6 @@ namespace BetterGhPanel.UI
             new CanvasChoice<PanelSearchMode>(PanelSearchMode.ListLength, "List length · per branch")
         }.Concat(Enum.GetValues(typeof(PanelSearchMode)).Cast<PanelSearchMode>().Where(PanelProperties.IsProperty)
             .Select(mode => new CanvasChoice<PanelSearchMode>(mode, PanelProperties.Label(mode)))).ToArray();
-        private static readonly CanvasUnitChoice[] UnitChoices =
-        {
-            new CanvasUnitChoice(PanelUnitConversion.None),
-            new CanvasUnitChoice(PanelUnitConversion.MillimetersToMeters),
-            new CanvasUnitChoice(PanelUnitConversion.MetersToMillimeters),
-            new CanvasUnitChoice(PanelUnitConversion.SquareMillimetersToSquareMeters),
-            new CanvasUnitChoice(PanelUnitConversion.SquareMetersToSquareMillimeters),
-            new CanvasUnitChoice(PanelUnitConversion.RadiansToDegrees),
-            new CanvasUnitChoice(PanelUnitConversion.DegreesToRadians),
-            new CanvasUnitChoice(PanelUnitConversion.CubicMillimetersToCubicMeters),
-            new CanvasUnitChoice(PanelUnitConversion.CubicMetersToCubicMillimeters),
-            new CanvasUnitChoice(CanvasNumberSetting.FormulaOff),
-            new CanvasUnitChoice(CanvasNumberSetting.Formula),
-            new CanvasUnitChoice(CanvasNumberSetting.RoundingOff),
-            new CanvasUnitChoice(CanvasNumberSetting.RoundingFactor),
-            new CanvasUnitChoice(CanvasNumberSetting.Automatic),
-            new CanvasUnitChoice(CanvasNumberSetting.Custom)
-        };
-        private CanvasComparisonChoice[] _comparisonChoices = Array.Empty<CanvasComparisonChoice>();
-        private PanelSearchMode _comparisonMode;
         private PanelSnapshot _snapshot = PanelSnapshot.Empty;
         private string[] _types = Array.Empty<string>();
         private CanvasChoice<PanelSearchMode>[] _searchChoices = Array.Empty<CanvasChoice<PanelSearchMode>>();
@@ -124,26 +99,19 @@ namespace BetterGhPanel.UI
         private int _paintedOffset = -1, _paintedVisible = -1;
         private bool[] _paintedRows = Array.Empty<bool>();
         private bool _paintedPrevious, _paintedNext;
-        private static readonly CanvasChoice<PanelSortMode>[] HeaderSortChoices = {
-            new CanvasChoice<PanelSortMode>(PanelSortMode.ValueAscending, "Sort ascending"),
-            new CanvasChoice<PanelSortMode>(PanelSortMode.ValueDescending, "Sort descending"),
-            new CanvasChoice<PanelSortMode>(PanelSortMode.SourceOrder, "Clear sort")
-        };
+        private static readonly CanvasMenuRow NoRow = new CanvasMenuRow(string.Empty) { Enabled = false };
+        private static readonly Func<int, CanvasMenuRow> NoRows = _ => NoRow;
+        private Func<int, CanvasMenuRow> _rowAt = NoRows;
+        private int _rowCount;
+        // Open-time choices; the row builders read them.
+        internal IReadOnlyList<string> Types => _types;
+        internal IReadOnlyList<CanvasChoice<PanelSearchMode>> SearchChoicesShown => _searchChoices;
+        internal PanelSearchMode ComparisonMode { get; private set; }
+        internal IReadOnlyList<string> ComparisonValues { get; private set; } = Array.Empty<string>();
         internal bool Flattened { get; set; }
-        internal Guid HeaderSortColumn { get; set; }
         internal int SearchTargetRows { get; set; }
         internal bool GroupingChoices { get; set; }
         internal bool CategoricalColours { get; set; }
-        internal int PaletteSourceRows => GroupingChoices ? 2 : 0;
-        internal int PaletteIndex(int index) => index == CanvasPreviewRows.Back ? index : index - PaletteSourceRows;
-        internal bool IsPaletteSource(int index) => Kind == CanvasMenuKind.ValuePalette && index > 0 && index <= PaletteSourceRows;
-        internal bool PaletteSettingsStart(int index) => Kind == CanvasMenuKind.ValuePalette && PaletteSourceRows > 0 &&
-            PaletteIndex(index) == CanvasPreviewRows.FirstChoice;
-        internal bool StatsSourceRow(int index) => Kind == CanvasMenuKind.BranchStats && GroupingChoices && (index == 1 || index == 2);
-        internal bool PairedSourceRow(int index) =>
-            Kind == CanvasMenuKind.ShowValues && index >= 3 ||
-            index == 2 && (IsPaletteSource(index) || StatsSourceRow(index) || Kind == CanvasMenuKind.CreateSet);
-        internal int StatsIndex(int index) => GroupingChoices && index >= 3 ? index - 2 : index;
         internal CanvasMenuKind Kind { get; private set; }
         internal RectangleF Bounds { get; private set; }
         internal int Offset { get; private set; }
@@ -152,15 +120,12 @@ namespace BetterGhPanel.UI
         private string _branchFilter = string.Empty;
         private int[]? _branchMatches;
         internal string BranchFilter => _branchFilter;
-        internal int Count => Kind == CanvasMenuKind.Type ? _types.Length + 2 :
-            (Kind == CanvasMenuKind.Sort || Kind == CanvasMenuKind.HeaderSort) ? SortChoices.Length : Kind == CanvasMenuKind.Branch ? (_branchMatches?.Length ?? _snapshot.Branches.Count) + 2 :
-            Kind == CanvasMenuKind.Units ? UnitChoices.Length :
-            Kind == CanvasMenuKind.SearchMode ? _searchChoices.Length + SearchTargetRows : Kind == CanvasMenuKind.Comparison ? _comparisonChoices.Length :
-            Kind == CanvasMenuKind.DotSize || Kind == CanvasMenuKind.PreviewLimit || Kind == CanvasMenuKind.NoMatchStyle ? 4 :
-            Kind == CanvasMenuKind.Preview ? PreviewChoices.Length : Kind == CanvasMenuKind.DotPlacement ? CanvasPreviewRows.PlacementCount :
-            Kind == CanvasMenuKind.ValuePalette ? (CategoricalColours ? 3 : CanvasPreviewRows.PaletteCount) + PaletteSourceRows :
-            Kind == CanvasMenuKind.ShowValues ? GroupingChoices ? 5 : 3 :
-            Kind == CanvasMenuKind.BranchStats ? (Flattened ? 10 : 11) + (GroupingChoices ? 2 : 0) : Kind == CanvasMenuKind.CreateSet ? 3 : 0;
+        // Branch rows are built only when read: a tree can hold very many branches.
+        internal int Count => Kind == CanvasMenuKind.Branch ? (_branchMatches?.Length ?? _snapshot.Branches.Count) + 2 : _rowCount;
+        internal CanvasMenuRow Row(int index) => _rowAt(index);
+        internal void SetRows(IReadOnlyList<CanvasMenuRow> rows) { _rowCount = rows.Count; _rowAt = index => rows[index]; }
+        internal void SetRows(Func<int, CanvasMenuRow> rowAt) { _rowCount = 0; _rowAt = rowAt; }
+        private int RowLimit => Kind == CanvasMenuKind.Units ? Count : MaximumRows;
         internal int Visible => Math.Min(Count, Math.Max(1, (int)(Bounds.Height / 20) - (Count * 20 > Bounds.Height ? 1 : 0)));
         internal bool HasPaintedTargets => Kind != CanvasMenuKind.None && _paintedKind == Kind &&
             _paintedBounds == Bounds && _paintedOffset == Offset && _paintedVisible == Visible &&
@@ -225,6 +190,7 @@ namespace BetterGhPanel.UI
             _searchChoices = Array.Empty<CanvasChoice<PanelSearchMode>>();
             _branchFilter = string.Empty;
             _branchMatches = null;
+            SetRows(NoRows);
         }
         internal bool IsCurrent(PanelSnapshot snapshot) => ReferenceEquals(_snapshot, snapshot);
 
@@ -239,6 +205,7 @@ namespace BetterGhPanel.UI
             HoveredIndex = -1;
             _branchFilter = string.Empty;
             _branchMatches = null;
+            SetRows(NoRows);
             if (Kind == CanvasMenuKind.Type)
             {
                 var keys = snapshot.TypeCounts.Keys;
@@ -249,10 +216,8 @@ namespace BetterGhPanel.UI
             // Only modes with a fixed value list (HasValueChoices) open this menu.
             if (Kind == CanvasMenuKind.Comparison)
             {
-                _comparisonMode = comparisonMode ?? options.SearchMode;
-                var values = _comparisonMode == PanelSearchMode.Validity ? new[] { "Valid", "Invalid", "Unverified", "Null" } : new[] { "True", "False" };
-                _comparisonChoices = values.Select(value => new CanvasComparisonChoice(value, value))
-                    .Append(new CanvasComparisonChoice("Show values · no filter")).ToArray();
+                ComparisonMode = comparisonMode ?? options.SearchMode;
+                ComparisonValues = ComparisonMode == PanelSearchMode.Validity ? new[] { "Valid", "Invalid", "Unverified", "Null" } : new[] { "True", "False" };
             }
             if (Kind == CanvasMenuKind.SearchMode)
             {
@@ -284,7 +249,7 @@ namespace BetterGhPanel.UI
             float below = viewport.IsEmpty ? float.MaxValue : viewport.Bottom - 4 - (anchor.Bottom + 2);
             float above = viewport.IsEmpty ? float.MaxValue : anchor.Top - 3 - (viewport.Top + 4);
             float preferred = rightAligned ? above : below, other = rightAligned ? below : above;
-            bool upward = rightAligned != (MenuHeight(Math.Min(Count, Kind == CanvasMenuKind.Units ? UnitChoices.Length : MaximumRows)) > preferred && other > preferred);
+            bool upward = rightAligned != (MenuHeight(Math.Min(Count, RowLimit)) > preferred && other > preferred);
             float height = MenuHeight(RowsFitting(upward ? above : below));
             float y = upward ? anchor.Top - height - 3 : anchor.Bottom + 2;
             if (rightAligned)
@@ -302,7 +267,7 @@ namespace BetterGhPanel.UI
 
         private int RowsFitting(float room)
         {
-            int rows = Math.Min(Count, Kind == CanvasMenuKind.Units ? UnitChoices.Length : MaximumRows);
+            int rows = Math.Min(Count, RowLimit);
             return MenuHeight(rows) <= room ? rows : Math.Max(1, Math.Min(rows, (int)(room / 20) - 1));
         }
 
@@ -334,87 +299,19 @@ namespace BetterGhPanel.UI
 
         internal bool IsPreviewPage => Kind == CanvasMenuKind.Preview || Kind == CanvasMenuKind.DotPlacement || Kind == CanvasMenuKind.ValuePalette ||
             Kind == CanvasMenuKind.DotSize || Kind == CanvasMenuKind.PreviewLimit || Kind == CanvasMenuKind.ShowValues || Kind == CanvasMenuKind.NoMatchStyle;
-        internal bool RowEnabled(int index, bool order, bool values, PanelValuePalette palette, PanelPreviewMode preview = PanelPreviewMode.Selected, bool showAllDots = false) =>
-            !(Kind == CanvasMenuKind.SearchMode && index < SearchTargetRows) &&
-            !(Kind == CanvasMenuKind.BranchStats && !StatsSourceRow(index) && (StatsIndex(index) == 1 || StatsIndex(index) == 10)) &&
-            !(Kind == CanvasMenuKind.Preview && (index == CanvasPreviewRows.ShowAllDots || index == CanvasPreviewRows.Placement || index == CanvasPreviewRows.Size ||
-                index == CanvasPreviewRows.HideOccludedDots) && !order && !values) &&
-            !(Kind == CanvasMenuKind.Preview && index == CanvasPreviewRows.ShowAllDots && preview == PanelPreviewMode.Off) &&
-            !(Kind == CanvasMenuKind.Preview && index == CanvasPreviewRows.HideOccludedDots && (preview == PanelPreviewMode.Off || showAllDots)) &&
-            !(Kind == CanvasMenuKind.ValuePalette && PaletteIndex(index) == CanvasPreviewRows.Reverse && palette == PanelValuePalette.Off);
-        internal string Trailing(int index, PanelDotPlacement placement, PanelValuePalette palette, PanelDotSize size = PanelDotSize.Medium, int limit = 5000,
-            PanelNoMatchStyle noMatchStyle = PanelNoMatchStyle.Grey) => Kind == CanvasMenuKind.BranchStats ? StatsIndex(index) == 8 ? "max − min" : StatsIndex(index) == 9 ? "population" : "" : Kind == CanvasMenuKind.Preview ?
-            index == CanvasPreviewRows.MatchScope ? noMatchStyle.ToString() + "…" :
-            index == CanvasPreviewRows.Size ? size.ToString() + "…" : index == CanvasPreviewRows.Limit ? limit.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + "…" : index == CanvasPreviewRows.Placement ? PanelPreviewValues.PlacementLabel(placement) + "…" :
-            index == CanvasPreviewRows.Colour ? (CategoricalColours && palette != PanelValuePalette.Off ? "Categories" : PanelPreviewValues.PaletteLabel(palette)) + "…" : "" : "";
-        internal PanelValuePalette Swatch(int index) => Kind == CanvasMenuKind.ValuePalette && !CategoricalColours &&
-            PaletteIndex(index) >= CanvasPreviewRows.PaletteFirst && PaletteIndex(index) <= CanvasPreviewRows.PaletteLast
-                ? (PanelValuePalette)(PaletteIndex(index) - CanvasPreviewRows.FirstChoice) : PanelValuePalette.Off;
 
-        internal bool IsSelected(int index, PanelQueryOptions options, PanelUnitConversion conversion, int decimals, PanelPreviewMode preview = PanelPreviewMode.Selected, bool showItemOrder = false, double roundUpFactor = 0, bool showValues = false, PanelDotPlacement placement = PanelDotPlacement.Centre, PanelValuePalette palette = PanelValuePalette.Off, bool reverse = false, PanelDotSize size = PanelDotSize.Medium, int limit = 5000, bool hideOccludedDots = true, PanelLabelSource labelSource = PanelLabelSource.Off, bool colourByPaired = false, bool showAllDots = false, PanelNoMatchStyle noMatchStyle = PanelNoMatchStyle.Grey)
-        {
-            if (Kind == CanvasMenuKind.DotSize) return index > 0 && (int)size == index - 1;
-            if (Kind == CanvasMenuKind.PreviewLimit) return index > 0 && limit == PanelDotSettings.LimitAt(index - 1);
-            if (Kind == CanvasMenuKind.NoMatchStyle) return index != CanvasPreviewRows.Back && NoMatchStyleAt(index) == noMatchStyle;
-            if (Kind == CanvasMenuKind.DotPlacement) return index > CanvasPreviewRows.Back && (int)placement == index - CanvasPreviewRows.FirstChoice;
-            if (Kind == CanvasMenuKind.ShowValues) return index > CanvasPreviewRows.Back && (int)labelSource == index - CanvasPreviewRows.FirstChoice;
-            if (Kind == CanvasMenuKind.ValuePalette)
-            {
-                if (IsPaletteSource(index)) return colourByPaired == (index == 2);
-                index = PaletteIndex(index);
-                if (CategoricalColours) return index == (palette == PanelValuePalette.Off ? CanvasPreviewRows.FirstChoice : CanvasPreviewRows.PaletteFirst);
-                return index == CanvasPreviewRows.Reverse ? reverse : index > CanvasPreviewRows.Back && (int)palette == index - CanvasPreviewRows.FirstChoice;
-            }
-            if (Kind == CanvasMenuKind.Preview && index == CanvasPreviewRows.ShowAllDots) return showAllDots;
-            if (Kind == CanvasMenuKind.Preview && index == CanvasPreviewRows.HideOccludedDots) return hideOccludedDots && !showAllDots;
-            if (Kind == CanvasMenuKind.Preview && index >= CanvasPreviewRows.Values) return index == CanvasPreviewRows.Values ? showValues : index == CanvasPreviewRows.Colour && palette != PanelValuePalette.Off;
-            if (Kind == CanvasMenuKind.CreateSet) return options.CreateSet && index > 0 && (index == 2) == options.GroupByPaired;
-            if (Kind == CanvasMenuKind.BranchStats)
-            {
-                if (StatsSourceRow(index)) return options.BranchStats && (index == 2) == options.GroupByPaired;
-                index = StatsIndex(index);
-                return index >= 2 && index <= 9 && (options.StatKinds & StatAt(index)) != 0;
-            }
-            if (Kind == CanvasMenuKind.Preview)
-            {
-                var choice = PreviewChoiceAt(index);
-                return choice.IsItemOrder ? showItemOrder : choice.Mode == preview;
-            }
-            if (Kind == CanvasMenuKind.Units)
-            {
-                var choice = UnitChoiceAt(index);
-                if (choice.Setting == CanvasNumberSetting.FormulaOff) return options.Formula == null;
-                if (choice.Setting == CanvasNumberSetting.Formula) return options.Formula != null;
-                if (choice.Setting == CanvasNumberSetting.RoundingOff) return roundUpFactor == 0;
-                if (choice.Setting == CanvasNumberSetting.RoundingFactor) return roundUpFactor > 0;
-                return choice.Conversion.HasValue ? choice.Conversion == conversion :
-                    choice.Setting == CanvasNumberSetting.Automatic ? decimals < 0 : decimals >= 0;
-            }
-            if (Kind == CanvasMenuKind.HeaderSort) return SortModeAt(index) == (options.SortColumn == HeaderSortColumn ? options.SortMode : PanelSortMode.SourceOrder);
-            if (Kind == CanvasMenuKind.Sort) return SortModeAt(index) == options.SortMode;
-            if (Kind == CanvasMenuKind.SearchMode) return index >= SearchTargetRows && SearchModeAt(index) == options.SearchMode;
-            if (Kind == CanvasMenuKind.Comparison)
-            {
-                var choice = ComparisonChoiceAt(index);
-                if (choice.IsDisplayValue) return options.DisplayFilterValue;
-                if (options.DisplayFilterValue) return false;
-                string comparison = ComparisonPrefix(options.Search);
-                if (options.SearchMode != _comparisonMode || comparison.Length > 0 && comparison != "=") return false;
-                string search = options.Search.Trim();
-                if (comparison.Length > 0) search = search.Substring(search.StartsWith("==", StringComparison.Ordinal) ? 2 : 1).Trim();
-                if (_comparisonMode == PanelSearchMode.Validity && search.Length >= 2 && search[0] == '"' && search[search.Length - 1] == '"')
-                    search = search.Substring(1, search.Length - 2);
-                return string.Equals(search, choice.Value,
-                    PanelProperties.Kind(_comparisonMode) == PanelPropertyKind.Boolean ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-            }
-            if (Kind == CanvasMenuKind.Type) return index == 0 ? options.TypeName == null && !options.OnlyInvalid :
-                index == 1 ? options.OnlyInvalid : TypeNameAt(index) == options.TypeName;
-            return index == 0 ? options.BranchPath == null : index >= 2 && BranchPathAt(index) == options.BranchPath;
-        }
-
-        internal string TypeNameAt(int index) => _types[index - 2];
         internal string BranchPathAt(int index) => _snapshot.Branches[BranchIndex(index)].Path;
         private int BranchIndex(int index) => _branchMatches == null ? index - 2 : _branchMatches[index - 2];
+
+        // Row 1 jumps to a typed path; later rows are branches with their item counts.
+        internal string BranchLabel(int index)
+        {
+            if (index == 1) return _branchFilter.Length == 0 ? "Jump to exact path…" :
+                "Jump to {" + Unbraced(_branchFilter) + "}  ·  " + (_branchMatches?.Length ?? 0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " matching";
+            var branch = _snapshot.Branches[BranchIndex(index)];
+            var path = branch.Path.Length <= 150 ? branch.Path : branch.Path.Substring(0, 149) + "…";
+            return path + "   ·   " + branch.ItemCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+        }
 
         internal void SetBranchFilter(string filter)
         {
@@ -437,15 +334,17 @@ namespace BetterGhPanel.UI
         private static string Unbraced(string path) => path.Replace("{", "").Replace("}", "").Replace(" ", "");
 
         // Keyboard and wheel navigation. The hovered row is the keyboard cursor.
-        internal void MoveHover(int step, Func<int, bool> enabled, bool fromEdge = false)
+        internal void MoveHover(int step, bool fromEdge = false)
         {
             if (Kind == CanvasMenuKind.None || Count == 0) return;
             int candidate = fromEdge || HoveredIndex < 0 ? (step > 0 ? -1 : 0) : HoveredIndex;
             for (int visited = 0; visited < Count; visited++)
             {
                 candidate = (candidate + step + Count) % Count;
-                if (enabled(candidate)) { HoveredIndex = candidate; break; }
+                if (Row(candidate).Enabled) { HoveredIndex = candidate; break; }
             }
+            // A menu with every row disabled (a header sort for a removed column) has no cursor.
+            if (HoveredIndex < 0) return;
             if (HoveredIndex < Offset) Offset = HoveredIndex;
             else if (HoveredIndex >= Offset + Visible) Offset = HoveredIndex - Visible + 1;
             InvalidatePaint();
@@ -460,24 +359,10 @@ namespace BetterGhPanel.UI
             InvalidatePaint();
             return true;
         }
-        internal PanelSortMode SortModeAt(int index) => Kind == CanvasMenuKind.HeaderSort ? HeaderSortChoices[index].Value : SortChoices[index].Value;
-        internal PanelSearchMode SearchModeAt(int index) => _searchChoices[index - SearchTargetRows].Value;
-        internal CanvasPreviewChoice PreviewChoiceAt(int index) => PreviewChoices[index];
-        internal static PanelNoMatchStyle NoMatchStyleAt(int index) => (PanelNoMatchStyle)(index - CanvasPreviewRows.FirstChoice);
-        internal CanvasUnitChoice UnitChoiceAt(int index) => UnitChoices[index];
-        internal CanvasComparisonChoice ComparisonChoiceAt(int index) => _comparisonChoices[index];
-        internal bool IsSectionStart(int index) =>
-            Kind == CanvasMenuKind.Units && (UnitChoiceAt(index).Setting == CanvasNumberSetting.FormulaOff || UnitChoiceAt(index).Setting == CanvasNumberSetting.Automatic || UnitChoiceAt(index).Setting == CanvasNumberSetting.RoundingOff) ||
-            Kind == CanvasMenuKind.BranchStats && (GroupingChoices ? index == 1 || index == 3 : index == 1) ||
-            Kind == CanvasMenuKind.CreateSet && index == 1 ||
-            Kind == CanvasMenuKind.Preview && (index == CanvasPreviewRows.ShowAllDots || index == CanvasPreviewRows.ItemOrder || index == CanvasPreviewRows.Placement) ||
-            (Kind == CanvasMenuKind.DotPlacement || Kind == CanvasMenuKind.ShowValues || Kind == CanvasMenuKind.NoMatchStyle) && index == CanvasPreviewRows.FirstChoice ||
-            Kind == CanvasMenuKind.ValuePalette && (index == CanvasPreviewRows.FirstChoice || PaletteIndex(index) == CanvasPreviewRows.FirstChoice || PaletteIndex(index) == CanvasPreviewRows.Reverse) ||
-            Kind == CanvasMenuKind.Comparison && ComparisonChoiceAt(index).IsDisplayValue;
         internal static string SearchModeLabel(PanelSearchMode mode) =>
             SearchChoices.FirstOrDefault(choice => choice.Value == mode).Label ?? mode.ToString();
         internal static string PreviewLabel(PanelPreviewMode mode) =>
-            PreviewChoices.FirstOrDefault(choice => choice.Mode == mode).Label ?? mode.ToString();
+            PreviewScopes.FirstOrDefault(choice => choice.Value == mode).Label ?? mode.ToString();
         // The header chip is sized for "Preview: Selection"; its tooltip gives the full name.
         internal static string PreviewChipLabel(PanelPreviewMode mode) => mode == PanelPreviewMode.PassFail ? "Match" : PreviewLabel(mode);
         internal static bool IsComparisonMode(PanelSearchMode mode) =>
@@ -503,6 +388,20 @@ namespace BetterGhPanel.UI
             _ => "Compares the number as shown, after units and rounding, using >, >=, <, <=, = or !=. Counts and dimensionless values ignore units. Rows without this property are excluded."
         };
 
+        // A value row is checked when the search is exactly "= value" in the mode the menu was opened for.
+        internal static bool ComparisonSelected(PanelQueryOptions options, PanelSearchMode mode, string value)
+        {
+            if (options.DisplayFilterValue) return false;
+            string comparison = ComparisonPrefix(options.Search);
+            if (options.SearchMode != mode || comparison.Length > 0 && comparison != "=") return false;
+            string search = options.Search.Trim();
+            if (comparison.Length > 0) search = search.Substring(search.StartsWith("==", StringComparison.Ordinal) ? 2 : 1).Trim();
+            if (mode == PanelSearchMode.Validity && search.Length >= 2 && search[0] == '"' && search[search.Length - 1] == '"')
+                search = search.Substring(1, search.Length - 2);
+            return string.Equals(search, value,
+                PanelProperties.Kind(mode) == PanelPropertyKind.Boolean ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+
         private static string ComparisonPrefix(string search)
         {
             string value = (search ?? "").TrimStart();
@@ -511,61 +410,5 @@ namespace BetterGhPanel.UI
             return "";
         }
 
-        internal string Label(int index, int decimals = PanelUnits.AutomaticDecimals, double roundUpFactor = 0, PanelFormula? formula = null)
-        {
-            if (Kind == CanvasMenuKind.CreateSet) return index == 0 ? "Turn off" : index == 1 ? "Group by · D value" : "Group by · F value";
-            if (Kind == CanvasMenuKind.BranchStats)
-            {
-                if (StatsSourceRow(index)) return index == 1 ? Flattened ? "Stats per · All items" : "Stats per · Branch" : "Stats per · F value";
-                index = StatsIndex(index);
-                return index == 0 ? "Turn off" : index == 1 ? GroupingChoices ? "Rows in this order" : "Rows per branch, in this order" :
-                    index == 10 ? "Flatten for stats across all branches" : PanelBranchStats.Name(StatAt(index));
-            }
-            if (Kind == CanvasMenuKind.DotSize) return index == 0 ? "‹ Preview" : ((PanelDotSize)(index - 1)).ToString();
-            if (Kind == CanvasMenuKind.PreviewLimit) return index == 0 ? "‹ Preview" : PanelDotSettings.LimitAt(index - 1).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " items";
-            if (Kind == CanvasMenuKind.NoMatchStyle) return index == CanvasPreviewRows.Back ? "‹ Preview" :
-                NoMatchStyleAt(index) == PanelNoMatchStyle.Ghosted ? "No match ghosted" : "No match in " + NoMatchStyleAt(index).ToString().ToLowerInvariant();
-            if (Kind == CanvasMenuKind.DotPlacement) return index == CanvasPreviewRows.Back ? "‹ Preview" : PanelPreviewValues.PlacementLabel((PanelDotPlacement)(index - CanvasPreviewRows.FirstChoice));
-            if (Kind == CanvasMenuKind.ShowValues)
-                return index == 0 ? "‹ Preview" : index == 1 ? "Off" : index == 2 ? "D value" : index == 3 ? "F value" : "F · D";
-            if (Kind == CanvasMenuKind.ValuePalette)
-            {
-                if (IsPaletteSource(index)) return index == 1 ? "Source · D value" : "Source · F value";
-                index = PaletteIndex(index);
-                if (CategoricalColours && index == CanvasPreviewRows.PaletteFirst) return "Categories";
-                return index == CanvasPreviewRows.Back ? "‹ Preview" : index == CanvasPreviewRows.Reverse ? "Reverse" : PanelPreviewValues.PaletteLabel((PanelValuePalette)(index - CanvasPreviewRows.FirstChoice));
-            }
-            if (Kind == CanvasMenuKind.Preview) return PreviewChoiceAt(index).Label;
-            if (Kind == CanvasMenuKind.Units)
-            {
-                var choice = UnitChoiceAt(index);
-                if (choice.Conversion.HasValue) return PanelUnits.Label(choice.Conversion.Value);
-                if (choice.Setting == CanvasNumberSetting.FormulaOff) return "Formula: off";
-                if (choice.Setting == CanvasNumberSetting.Formula) return "Formula…" + (formula == null ? "" : " (" + formula.Pretty + ")");
-                if (choice.Setting == CanvasNumberSetting.RoundingOff) return "Rounding: off";
-                if (choice.Setting == CanvasNumberSetting.RoundingFactor) return "Round up by factor…" +
-                    (roundUpFactor > 0 ? " (" + PanelUnits.FormatFactor(roundUpFactor, "G6") + ")" : "");
-                if (choice.Setting == CanvasNumberSetting.Automatic) return "Decimals: automatic";
-                return "Decimal places…" + (decimals >= 0 ? " (" + decimals + ")" : "");
-            }
-            if (Kind == CanvasMenuKind.Type)
-            {
-                if (index == 0) return "All types";
-                if (index == 1) return "Invalid only";
-                string name = TypeNameAt(index), hint = ShortTypeName(name);
-                return hint == name ? name : hint + " · " + name;
-            }
-            if (Kind == CanvasMenuKind.Sort || Kind == CanvasMenuKind.HeaderSort) return Kind == CanvasMenuKind.HeaderSort ? HeaderSortChoices[index].Label : SortChoices[index].Label;
-            if (Kind == CanvasMenuKind.SearchMode) return index < SearchTargetRows ? "Search in" : _searchChoices[index - SearchTargetRows].Label;
-            if (Kind == CanvasMenuKind.Comparison) return ComparisonChoiceAt(index).Label;
-            if (index == 0) return "All branches";
-            if (index == 1) return _branchFilter.Length == 0 ? "Jump to exact path…" :
-                "Jump to {" + Unbraced(_branchFilter) + "}  ·  " + (_branchMatches?.Length ?? 0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " matching";
-            var branch = _snapshot.Branches[BranchIndex(index)];
-            var path = branch.Path.Length <= 150 ? branch.Path : branch.Path.Substring(0, 149) + "…";
-            return path + "   ·   " + branch.ItemCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        internal static PanelStatKinds StatAt(int index) => (PanelStatKinds)(1 << (index - 2));
     }
 }
