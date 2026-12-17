@@ -10,7 +10,7 @@ namespace BetterGhPanel.Core
     {
         private const int ClockStride = 32;
         private IEnumerator<PanelQueryResult?>? _steps;
-        private Func<bool>? _shouldYield;
+        private Func<bool, bool>? _shouldYield;
 
         internal PanelQueryWork(Func<PanelQueryWork, IEnumerator<PanelQueryResult?>> createSteps) => _steps = createSteps(this);
 
@@ -25,18 +25,19 @@ namespace BetterGhPanel.Core
             int calls = 0;
             bool expired = false;
             // Reading the clock costs more than a typical row step, so sample it every
-            // ClockStride steps; once expired, every later check yields. The stride stays
-            // small because some steps (per-branch statistics, set summaries) are coarse.
-            return TryComplete(() => expired || calls++ % ClockStride == 0 && (expired = clock.Elapsed >= budget));
+            // ClockStride steps and before every slow one; once expired, every later check yields.
+            return TryAdvance(slow => expired || (slow || calls++ % ClockStride == 0) && (expired = clock.Elapsed >= budget));
         }
 
         // A deterministic yield policy lets tests exercise handoff at every phase
         // without depending on machine speed or sleeping to exhaust a wall-clock budget.
-        internal bool TryComplete(Func<bool> shouldYield)
+        internal bool TryComplete(Func<bool> shouldYield) => TryAdvance(_ => shouldYield());
+
+        private bool TryAdvance(Func<bool, bool> shouldYield)
         {
             if (Result != null) return true;
             if (_steps == null) throw new ObjectDisposedException(nameof(PanelQueryWork));
-            if (shouldYield()) return false;
+            if (shouldYield(false)) return false;
             _shouldYield = shouldYield;
             try { return Advance(); }
             finally { _shouldYield = null; }
@@ -44,7 +45,7 @@ namespace BetterGhPanel.Core
 
         // Background completion bypasses clocks and iterator handoffs, retaining
         // the throughput of the ordinary scan and merge loops.
-        internal bool ShouldYield() => _shouldYield != null && _shouldYield();
+        internal bool ShouldYield(bool beforeSlowStep = false) => _shouldYield != null && _shouldYield(beforeSlowStep);
 
         public PanelQueryResult Complete()
         {

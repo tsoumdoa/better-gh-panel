@@ -61,8 +61,11 @@ internal static class PanelHostFixture
         internal void Solve() { Source.ExpireSolution(false); Paired.ExpireSolution(false); Document.NewSolution(false, GH_SolutionMode.Silent); }
         internal string Values(int index) => string.Join(",", Sinks[index].VolatileData.AllData(false).Select(value => value?.ToString() ?? "<null>"));
         internal void Query(PanelQueryOptions options) => Session.GetType().GetMethod("UpdateQuery")!.Invoke(Session, new object[] { options });
-        internal void Select(int position, bool toggle = false, bool preserveSelected = false) => Selection.GetType().GetMethod("Select", AnyInstance)!
-            .Invoke(Selection, new object[] { Result, position, toggle, false, preserveSelected });
+        internal void Select(int position)
+        {
+            if (!Result.TryGetViewIndex(position, out int viewIndex)) throw new InvalidOperationException("Selected row is not in the result");
+            Selection.GetType().GetMethod("SelectAt", AnyInstance)!.Invoke(Selection, new object[] { Result, position, viewIndex, false, false, false });
+        }
         internal async Task Ready(Func<bool> condition, bool allowError = false)
         {
             try

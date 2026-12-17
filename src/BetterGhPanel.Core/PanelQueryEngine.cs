@@ -277,7 +277,8 @@ namespace BetterGhPanel.Core
                 var sources = new HashSet<int>();
                 foreach (var stats in statBranches.Values)
                 {
-                    if (work.ShouldYield()) yield return null;
+                    // Completing a branch may sort all of its numbers for the median.
+                    if (work.ShouldYield(beforeSlowStep: true)) yield return null;
                     cancellationToken.ThrowIfCancellationRequested();
                     stats.Complete(query, cancellationToken);
                     foreach (var kind in PanelBranchStats.Picks(query.StatKinds))
