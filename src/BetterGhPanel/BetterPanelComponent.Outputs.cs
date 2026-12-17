@@ -40,16 +40,36 @@ namespace BetterGhPanel
         private GH_Structure<GH_Boolean>? _publishedMask;
         private bool _keptOutputsCurrent, _keepUnchangedOutputs;
         private PanelOutputScope? _keptScope;
+        private GH_Document? _keptDocument;
+
+        // Keeping is allowed only while the document's solutions are watched: Esc can
+        // end a solution with a recipient Computed but partly or wholly uncollected.
+        private void KeepOutputs(bool keep)
+        {
+            var document = keep ? OnPingDocument() : null;
+            _keptOutputsCurrent = document != null;
+            if (ReferenceEquals(document, _keptDocument)) return;
+            if (_keptDocument != null) _keptDocument.SolutionEnd -= KeptOutputsSolutionEnd;
+            _keptDocument = document;
+            if (document != null) document.SolutionEnd += KeptOutputsSolutionEnd;
+        }
+
+        // AbortRequested is reset only when the next solution starts.
+        private void KeptOutputsSolutionEnd(object? sender, GH_SolutionEventArgs args)
+        {
+            if ((sender as GH_Document)?.AbortRequested != false) KeepOutputs(false);
+        }
 
         private static bool KeptOutput(int index, PanelOutputScope scope) => index == 0 || index > 1 && scope == PanelOutputScope.Filtered;
 
+        // Reference identity, as Grasshopper itself assumes goo is not changed in place.
         private static bool SameTree<T>(GH_Structure<T>? left, GH_Structure<T>? right) where T : IGH_Goo =>
             ReferenceEquals(left, right) || (left?.PathCount ?? 0) == 0 && (right?.PathCount ?? 0) == 0;
 
         // Predicts that PublishOutputs will set the kept outputs from the trees
         // already published. PublishOutputs checks the trees it actually sets.
         private bool UnchangedOutputsKept(PanelSession session) =>
-            _keptOutputsCurrent && !Locked && session.HasCurrentResult && ReferenceEquals(_cachedOutputResult, session.Result) &&
+            _keptOutputsCurrent && ReferenceEquals(_keptDocument, OnPingDocument()) && !Locked && session.HasCurrentResult && ReferenceEquals(_cachedOutputResult, session.Result) &&
             _publishedScope == OutputScope && _publishedValues == OutputValues && ReferenceEquals(_filteredData, _publishedData) &&
             (OutputScope == PanelOutputScope.Selected || _filteredMask != null && ReferenceEquals(_filteredMask, _publishedMask) &&
                 SameTree(PairedData == null ? null : _filteredPair, _publishedPaired));
@@ -57,7 +77,7 @@ namespace BetterGhPanel
         private void ExpireKeptOutputsLater(PanelOutputScope kept)
         {
             _keptScope = null;
-            _keptOutputsCurrent = false;
+            KeepOutputs(false);
             var document = OnPingDocument();
             // Scheduled callbacks run before the next solution solves anything.
             document?.ScheduleSolution(1, _ =>
@@ -96,7 +116,10 @@ namespace BetterGhPanel
             _cachedOutputResult = null;
             _filteredData = _filteredPair = null;
             _filteredMask = null;
-            _keptOutputsCurrent = false;
+            // An outstanding _keptScope still expires its recipients after this solve.
+            _publishedData = _publishedPaired = null;
+            _publishedMask = null;
+            KeepOutputs(false);
         }
 
         private void RefreshFormulaItems()
@@ -154,18 +177,17 @@ namespace BetterGhPanel
             // query data. Run the full freshness fence once, after all of it and
             // immediately before GH receives any output.
             if (!solveCurrent()) return;
-            if (_keptScope is PanelOutputScope kept)
+            // Every tree is set even if one fails; only a complete publication can be kept.
+            bool published = da.SetDataTree(0, data) & da.SetDataTree(1, selected) & da.SetDataTree(2, mask) & da.SetDataTree(3, paired);
+            if (published && _keptScope is PanelOutputScope kept && SameTree(data, _publishedData) &&
+                (kept == PanelOutputScope.Selected || SameTree(mask, _publishedMask) && SameTree(paired, _publishedPaired)))
+                _keptScope = null;
+            else if (published && _keptScope == null)
             {
-                if (SameTree(data, _publishedData) && (kept == PanelOutputScope.Selected || SameTree(mask, _publishedMask) && SameTree(paired, _publishedPaired)))
-                    _keptScope = null;
-                else ExpireKeptOutputsLater(kept);
+                _publishedData = data; _publishedMask = mask; _publishedPaired = paired;
+                KeepOutputs(true);
             }
-            else _keptOutputsCurrent = true;
-            _publishedData = data; _publishedMask = mask; _publishedPaired = paired;
-            da.SetDataTree(0, data);
-            da.SetDataTree(1, selected);
-            da.SetDataTree(2, mask);
-            da.SetDataTree(3, paired);
+            // Otherwise AfterSolveInstance expires the kept outputs' recipients.
             if (_pairedError != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, _pairedError);
             _publishedSelectionVersion = _selectionVersion;
             _publishedScope = OutputScope;
