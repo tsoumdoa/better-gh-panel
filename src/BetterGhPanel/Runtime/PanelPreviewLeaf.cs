@@ -46,7 +46,6 @@ namespace BetterGhPanel.Runtime
         private int _meshDensity = -1;
         private bool _meshUnavailable, _cacheLimited;
         private bool _disposed;
-        internal int DisposeCount { get; private set; }
 
         private PanelPreviewLeaf(object value, BoundingBox bounds, long bytes, GeometryBase? owned, Mesh? boxMesh, Action<int> meshStatus,
             PanelPreviewMemory? memory, Action<Mesh[], int[][]?, PanelPreviewMemory.Lease?>? retireMeshes,
@@ -82,48 +81,22 @@ namespace BetterGhPanel.Runtime
         // fixed quality and the same post-meshing limits as the shaded cache.
         private Point3d CoarseAnchor(Func<bool> current)
         {
+            // SubD keeps density 1 here instead of BuildMeshes' coarser fallback.
+            if (_value is SubD dense && dense.Faces.Count * 4L > MaxGeneratedFaces) return Bounds.Center;
             Mesh[]? meshes = null;
             try
             {
                 using var parameters = new MeshingParameters(MeshingParameters.FastRenderMesh) { GridMinCount = 0, GridMaxCount = 32 };
-                bool snap;
-                if (_value is Brep brep) { snap = !brep.IsSolid; meshes = Mesh.CreateFromBrep(brep, parameters); }
-                else if (_value is Extrusion extrusion)
+                bool limited = false;
+                meshes = BuildMeshes(parameters, 1, current, ref limited, out _);
+                if (!current() || meshes == null || meshes.Length > PanelNativeGeometry.MaxCollection) return Bounds.Center;
+                long size = GeneratedBytes(meshes);
+                bool snap = _value switch
                 {
-                    snap = !extrusion.IsSolid;
-                    using var converted = extrusion.ToBrep();
-                    if (converted == null || !current()) return Bounds.Center;
-                    meshes = Mesh.CreateFromBrep(converted, parameters);
-                }
-                else if (_value is Surface surface)
-                {
-                    snap = !surface.IsSolid;
-                    var mesh = Mesh.CreateFromSurface(surface, parameters);
-                    if (mesh != null) meshes = new[] { mesh };
-                }
-                else if (_value is SubD subd)
-                {
-                    const int density = 1;
-                    if (subd.Faces.Count * 4L > MaxGeneratedFaces) return Bounds.Center;
-                    snap = !subd.IsSolid;
-                    try
-                    {
-                        var mesh = Mesh.CreateFromSubD(subd, density);
-                        if (mesh != null) meshes = new[] { mesh };
-                    }
-                    finally { subd.ClearEvaluationCache(); }
-                }
-                else return Bounds.Center;
-                if (!current() || meshes == null || meshes.Length == 0 || meshes.Length > PanelNativeGeometry.MaxCollection) return Bounds.Center;
-                long bytes = 0, faces = 0;
-                foreach (var mesh in meshes)
-                {
-                    if (mesh == null) return Bounds.Center;
-                    bytes += mesh.MemoryEstimate(); faces += mesh.Faces.Count;
-                    if (bytes < 0 || bytes + faces * sizeof(int) > MaxGeneratedBytes || faces > MaxGeneratedFaces ||
-                        mesh.Vertices.Count > MaxGeneratedFaces * 2) return Bounds.Center;
-                }
-                return faces > 0 && current() ? MeshAnchor(meshes, Bounds.Center, snap) : Bounds.Center;
+                    Brep brep => !brep.IsSolid, Extrusion extrusion => !extrusion.IsSolid,
+                    Surface surface => !surface.IsSolid, SubD subd => !subd.IsSolid, _ => false
+                };
+                return size >= 0 && size <= MaxGeneratedBytes && current() ? MeshAnchor(meshes, Bounds.Center, snap) : Bounds.Center;
             }
             finally
             {
@@ -633,16 +606,20 @@ namespace BetterGhPanel.Runtime
             return null;
         }
 
-        private static bool FitsGeneratedLimits(Mesh[] meshes)
+        // Retained size of generated meshes with their face indices: -1 when a mesh
+        // is missing or none has a face, long.MaxValue when they exceed the limits.
+        private static long GeneratedBytes(Mesh[] meshes)
         {
             long bytes = 0, faces = 0;
             foreach (var mesh in meshes)
             {
-                if (mesh == null) return true; // rejected by the caller's checks
+                if (mesh == null) return -1;
                 bytes += mesh.MemoryEstimate(); faces += mesh.Faces.Count;
-                if (bytes < 0 || faces > MaxGeneratedFaces || mesh.Vertices.Count > MaxGeneratedFaces * 2L) return false;
+                if (bytes < 0 || faces > MaxGeneratedFaces || mesh.Vertices.Count > MaxGeneratedFaces * 2L) return long.MaxValue;
             }
-            return bytes + faces * sizeof(int) <= MaxGeneratedBytes;
+            if (faces == 0) return -1;
+            bytes += faces * sizeof(int);
+            return bytes <= MaxGeneratedBytes ? bytes : long.MaxValue;
         }
 
         private void EnsureGeneratedMeshes(MeshingParameters requested, Func<bool> current)
@@ -699,7 +676,7 @@ namespace BetterGhPanel.Runtime
                 if (!tooDense) meshes = BuildMeshes(parameters, requestedDensity, current, ref limited, out invalid);
                 if (invalid) { SetMeshUnavailable(true); return; }
                 if (!current()) return;
-                if (_value is not SubD && (tooDense || meshes != null && !FitsGeneratedLimits(meshes)))
+                if (_value is not SubD && (tooDense || meshes != null && GeneratedBytes(meshes) == long.MaxValue))
                 {
                     // Too dense at the requested quality: retry once at Rhino's coarse preset.
                     if (meshes != null) foreach (var mesh in meshes) try { mesh?.Dispose(); } catch (Exception) { }
@@ -710,19 +687,9 @@ namespace BetterGhPanel.Runtime
                     if (invalid) { SetMeshUnavailable(true); return; }
                     if (!current()) return;
                 }
-                if (meshes == null || meshes.Length == 0 || meshes.Length > PanelNativeGeometry.MaxCollection)
-                { SetMeshUnavailable(true); return; }
-                long bytes = 0, faces = 0;
-                foreach (var mesh in meshes)
-                {
-                    if (mesh == null) { SetMeshUnavailable(true); return; }
-                    bytes += mesh.MemoryEstimate(); faces += mesh.Faces.Count;
-                    if (bytes < 0 || bytes > MaxGeneratedBytes || faces > MaxGeneratedFaces || mesh.Vertices.Count > MaxGeneratedFaces * 2)
-                    { SetMeshUnavailable(true); return; }
-                }
-                if (faces == 0) { SetMeshUnavailable(true); return; }
-                if (bytes + faces * sizeof(int) > MaxGeneratedBytes) { SetMeshUnavailable(true); return; }
-                long retainedBytes = bytes + faces * sizeof(int);
+                if (meshes == null || meshes.Length > PanelNativeGeometry.MaxCollection) { SetMeshUnavailable(true); return; }
+                long retainedBytes = GeneratedBytes(meshes);
+                if (retainedBytes < 0 || retainedBytes == long.MaxValue) { SetMeshUnavailable(true); return; }
                 charge = _memory?.TryReserve(retainedBytes);
                 if (_memory != null && charge == null)
                 { _meshCapacityBytes = retainedBytes; SetMeshUnavailable(true); return; }
@@ -818,7 +785,6 @@ namespace BetterGhPanel.Runtime
         {
             if (_disposed) return;
             _disposed = true;
-            DisposeCount++;
             try { SetMeshUnavailable(false); SetWireUnavailable(false); }
             finally
             {

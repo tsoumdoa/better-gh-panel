@@ -375,9 +375,10 @@ internal static class StandaloneCompatibilityChecks
         try
         {
             var doc = Rhino.RhinoDoc.ActiveDoc ?? throw new InvalidOperationException("An active Rhino document is required");
-            var copy = assembly.GetType("BetterGhPanel.Runtime.PanelGeometryActions", true)!.GetMethod("CopyGeometry", NonPublicStatic)!;
-            var result = copy.Invoke(null, new object[] { new IGH_Goo[] { new GH_Curve { Value = poly } },
-                doc.ModelUnitSystem, doc.ModelAbsoluteTolerance })!;
+            var copy = assembly.GetType("BetterGhPanel.Runtime.PanelGeometryActions", true)!.GetMethod("CopyGeometryWithSnapshot", NonPublicStatic)!;
+            Func<bool> always = () => true;
+            var result = copy.Invoke(null, new object?[] { new IGH_Goo[] { new GH_Curve { Value = poly } },
+                doc.ModelUnitSystem, doc.ModelAbsoluteTolerance, always, always, null })!;
             var resultType = result.GetType();
             Check((bool)resultType.GetProperty("Success", NonPublicInstance)!.GetValue(result)! &&
                 (int)resultType.GetProperty("Count", NonPublicInstance)!.GetValue(result)! == 1 &&

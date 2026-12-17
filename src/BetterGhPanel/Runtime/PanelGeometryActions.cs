@@ -47,22 +47,8 @@ namespace BetterGhPanel.Runtime
             return result;
         }
 
-        internal static PanelGeometryActionResult Frame(IEnumerable<IGH_Goo?> items)
-            => FrameChecked(items, () => true);
-
-        internal static PanelGeometryActionResult FrameChecked(IEnumerable<IGH_Goo?> items, Func<bool> current)
-            => FrameWithCompletion(items, current, null);
-
-        internal static PanelGeometryActionResult FrameWithCompletion(IEnumerable<IGH_Goo?> items, Func<bool> current,
-            Action<PanelGeometryActionResult>? completed)
-            => FrameCore(items, current, null, completed);
-
         internal static PanelGeometryActionResult FrameWithSnapshot(IEnumerable<IGH_Goo?> items, Func<bool> current,
             Func<bool> snapshotCurrent, Action<PanelGeometryActionResult>? completed)
-            => FrameCore(items, current, snapshotCurrent, completed);
-
-        private static PanelGeometryActionResult FrameCore(IEnumerable<IGH_Goo?> items, Func<bool> current,
-            Func<bool>? snapshotCurrent, Action<PanelGeometryActionResult>? completed)
         {
             long generation = Interlocked.Increment(ref _frameGeneration);
             var sourceCurrent = current;
@@ -131,7 +117,7 @@ namespace BetterGhPanel.Runtime
                     // Only actions need the complete semantic witness: a native
                     // callback can rename a filtered group or change another
                     // row's set representative without changing this selection.
-                    if (!valid || (snapshotCurrent != null && !snapshotCurrent())) return false;
+                    if (!valid || !snapshotCurrent()) return false;
                     // Source validation can reenter and change the active view or
                     // lock its projection; recheck the target after it returns.
                     return valid && current() && FrameTargetCurrent(document!, view, viewportId, detailId) && FrameGeneration == generation;
@@ -157,17 +143,7 @@ namespace BetterGhPanel.Runtime
             catch (Exception ex) { return Failure("Could not frame geometry: " + ex.Message, skipped, exhausted); }
         }
 
-        internal static BoundingBox GetBounds(IGH_Goo? item)
-        {
-            try
-            {
-                var budget = new PanelGeometrySources.OperationBudget();
-                return Bounds(PanelGeometrySources.Inspect(item, budget, true), budget);
-            }
-            catch (Exception) { return BoundingBox.Empty; }
-        }
-
-        private static BoundingBox Bounds(PanelGeometrySources.Inspection inspected, PanelGeometrySources.OperationBudget budget, Func<bool>? current = null)
+        private static BoundingBox Bounds(PanelGeometrySources.Inspection inspected, PanelGeometrySources.OperationBudget budget, Func<bool> current)
         {
             if (inspected.Unavailable) return BoundingBox.Empty;
             var bounds = BoundingBox.Empty;
@@ -186,7 +162,7 @@ namespace BetterGhPanel.Runtime
                 if (value is GeometryBase geometry)
                 {
                     if (!PanelNativeGeometry.TryScanForBounds(geometry, budget, ref remaining)) return BoundingBox.Empty;
-                    if (!geometry.IsValid || (current != null && !current())) return BoundingBox.Empty;
+                    if (!geometry.IsValid || !current()) return BoundingBox.Empty;
                     var sourceBounds = geometry.GetBoundingBox(false);
                     if (!sourceBounds.IsValid) return BoundingBox.Empty;
                     bounds.Union(sourceBounds);
@@ -200,15 +176,8 @@ namespace BetterGhPanel.Runtime
             return bounds;
         }
 
-        internal static PanelGeometryActionResult CopyGeometry(IEnumerable<IGH_Goo?> items, UnitSystem units, double tolerance)
-            => CopyGeometryCore(items, units, tolerance, () => true, null);
-
         internal static PanelGeometryActionResult CopyGeometryWithSnapshot(IEnumerable<IGH_Goo?> items, UnitSystem units,
             double tolerance, Func<bool> current, Func<bool> snapshotCurrent, Action<PanelGeometryActionResult>? completed)
-            => CopyGeometryCore(items, units, tolerance, current, completed, snapshotCurrent);
-
-        private static PanelGeometryActionResult CopyGeometryCore(IEnumerable<IGH_Goo?> items, UnitSystem units, double tolerance,
-            Func<bool> current, Action<PanelGeometryActionResult>? completed, Func<bool>? snapshotCurrent = null)
         {
             long generation = ClipboardGeneration.Begin();
             if (!Rhino.Runtime.HostUtils.RunningOnWindows) return Failure("Copy geometry into Rhino is currently supported on Windows only.");
@@ -342,7 +311,7 @@ namespace BetterGhPanel.Runtime
                     if (!current()) return false;
                     bool valid = StillCurrent(sources, budget, false, current, out bool limited);
                     commitLimit |= limited;
-                    return valid && (snapshotCurrent == null || snapshotCurrent()) && current();
+                    return valid && snapshotCurrent() && current();
                 }
                 PanelGeometryActionResult Result(PanelCommitOutcome outcome) => outcome == PanelCommitOutcome.Deferred
                     ? new PanelGeometryActionResult(false, 0, 0, "Copy queued.", deferred: true)

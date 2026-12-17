@@ -129,24 +129,25 @@ namespace BetterGhPanel.Runtime
             var anchor = entry.Leaves.Count == 1 ? entry.Leaves[0].Anchor(current) : entry.Bounds.Center;
             if (current()) _orderLabels.Add(entry.Order, entry.Position, anchor, entry.Bounds);
         }
-        private readonly BoundsIndex _bounds = new BoundsIndex();
+        // Every entry's bounds are valid. A removal only marks the union stale; the
+        // next ClippingBox read recomputes it once rather than on every eviction.
+        private BoundingBox _bounds = BoundingBox.Empty;
+        private bool _boundsStale;
         private Action<int, object>? _admissionObserver;
         private IReadOnlyList<IGH_Goo?>? _source;
-        private IReadOnlyList<int>? _legacyPositions;
         private PanelQueryResult? _result, _orderResult;
         private bool _filtered, _passFail, _partial;
         private string? _partialReason;
         private long _generation;
         private object _scopeToken = new object();
-        private int _selectedCount, _unavailable, _meshFailures;
+        private int _meshFailures;
         private long _bytes;
+        // Admitted leaves that build display meshes or SubD wires; none means nothing to prepare.
+        private int _meshLeaves;
         private long _retiredBytes;
         private long _stagedBytes;
         private int _activeDraws;
         private bool _displayFlushFailed;
-        // Test seam: runs inside the lifetime guard, immediately before Flush.
-        internal Action? BeforeDisplayFlush { get; set; }
-        internal int CompletedDisplayFlushes { get; private set; }
         private bool _flushingRetired;
         private bool _releaseScheduled;
         private bool _recoveryScheduled;
@@ -171,7 +172,8 @@ namespace BetterGhPanel.Runtime
             _orderLabels.ValuesChanged = ValuesChanged;
             _orderLabels.PendingChanged = (result, positions) => PendingMeasurements?.Invoke(result, positions);
         }
-        internal int Count => _selectedCount;
+        // Every admitted entry is either selected or in _unselected.
+        internal int Count => _entries.Count - _unselected.Count;
         internal int PreviewCount => _entries.Count;
         internal bool HasVisiblePreview => PreviewCount > 0 || _orderLabels.Visible;
         internal bool HasMatchLegend => _orderLabels.HasMatchLegend;
@@ -197,13 +199,19 @@ namespace BetterGhPanel.Runtime
         private bool SharesBudget => !_displayFlushFailed && (Drawable?.Invoke() ?? true);
         internal int LastVisitedRows { get; private set; }
         internal int LastVisitedNodes { get; private set; }
-        internal int DrawWireCalls { get; private set; }
-        internal int DrawMeshCalls { get; private set; }
-        internal int IdleReleases { get; private set; }
-        internal bool RetirementPending => _releaseScheduled;
-        internal BoundingBox ClippingBox => _bounds.Box;
+        internal BoundingBox ClippingBox
+        {
+            get
+            {
+                if (!_boundsStale) return _bounds;
+                _bounds = BoundingBox.Empty;
+                foreach (var entry in _entries.Values) _bounds.Union(entry.Bounds);
+                _boundsStale = false;
+                return _bounds;
+            }
+        }
         internal string Status => _displayFlushFailed ? "Preview partial: display flush failed; drawn resources retained" :
-            _partial || _recovery.Pending || _filteredRecovery.Pending || _unavailable > 0 || _meshFailures > 0
+            _partial || _recovery.Pending || _filteredRecovery.Pending || _unavailablePositions.Count > 0 || _meshFailures > 0
             ? "Preview partial: " + (_entries.Count >= PreviewLimit ? "memory or " + EntryLimitReason : _partialReason ?? (_recovery.Pending ? "selected geometry is awaiting admission" :
                 _filteredRecovery.Pending ? "results are awaiting capacity" :
                 "some geometry is unsupported or exceeds safety limits"))
@@ -219,21 +227,18 @@ namespace BetterGhPanel.Runtime
             _orderLabels.SetResult(result);
         }
 
-        internal void SetScope(IReadOnlyList<IGH_Goo?> sourceItems, PanelQueryResult result, bool filtered, IReadOnlyList<int> selectedPositions)
-            => SetScopeChecked(sourceItems, result, filtered, selectedPositions, () => true);
-
         internal void SetScopeChecked(IReadOnlyList<IGH_Goo?> sourceItems, PanelQueryResult result, bool filtered,
             IReadOnlyList<int> selectedPositions, Func<bool> current, PanelRowSelection? selection = null, bool passFail = false)
         {
             long generation = ++_generation;
             bool samePassFailCapture = passFail && _passFail && ReferenceEquals(_result?.Snapshot, result.Snapshot);
             bool fresh = !ReferenceEquals(_source, sourceItems) || !samePassFailCapture && !ReferenceEquals(_result, result) ||
-                _filtered != filtered || _passFail != passFail || _legacyPositions != null;
+                _filtered != filtered || _passFail != passFail;
             if (fresh)
             {
                 ClearGeometry();
                 if (!Current(generation, current)) return;
-                _source = sourceItems; _filtered = filtered; _passFail = passFail; _legacyPositions = null;
+                _source = sourceItems; _filtered = filtered; _passFail = passFail;
             }
             _result = result;
             if (!filtered) { _partial = false; _partialReason = null; }
@@ -264,38 +269,13 @@ namespace BetterGhPanel.Runtime
             }
             if (fresh && filtered)
             {
+                // The first build and its idle continuation share one admission loop;
+                // only the continuation caps rows per turn.
                 var positions = passFail ? new SequentialPositions(result.Snapshot.Rows.Count) : result.DisplaySet?.AllMembers ?? result.RowPositions;
-                int end = Math.Min(positions.Count, MaxBuildRows);
-                if (positions.Count > end) _partial = true;
-                for (int index = 0; index < end; index++)
-                {
-                    if (_entries.Count >= PreviewLimit) { _partial = true; break; }
-                    if (budget.Remaining <= 0)
-                    { _filteredRecovery.Reset(positions, index, end); break; }
-                    if (SharedRetainedBytes >= MaxRetainedBytes)
-                    {
-                        if (RetiringBytes > 0 || WaitForSharedCapacity(0)) _filteredRecovery.Reset(positions, index, end);
-                        else _partial = true;
-                        break;
-                    }
-                    int position = positions[index];
-                    LastVisitedRows++;
-                    if (_byPosition.ContainsKey(position) || _attempted.Contains(position)) continue;
-                    int visits = budget.Visits;
-                    bool partial = _partial; string? reason = _partialReason;
-                    if (TryGetPreviewOrder(result, position, out int order))
-                        TryAdmit(position, order, budget, false, generation, current);
-                    if (!Current(generation, current)) return;
-                    if (!_byPosition.ContainsKey(position) && !_attempted.Contains(position) && budget.Limited && visits > 0)
-                    {
-                        // Preparation can consume the last node before committing this
-                        // row. Retry the current row as well as the unvisited suffix.
-                        _partial = partial; _partialReason = reason;
-                        _filteredRecovery.Reset(positions, index, end); break;
-                    }
-                    if (_admissionBlockedByRetirement)
-                    { _filteredRecovery.Reset(positions, index, end); break; }
-                }
+                if (positions.Count > MaxBuildRows) _partial = true;
+                _filteredRecovery.Reset(positions, 0, MaxBuildRows);
+                PumpFilteredRecovery(budget, generation, current, int.MaxValue);
+                if (!Current(generation, current)) return;
             }
             LastVisitedNodes = budget.Visits;
             ScheduleRecovery();
@@ -324,9 +304,9 @@ namespace BetterGhPanel.Runtime
             return more || (_recovery.Pending && progressed);
         }
 
-        private bool PumpFilteredRecovery(PanelGeometrySources.OperationBudget budget, long generation, Func<bool> current)
+        private bool PumpFilteredRecovery(PanelGeometrySources.OperationBudget budget, long generation, Func<bool> current, int maxRows)
         {
-            int remaining = MaxUpdateRows - LastVisitedRows;
+            int remaining = maxRows - LastVisitedRows;
             if (remaining <= 0) return _filteredRecovery.Pending;
             bool budgetBlocked = false;
             bool more = _filteredRecovery.Pump(remaining, _ => true,
@@ -350,8 +330,8 @@ namespace BetterGhPanel.Runtime
                     if (!Current(generation, current) || _admissionBlockedByRetirement) return PanelPreviewRecovery.Admission.Blocked;
                     if (!_byPosition.ContainsKey(position) && !_attempted.Contains(position) && budget.Limited && visits > 0)
                     {
-                        // This root may fit a fresh turn even though earlier admissions
-                        // consumed this turn's budget. Retry it once before moving on.
+                        // Preparation can consume the last node before committing this
+                        // row. Retry it with a fresh turn's budget before moving on.
                         _partial = partial; _partialReason = reason; budgetBlocked = true;
                         return PanelPreviewRecovery.Admission.Blocked;
                     }
@@ -394,34 +374,14 @@ namespace BetterGhPanel.Runtime
             // A stalled selected root sleeps until selection/capacity changes;
             // filtered continuation must not keep spending every fresh budget on it.
             _selectionRecoveryReady = more;
-            more |= PumpFilteredRecovery(budget, generation, current);
+            more |= PumpFilteredRecovery(budget, generation, current, MaxUpdateRows);
             if (!Current(generation, current)) return;
             LastVisitedNodes = budget.Visits;
             if (LastVisitedRows > 0 || pending != (_recovery.Pending || _filteredRecovery.Pending)) PreviewChanged?.Invoke();
             if (Current(generation, current) && more) ScheduleRecovery();
         }
 
-        // Kept for native component-contract fixtures and callers without a query result.
-        internal void Set(IReadOnlyList<IGH_Goo?> sourceItems, IReadOnlyList<int> previewPositions, IReadOnlyList<int> selectedPositions)
-        {
-            long generation = ++_generation;
-            ClearGeometry();
-            if (generation != _generation) return;
-            _source = sourceItems; _legacyPositions = previewPositions; _filtered = true;
-            LastVisitedRows = LastVisitedNodes = 0;
-            UpdateMembership(selectedPositions, null, null);
-            var budget = new PanelGeometrySources.OperationBudget();
-            for (int i = 0; i < previewPositions.Count; i++)
-            {
-                if (i >= MaxBuildRows || budget.Remaining <= 0 || _entries.Count >= PreviewLimit) { _partial = true; break; }
-                LastVisitedRows++;
-                TryAdmit(previewPositions[i], i, budget, false, generation, () => true);
-                if (generation != _generation) return;
-            }
-            LastVisitedNodes = budget.Visits;
-        }
-
-        private PanelPreviewMembership.SelectionUpdate UpdateMembership(IReadOnlyList<int> selected, PanelQueryResult? result,
+        private PanelPreviewMembership.SelectionUpdate UpdateMembership(IReadOnlyList<int> selected, PanelQueryResult result,
             PanelRowSelection? selection)
         {
             var removed = new List<Entry>();
@@ -430,19 +390,14 @@ namespace BetterGhPanel.Runtime
                 _meshPriorityDirty = true;
                 if (_byPosition.TryGetValue(position, out var entry))
                 {
-                    if (isSelected) { _unselected.Remove(entry.Order); _selectedCount++; }
-                    else
-                    {
-                        if (_filtered) { _selectedCount--; _unselected.Add(entry.Order); }
-                        else { Remove(entry, false); removed.Add(entry); }
-                    }
+                    if (isSelected) _unselected.Remove(entry.Order);
+                    else if (_filtered) _unselected.Add(entry.Order);
+                    else { Remove(entry, false); removed.Add(entry); }
                 }
                 if (!isSelected && !_filtered && _unavailablePositions.Remove(position))
-                { _attempted.Remove(position); _unavailable--; }
+                    _attempted.Remove(position);
             }
-            PanelPreviewMembership.SelectionUpdate update;
-            if (result == null) { _membership.Update(selected, Changed); update = new PanelPreviewMembership.SelectionUpdate(true, -1); }
-            else update = _membership.UpdateSelection(selection, result, selected, Changed);
+            var update = _membership.UpdateSelection(selection, result, selected, Changed);
             // Disposal can call external code. Complete the membership update
             // first, then release detached entries without enumerating live state.
             foreach (var entry in removed) Retire(entry);
@@ -558,13 +513,12 @@ namespace BetterGhPanel.Runtime
                     return;
                 }
                 var entry = new Entry(position, order, bounds, estimate, leaves);
-                _entries.Add(order, entry); _byPosition.Add(position, entry);
-                _orderLabels.PreviewAdmissionChanged();
+                _entries.Add(order, entry); _byPosition.Add(position, entry); _meshLeaves += entry.MeshLeaves;
                 _bytes += estimate; _stagedBytes -= estimate; reserved = false; admitted = true;
-                _bounds.Add(bounds);
-                if (_membership.Contains(position))
-                { _selectedCount++; RequestMeshPriority(); }
+                _bounds.Union(bounds);
+                if (_membership.Contains(position)) RequestMeshPriority();
                 else _unselected.Add(order);
+                _orderLabels.PreviewAdmitted(position);
                 AddLabel(entry, () => Current(generation, current));
                 if (!Current(generation, current)) return;
             }
@@ -623,11 +577,10 @@ namespace BetterGhPanel.Runtime
             if (leaf == null) { RememberUnavailable(position); return true; }
             var entry = new Entry(position, order, leaf.Bounds, estimate, new List<PanelPreviewLeaf> { leaf });
             _entries.Add(order, entry); _byPosition.Add(position, entry);
-            _orderLabels.PreviewAdmissionChanged();
-            _bytes += estimate; _bounds.Add(entry.Bounds);
-            if (_membership.Contains(position))
-            { _selectedCount++; RequestMeshPriority(); }
+            _bytes += estimate; _bounds.Union(entry.Bounds);
+            if (_membership.Contains(position)) RequestMeshPriority();
             else _unselected.Add(order);
+            _orderLabels.PreviewAdmitted(position);
             AddLabel(entry, () => Current(generation, current));
             return true;
         }
@@ -646,10 +599,10 @@ namespace BetterGhPanel.Runtime
         private void Remove(Entry entry, bool dispose = true)
         {
             _entries.Remove(entry.Order); _byPosition.Remove(entry.Position); _unselected.Remove(entry.Order);
+            _meshLeaves -= entry.MeshLeaves;
             _orderLabels.Remove(entry.Order);
-            _orderLabels.PreviewAdmissionChanged(entry.Position);
-            if (_membership.Contains(entry.Position)) _selectedCount--;
-            _bytes -= entry.Bytes; _bounds.Remove(entry.Bounds);
+            _orderLabels.PreviewRemoved(entry.Position);
+            _bytes -= entry.Bytes; _boundsStale = true;
             if (dispose) { Retire(entry); FlushRetired(); }
         }
 
@@ -753,7 +706,6 @@ namespace BetterGhPanel.Runtime
             if (_activeDraws != 0 || _flushingRetired || _displayFlushFailed) return;
             Rhino.RhinoApp.Idle -= ReleaseOnIdle;
             _releaseScheduled = false;
-            IdleReleases++;
             long before = RetainedBytes;
             if (_meshPriorityDirty && _recoveryCurrent != null) YieldUnselectedResources(_generation, _recoveryCurrent);
             FlushRetired();
@@ -842,7 +794,7 @@ namespace BetterGhPanel.Runtime
 
         private void RememberUnavailable(int position)
         {
-            if (_unavailablePositions.Add(position)) _unavailable++;
+            _unavailablePositions.Add(position);
             Remember(position);
         }
 
@@ -853,7 +805,7 @@ namespace BetterGhPanel.Runtime
             while (_attemptOrder.Count > MaxBuildRows)
             {
                 int old = _attemptOrder.Dequeue();
-                if (_attempted.Remove(old) && _unavailablePositions.Remove(old)) _unavailable--;
+                if (_attempted.Remove(old)) _unavailablePositions.Remove(old);
             }
         }
 
@@ -868,7 +820,7 @@ namespace BetterGhPanel.Runtime
                 // No callback tied to the expired input may clear this retained generation.
                 CancelRecovery(keepFiltered: _passFail); _meshPriorityDirty = false;
                 if (!_passFail)
-                { _source = null; _result = null; _orderResult = null; _legacyPositions = null; }
+                { _source = null; _result = null; _orderResult = null; }
                 _membership.DetachResult();
                 _orderLabels.SuspendValues();
                 TrimRetainedPreview(limit);
@@ -911,10 +863,10 @@ namespace BetterGhPanel.Runtime
             var old = new List<Entry>(_entries.Values);
             CancelRecovery();
             _scopeToken = new object();
-            _entries.Clear(); _byPosition.Clear(); _unselected.Clear(); _attempted.Clear(); _unavailablePositions.Clear(); _attemptOrder.Clear(); _membership.Clear();
+            _entries.Clear(); _byPosition.Clear(); _meshLeaves = 0; _unselected.Clear(); _attempted.Clear(); _unavailablePositions.Clear(); _attemptOrder.Clear(); _membership.Clear();
             _orderLabels.ClearPreviewAdmissions();
-            _bounds.Clear(); _orderLabels.ClearEntries(); _selectedCount = _unavailable = _meshFailures = 0; _bytes = 0; _partial = false; _partialReason = null;
-            _source = null; _result = null; _legacyPositions = null; _meshPriorityDirty = false;
+            _bounds = BoundingBox.Empty; _boundsStale = false; _orderLabels.ClearEntries(); _meshFailures = 0; _bytes = 0; _partial = false; _partialReason = null;
+            _source = null; _result = null; _meshPriorityDirty = false;
             _passFail = false;
             foreach (var entry in old) Retire(entry);
             FlushRetired();
@@ -922,6 +874,7 @@ namespace BetterGhPanel.Runtime
 
         private void PrepareSelectedMeshes(IGH_PreviewArgs args, long generation)
         {
+            if (_meshLeaves == 0) return;
             MeshingParameters? parameters = null;
             foreach (var entry in _entries.Values)
             {
@@ -947,7 +900,6 @@ namespace BetterGhPanel.Runtime
             var display = args.Display;
             bool flushPending = true;
             _activeDraws++;
-            DrawWireCalls++;
             try
             {
                 long generation = _generation;
@@ -957,7 +909,7 @@ namespace BetterGhPanel.Runtime
                 // GH can request wires first. Reserve selected shading first when shading is on.
                 if (shaded) PrepareSelectedMeshes(args, generation);
                 if (!Current()) return;
-                for (int pass = 0; pass < 2; pass++)
+                for (int pass = 0; pass < 2 && _meshLeaves > 0; pass++)
                     foreach (var entry in _entries.Values)
                     {
                         if (_membership.Contains(entry.Position) != (pass == 0)) continue;
@@ -978,7 +930,7 @@ namespace BetterGhPanel.Runtime
                 if (!Current()) return;
                 // Rhino's coplanar bias lets selected rows win over the same geometry's
                 // upstream preview without showing through anything genuinely in front.
-                var previousBias = _selectedCount > 0 && display != null ? PushCoplanarBias(display) : (ZBiasMode?)null;
+                var previousBias = Count > 0 && display != null ? PushCoplanarBias(display) : (ZBiasMode?)null;
                 try { DrawWires(selected, true, colours, args.DefaultCurveThickness, shaded, Current); }
                 finally { if (previousBias.HasValue) PopCoplanarBias(display!, previousBias.Value); }
                 if (!Current()) return;
@@ -1077,7 +1029,6 @@ namespace BetterGhPanel.Runtime
             var display = args.Display;
             bool flushPending = true;
             _activeDraws++;
-            DrawMeshCalls++;
             try
             {
                 long generation = _generation;
@@ -1174,13 +1125,11 @@ namespace BetterGhPanel.Runtime
         {
             try
             {
-                BeforeDisplayFlush?.Invoke();
                 // Flush drains RhinoCommon's managed MeshCache and invokes
                 // the native flush while every submitted resource is alive.
                 // Native consumption after return still needs host validation;
                 // idle alone is not an end-of-frame or GPU completion fence.
                 pipeline.Flush();
-                CompletedDisplayFlushes++;
                 return true;
             }
             catch (Exception)
@@ -1203,8 +1152,8 @@ namespace BetterGhPanel.Runtime
         private sealed class Entry
         {
             internal Entry(int position, int order, BoundingBox bounds, long bytes, List<PanelPreviewLeaf> leaves)
-            { Position = position; Order = order; Bounds = bounds; Bytes = bytes; Leaves = leaves; }
-            internal readonly int Position, Order;
+            { Position = position; Order = order; Bounds = bounds; Bytes = bytes; Leaves = leaves; MeshLeaves = leaves.Count(leaf => leaf.UsesGeneratedMeshes); }
+            internal readonly int Position, Order, MeshLeaves;
             internal readonly BoundingBox Bounds;
             internal readonly long Bytes;
             internal readonly List<PanelPreviewLeaf> Leaves;
@@ -1225,30 +1174,6 @@ namespace BetterGhPanel.Runtime
             internal RetiredCurves(NurbsCurve[] curves, PanelPreviewMemory.Lease? charge) { Curves = curves; Charge = charge; }
             internal readonly NurbsCurve[] Curves;
             internal readonly PanelPreviewMemory.Lease? Charge;
-        }
-
-        // Incremental extrema avoid a full admitted-row scan on a sparse eviction.
-        private sealed class BoundsIndex
-        {
-            private readonly Axis _x = new Axis(), _y = new Axis(), _z = new Axis();
-            internal BoundingBox Box => _x.Empty ? BoundingBox.Empty : new BoundingBox(
-                new Point3d(_x.Min, _y.Min, _z.Min), new Point3d(_x.Max, _y.Max, _z.Max));
-            internal void Add(BoundingBox b) { _x.Add(b.Min.X, b.Max.X); _y.Add(b.Min.Y, b.Max.Y); _z.Add(b.Min.Z, b.Max.Z); }
-            internal void Remove(BoundingBox b) { _x.Remove(b.Min.X, b.Max.X); _y.Remove(b.Min.Y, b.Max.Y); _z.Remove(b.Min.Z, b.Max.Z); }
-            internal void Clear() { _x.Clear(); _y.Clear(); _z.Clear(); }
-            private sealed class Axis
-            {
-                private readonly SortedSet<double> _values = new SortedSet<double>();
-                private readonly Dictionary<double, int> _counts = new Dictionary<double, int>();
-                internal bool Empty => _values.Count == 0;
-                internal double Min => _values.Min;
-                internal double Max => _values.Max;
-                internal void Add(double a, double b) { Add(a); Add(b); }
-                internal void Remove(double a, double b) { Remove(a); Remove(b); }
-                internal void Clear() { _values.Clear(); _counts.Clear(); }
-                private void Add(double value) { if (!_counts.TryGetValue(value, out int count)) _values.Add(value); _counts[value] = count + 1; }
-                private void Remove(double value) { int count = _counts[value]; if (count == 1) { _counts.Remove(value); _values.Remove(value); } else _counts[value] = count - 1; }
-            }
         }
     }
 }

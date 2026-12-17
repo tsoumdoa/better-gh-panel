@@ -85,6 +85,8 @@ namespace BetterGhPanel.Runtime
         // remains skipped. A truncated budget cannot establish that witness.
         internal static bool SameActionGraph(Inspection left, Inspection right) => SameGraphCore(left, right, true);
 
+        // Every leaf is also in Graph: a captured value is added before it becomes a
+        // leaf, and a standalone preview's leaf wraps its graph node.
         private static bool SameGraphCore(Inspection left, Inspection right, bool allowUnavailable)
         {
             if (left.Exhausted || right.Exhausted || left.Unavailable != right.Unavailable ||
@@ -95,17 +97,6 @@ namespace BetterGhPanel.Runtime
                 if (a is PolylineSnapshot x && b is PolylineSnapshot y)
                 { if (!x.SameValues(y)) return false; }
                 else if (a.GetType().IsValueType ? !a.Equals(b) : !ReferenceEquals(a, b)) return false;
-            }
-            for (int i = 0; i < left.Leaves.Count; i++)
-            {
-                object a = left.Leaves[i], b = right.Leaves[i];
-                if (a is StandalonePreview x && b is StandalonePreview y)
-                { if (!ReferenceEquals(x.Value, y.Value)) return false; }
-                else if (a is PolylineSnapshot p && b is PolylineSnapshot q)
-                { if (!p.SameValues(q)) return false; }
-                else if (a is GeometryBase || b is GeometryBase)
-                { if (!ReferenceEquals(a, b)) return false; }
-                else if (!a.Equals(b)) return false;
             }
             return true;
         }
@@ -132,7 +123,8 @@ namespace BetterGhPanel.Runtime
                         if (!active.Add(frame.Node)) { budget.MarkUnavailable("cyclic group or wrapper"); result.Unavailable = true; break; }
                         result.Graph.Add(frame.Node);
                         Type type = frame.Node.GetType();
-                        if (TryReferenceState(frame.Node, out var reference)) result.Graph.Add(reference);
+                        var reference = ReferenceState(frame.Node);
+                        if (reference != null) result.Graph.Add(reference);
                         if (type == typeof(GH_ObjectWrapper))
                         {
                             object? child = ((GH_ObjectWrapper)frame.Node).Value;
@@ -249,8 +241,7 @@ namespace BetterGhPanel.Runtime
                 // A callback can set hidden flags while duplicating the same
                 // native object. This small state witness lets reinspection
                 // reject the stale generation before attachment/publication.
-                inspection.Graph.Add(new CloudState(count,
-                    count <= PanelNativeGeometry.MaxPointCloudPoints && cloudValue.ContainsHiddenFlags));
+                inspection.Graph.Add((count, count <= PanelNativeGeometry.MaxPointCloudPoints && cloudValue.ContainsHiddenFlags));
             }
             capturedValue = value ?? NullSlot;
             if (value == null) { unavailable = nested; return null; }
@@ -295,16 +286,6 @@ namespace BetterGhPanel.Runtime
             }
         }
 
-        private readonly struct CloudState : IEquatable<CloudState>
-        {
-            internal CloudState(int count, bool hasHiddenFlags) { Count = count; HasHiddenFlags = hasHiddenFlags; }
-            private int Count { get; }
-            private bool HasHiddenFlags { get; }
-            public bool Equals(CloudState other) => Count == other.Count && HasHiddenFlags == other.HasHiddenFlags;
-            public override bool Equals(object? other) => other is CloudState state && Equals(state);
-            public override int GetHashCode() => unchecked(Count * 397 ^ HasHiddenFlags.GetHashCode());
-        }
-
         private static bool HasIndependentPreview(Type type)
         {
             var map = type.GetInterfaceMap(typeof(IGH_PreviewData));
@@ -315,11 +296,11 @@ namespace BetterGhPanel.Runtime
 
         private static bool IsKnownGeometryGoo(Type type) => StockGooSupport.Has(type, StockTypeFacets.Preview);
 
-        internal static bool TryReferenceState(object node, out ReferenceState reference)
+        // A boxed value tuple; reference parameters are compared by their bits.
+        private static object? ReferenceState(object node)
         {
-            reference = default;
             Type type = node.GetType();
-            if (!IsKnownGeometryGoo(type) || !(node is IGH_GeometricGoo known)) return false;
+            if (!IsKnownGeometryGoo(type) || !(node is IGH_GeometricGoo known)) return null;
             int component = type == typeof(GH_Curve) ? ((GH_Curve)node).ReferenceEdge :
                 type == typeof(GH_Point) ? ((GH_Point)node).ReferenceIndex() : -1;
             var point = type == typeof(GH_Point) ? (GH_Point)node : null;
@@ -331,43 +312,10 @@ namespace BetterGhPanel.Runtime
                 documentSerial = document?.RuntimeSerialNumber ?? 0;
                 objectSerial = document?.Objects.FindId(id)?.RuntimeSerialNumber ?? 0;
             }
-            reference = new ReferenceState(id, known.IsReferencedGeometry, known.IsGeometryLoaded, component,
+            return (id, known.IsReferencedGeometry, known.IsGeometryLoaded, component,
                 point == null ? -1 : (int)point.ReferenceType(),
                 point == null ? 0 : BitConverter.DoubleToInt64Bits(point.ReferenceParam(0)),
                 point == null ? 0 : BitConverter.DoubleToInt64Bits(point.ReferenceParam(1)), documentSerial, objectSerial);
-            return true;
-        }
-
-        internal readonly struct ReferenceState : IEquatable<ReferenceState>
-        {
-            internal ReferenceState(Guid id, bool referenced, bool loaded, int component, int pointType, long u, long v,
-                uint documentSerial, uint objectSerial)
-            { Id = id; Referenced = referenced; Loaded = loaded; Component = component; PointType = pointType; U = u; V = v;
-                DocumentSerial = documentSerial; ObjectSerial = objectSerial; }
-            private Guid Id { get; }
-            private bool Referenced { get; }
-            private bool Loaded { get; }
-            private int Component { get; }
-            private int PointType { get; }
-            private long U { get; }
-            private long V { get; }
-            private uint DocumentSerial { get; }
-            private uint ObjectSerial { get; }
-            public bool Equals(ReferenceState other) => Id == other.Id && Referenced == other.Referenced && Loaded == other.Loaded &&
-                Component == other.Component && PointType == other.PointType && U == other.U && V == other.V &&
-                DocumentSerial == other.DocumentSerial && ObjectSerial == other.ObjectSerial;
-            public override bool Equals(object? obj) => obj is ReferenceState other && Equals(other);
-            public override int GetHashCode()
-            {
-                unchecked
-                {
-                    int hash = Id.GetHashCode();
-                    hash = hash * 397 ^ Referenced.GetHashCode(); hash = hash * 397 ^ Loaded.GetHashCode();
-                    hash = hash * 397 ^ Component; hash = hash * 397 ^ PointType;
-                    hash = hash * 397 ^ U.GetHashCode(); hash = hash * 397 ^ V.GetHashCode();
-                    hash = hash * 397 ^ DocumentSerial.GetHashCode(); return hash * 397 ^ ObjectSerial.GetHashCode();
-                }
-            }
         }
 
         internal sealed class StandalonePreview

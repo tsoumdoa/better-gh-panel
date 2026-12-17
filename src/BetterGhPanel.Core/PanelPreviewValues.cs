@@ -133,10 +133,15 @@ namespace BetterGhPanel.Core
                     return new PanelPreviewValue(geometry.MetricName, "", null, "", pending: true);
                 if (geometry.MetricName == "Radius" && geometry.Value.HasValue)
                 {
-                    string radiusText = PanelUnits.FormatGeometry(geometry.Value.Value, geometry.Power, geometry.Units, snapshot.UnitConversion, decimals, roundUpFactor: factor, formula: formula);
-                    string numberText = PanelUnits.FormatGeometry(geometry.Value.Value, geometry.Power, geometry.Units, snapshot.UnitConversion, decimals, false, factor, formula);
-                    return PanelUnits.TryParseOperand(numberText, out double radius)
-                        ? new PanelPreviewValue("Radius", PanelPropertyValue.Numeric(1, geometry.Power, geometry.Units).UnitSymbol(snapshot.UnitConversion), radius, radiusText) : default;
+                    // The same arithmetic as FormatGeometry, which shows unavailable otherwise.
+                    double raw = geometry.Value.Value;
+                    if (!(raw >= 0) || double.IsInfinity(raw)) return default;
+                    double radius = PanelUnits.Transform(PanelUnits.ConvertGeometry(raw, geometry.Power, geometry.Units, snapshot.UnitConversion),
+                        PanelUnitConversion.None, factor, decimals, formula);
+                    if (double.IsNaN(radius) || double.IsInfinity(radius)) return default;
+                    string radiusText = PanelUnits.FormatGeometry(raw, geometry.Power, geometry.Units, snapshot.UnitConversion, decimals, roundUpFactor: factor, formula: formula);
+                    return new PanelPreviewValue("Radius", PanelPropertyValue.Numeric(1, geometry.Power, geometry.Units).UnitSymbol(snapshot.UnitConversion),
+                        Shown(radius, decimals), radiusText);
                 }
                 if (geometry.MetricName != "Length" && geometry.MetricName != "Area" && geometry.MetricName != "Volume") return default;
                 mode = geometry.MetricName == "Length" ? PanelSearchMode.Length : geometry.MetricName == "Area" ? PanelSearchMode.Area : PanelSearchMode.Volume;
@@ -150,13 +155,17 @@ namespace BetterGhPanel.Core
             string text = PanelFilterValue.Format(snapshot, row, mode, decimals, geometry, roundUpFactor: factor, formula: formula);
             if (value?.Kind == PanelPropertyKind.Number && !double.IsNaN(value.Number) && !double.IsInfinity(value.Number))
             {
-                double number = value.Number;
-                if (!axis && !PanelProperties.IsProperty(mode) && decimals < 0 &&
-                    PanelUnits.TryParseOperand(PanelFilterValue.Format(snapshot, row, mode, decimals, geometry, false, factor, formula), out double displayed)) number = displayed;
+                // Length, area and volume colour by the number they show.
+                double number = axis || PanelProperties.IsProperty(mode) ? value.Number : Shown(value.Number, decimals);
                 if (axis && unit.Length > 0) text += " " + unit;
                 return new PanelPreviewValue(metric, unit, number, text);
             }
             return new PanelPreviewValue(metric, unit, null, "", text == "measuring…");
         }
+
+        // Automatic geometry text shows six significant digits (FormatGeometry's G6);
+        // GeneralValue is the double that text parses to. Explicit decimals are
+        // already the presented number.
+        private static double Shown(double number, int decimals) => decimals < 0 ? PanelNumber.GeneralValue(number, 6) : number;
     }
 }
