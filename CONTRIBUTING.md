@@ -12,8 +12,6 @@ To build a Yak package, run `dotnet build BetterGhPanel.sln -c Release` then `no
 - [Current architecture](docs/architecture.md)
 - [Geometry measurement](docs/geometry-measurement-safety.md) and [preview](docs/geometry-preview-safety.md) safety
 
-The original interactive HTML design study is preserved in `prototype/` (`npm start`, then <http://localhost:5173>); it uses generated data and is a visual reference only.
-
 
 ## Tests
 

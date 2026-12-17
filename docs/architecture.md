@@ -209,5 +209,3 @@ The suite is deliberately small. Core xUnit runs without Rhino on net8.0 and, on
 Native geometry clipboard supports Windows standard units; Mac copying/custom model units are unsupported. Native Mac and Windows Framework host execution remain coverage gaps despite both builds and Windows Framework Core tests. Installed-host preview checks do not establish universal GPU/driver completion, and compatibility duplication can invoke unbounded callbacks as safety docs explain. These limits are separate from managed query guarantees.
 
 Historical GitHub downloads were refreshed to remove CodeView paths without changing code or version, but McNeel's Yak registry still serves original packages with local paths: published versions cannot be overwritten, and yanking hides searches while exact-version downloads remain. Removing stored copies requires McNeel support; see [Yak CLI reference](https://developer.rhino3d.com/guides/yak/yak-cli-reference/#yank).
-
-The archived `prototype/` is a loopback-served visual study with its own generated-data engine, histogram and paging; removing it is a product decision.
