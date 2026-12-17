@@ -35,7 +35,10 @@ namespace BetterGhPanel.Runtime
         private PanelQueryResult? _valueResult;
         private PanelQueryResult? _orderRangeResult;
         private (double Min, double Max) _orderRange;
-        private bool _dirty, _sentPartialPending;
+        private bool _dirty, _sentPartialPending, _pruneColours, _coloursAdded;
+        // Sampling time newly admitted previews may spend at once before the next
+        // tick; the timer slice samples the rest.
+        private long _admissionTicks;
         private (bool Order, bool Values, PanelDotPlacement Placement, PanelValuePalette Palette, bool Reverse,
             PanelSearchMode Search, int Decimals, double Factor, PanelLabelSource LabelSource, bool ColourByPaired, bool PassFail) _settings;
         internal int NoMatchColourId { get; private set; } = PanelPreviewValues.NoMatchGrey;
@@ -163,16 +166,20 @@ namespace BetterGhPanel.Runtime
         }
 
         // Only admitted previews keep a per-position sample: the range scan covers the
-        // whole scope without retaining it. A newly admitted preview samples its own
-        // colour against the published ranges at once, and joins a running scan's
-        // samples through the priority queue.
+        // whole scope without retaining it. A newly admitted preview is coloured against
+        // the published ranges, at once while the 1 ms admission allowance lasts so a
+        // single selection never draws uncoloured, otherwise by the timer slice.
         internal void PreviewAdmitted(int position)
         {
             if (BoundPairedValues) { PairedAdmissionChanged(); return; }
             if (!Gradient || _valueResult == null || _sample == null || IsNoMatch(position) || _current?.Invoke() != true) return;
             if (_buildingValues != null) Prioritise(position);
             if (_ranges.Count == 0 || _colourValues.ContainsKey(position)) return;
+            StartRefresh();
+            if (_admissionTicks * 1000.0 / Stopwatch.Frequency >= 1) { Prioritise(position); return; }
+            long started = Stopwatch.GetTimestamp();
             var value = _sample(position, true);
+            _admissionTicks += Stopwatch.GetTimestamp() - started;
             if (_values.TryGetValue(position, out var previous)) value = value.RetainNumber(previous);
             _colourValues[position] = value;
         }
@@ -194,7 +201,13 @@ namespace BetterGhPanel.Runtime
 
         internal void ClearPreviewAdmissions()
         {
-            if (!BoundPairedValues) return;
+            // Re-admitted previews keep their colour and number until the next scan;
+            // the first tick drops the samples of positions that were not re-admitted.
+            if (!BoundPairedValues)
+            {
+                if (_colourValues.Count > 0 || _buildingValues?.Count > 0) { _pruneColours = true; StartRefresh(); }
+                return;
+            }
             _colourValues.Clear();
             _categories.Clear();
             ClearBuild();
@@ -207,8 +220,18 @@ namespace BetterGhPanel.Runtime
             _dirty = true;
             foreach (var label in _labels.Values)
                 if (_buildingValues == null || !_values.TryGetValue(label.Position, out var value) || value.Pending) Prioritise(label.Position);
+            StartRefresh();
+        }
+
+        private void StartRefresh()
+        {
             if (_refresh == null) { _refresh = new Timer { Interval = 16 }; _refresh.Tick += RefreshValues; }
             _refresh.Start();
+        }
+
+        private void PruneColours(Dictionary<int, PanelPreviewValue> samples)
+        {
+            foreach (int position in samples.Keys.Where(position => IsAdmitted?.Invoke(position) != true).ToList()) samples.Remove(position);
         }
 
         private void Prioritise(int position)
@@ -217,7 +240,16 @@ namespace BetterGhPanel.Runtime
         private void RefreshValues(object? sender, EventArgs args)
         {
             if (_current?.Invoke() != true || _valueResult == null || _sample == null) { _refresh?.Stop(); return; }
-            if (_buildingValues == null)
+            _admissionTicks = 0;
+            if (_pruneColours)
+            {
+                _pruneColours = false;
+                PruneColours(_colourValues);
+                if (_buildingValues != null) PruneColours(_buildingValues);
+            }
+            // Without a pending rescan, only drain newly admitted previews against the
+            // published ranges.
+            if (_buildingValues == null && _dirty)
             {
                 _buildingValues = new Dictionary<int, PanelPreviewValue>(); _buildingRanges = new Dictionary<string, PanelPreviewRange>();
                 _buildingPending = new HashSet<int>(); _dirty = false;
@@ -227,6 +259,7 @@ namespace BetterGhPanel.Runtime
             }
             long generation = _valueGeneration;
             var current = _current; var sample = _sample; var result = _valueResult;
+            var building = _buildingValues;
             // Each 16 ms tick samples for up to 4 ms, checking the clock before every
             // sample because one geometry or paired-column sample can be slow.
             long started = Stopwatch.GetTimestamp(); int prioritised = 0, visited = 0;
@@ -243,10 +276,10 @@ namespace BetterGhPanel.Runtime
                 if (priority && !_queuedSamples.Remove(position)) continue;
                 bool retained = IsAdmitted?.Invoke(position) == true;
                 bool admitted = !BoundPairedValues || retained;
-                bool captured = _buildingValues.ContainsKey(position);
+                bool captured = building?.ContainsKey(position) == true;
                 if (captured && (!priority || _values.TryGetValue(position, out var shown) && !shown.Pending))
                 {
-                    if (!priority) RememberCategory(_buildingValues[position]);
+                    if (!priority) RememberCategory(building![position]);
                     continue;
                 }
                 var value = sample(position, admitted); if (priority) prioritised++;
@@ -256,13 +289,17 @@ namespace BetterGhPanel.Runtime
                 // range sample immutable, so a pending label's later text refresh
                 // cannot leave an old extremum in its completed colour snapshot.
                 if (priority || _queuedSamples.Contains(position)) _values[position] = value;
+                // A newly admitted preview takes its colour from the published ranges.
+                if (priority && retained && !BoundPairedValues && Gradient && _ranges.Count > 0 && !IsNoMatch(position) && !_colourValues.ContainsKey(position))
+                { _colourValues[position] = value; _coloursAdded = true; }
+                if (building == null) continue;
                 if (value.Pending) _buildingPending!.Add(position); else _buildingPending!.Remove(position);
                 if (!priority) RememberCategory(value);
                 // Rescan only when the range sample is actually stale.
-                if (captured) { if (!Same(_buildingValues[position], value)) _dirty = true; continue; }
+                if (captured) { if (!Same(building[position], value)) _dirty = true; continue; }
                 // Numeric ranges use all Results. Per-position samples are needed only
                 // for admitted geometry, which also bounds the category legend.
-                if (retained) _buildingValues[position] = value;
+                if (retained) building[position] = value;
                 if (!value.Number.HasValue || IsNoMatch(position)) continue;
                 if (_buildingRanges!.TryGetValue(value.Key, out var range)) range.Add(value.Number.Value, value.Text);
                 else _buildingRanges.Add(value.Key, new PanelPreviewRange(value));
@@ -271,10 +308,11 @@ namespace BetterGhPanel.Runtime
             _lastPublish = _publishClock.ElapsedMilliseconds;
             // Text is useful immediately. Colour values and ranges stay paired with
             // the previous complete scan until the whole scope has been sampled.
-            bool complete = _positionScan == null && _prioritySamples.Count == 0;
+            bool drained = _positionScan == null && _prioritySamples.Count == 0;
+            bool complete = building != null && drained;
             if (complete)
             {
-                _colourValues = _buildingValues; _ranges = _buildingRanges!;
+                _colourValues = building!; _ranges = _buildingRanges!;
                 static int Order(string metric) => metric == "Length" ? 0 : metric == "Area" ? 1 : metric == "Volume" ? 2 : 3;
                 var legend = _ranges.Values.OrderBy(range => Order(range.Metric)).ThenBy(range => range.Metric, StringComparer.Ordinal)
                     .ThenBy(range => range.Unit, StringComparer.Ordinal).Select(range => new LegendRow(range)).ToList();
@@ -284,7 +322,7 @@ namespace BetterGhPanel.Runtime
             }
             // Request measurements once early for the admitted labels, then once with
             // the full scope; every changed request restarts the measurement batch.
-            if (complete || !_sentPartialPending)
+            if (building != null && (complete || !_sentPartialPending))
             {
                 _sentPartialPending = true;
                 PendingChanged?.Invoke(result, _buildingPending!.ToArray());
@@ -294,8 +332,9 @@ namespace BetterGhPanel.Runtime
             // Colours change only with a complete scan; labels report their own changes.
             long labels = _labelRevision;
             RebuildLabels(); UpdateEnabled();
-            if (complete || labels != _labelRevision) ValuesChanged?.Invoke();
-            if (generation == _valueGeneration && current?.Invoke() == true && complete && !_dirty) _refresh?.Stop();
+            bool coloured = _coloursAdded; _coloursAdded = false;
+            if (complete || coloured || labels != _labelRevision) ValuesChanged?.Invoke();
+            if (generation == _valueGeneration && current?.Invoke() == true && drained && !_dirty && _buildingValues == null) _refresh?.Stop();
         }
 
         private static bool Same(PanelPreviewValue a, PanelPreviewValue b) =>
