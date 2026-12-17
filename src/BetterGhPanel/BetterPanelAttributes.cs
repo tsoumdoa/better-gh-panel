@@ -53,6 +53,8 @@ namespace BetterGhPanel
         private readonly Dictionary<Guid, RectangleF> _paintedHeaders = new Dictionary<Guid, RectangleF>();
         private readonly Dictionary<Guid, RectangleF> _paintedHeaderBorders = new Dictionary<Guid, RectangleF>();
         private readonly List<BranchHit> _branchHits = new List<BranchHit>();
+        // Table rows without a D item; they cannot be selected.
+        private readonly List<RectangleF> _extraHits = new List<RectangleF>();
         private PanelSearchMode _editingSearchMode;
         private CanvasTextInput? _queryEditor;
         private PanelSnapshot? _queryEditorSnapshot;
@@ -216,6 +218,7 @@ namespace BetterGhPanel
             _paintedDocument = null;
             _rowHits.Clear();
             _branchHits.Clear();
+            _extraHits.Clear();
             _warningHits.Clear();
             _jumpBounds = _clearFiltersBounds = RectangleF.Empty;
             _setHits.Clear();
@@ -552,7 +555,7 @@ namespace BetterGhPanel
 
         private void RenderRows(Graphics g, PanelQueryResult result, RectangleF visibleRegion, Font font, Font small, Font mono, StringFormat trim)
         {
-            if (!_preservePaintedTargets) { _setHits.Clear(); _rowHits.Clear(); _branchHits.Clear(); }
+            if (!_preservePaintedTargets) { _setHits.Clear(); _rowHits.Clear(); _branchHits.Clear(); _extraHits.Clear(); }
             var list = _list;
             var track = _track;
             ref int offset = ref _offset;
@@ -672,7 +675,7 @@ namespace BetterGhPanel
 
                     var address = RowAddress(result, sourcePosition);
                     if (address.Index >= 0) rowRenderer.DrawAddress(g, bounds, i + 1, address.Index, address.Sorted, selected);
-                    DrawDataCell(g, rowRenderer, result, sourcePosition, i + 1, bounds, valueStart, setWidth, font, small, mono,
+                    DrawDataCell(g, rowRenderer, result, sourcePosition, bounds, valueStart, setWidth, font, small, mono,
                         grouped, pathWidth, showPairedSuffix: pairedMeasurements != null);
                     if (TargetPainted(g, bounds) && !_rowHits.Any(hit => hit.Bounds == bounds && hit.SourcePosition == sourcePosition))
                         _rowHits.Add(new RowHit(bounds, sourcePosition, i + 1));
@@ -713,7 +716,7 @@ namespace BetterGhPanel
             result.DisplaySet != null ||
             result.Statistics.TypeCounts.Count > 1 || PanelOwner.Session.Options.OnlyInvalid;
 
-        private void DrawDataCell(Graphics g, CanvasRowRenderer renderer, PanelQueryResult result, int position, int viewNumber,
+        private void DrawDataCell(Graphics g, CanvasRowRenderer renderer, PanelQueryResult result, int position,
             RectangleF bounds, float valueStart, float setWidth, Font font, Font small, Font mono, bool grouped = true, float pathWidth = 0,
             bool showPairedSuffix = false)
         {
@@ -766,7 +769,7 @@ namespace BetterGhPanel
                 renderer.DrawCell(g, projectedType != null
                         ? projectedType.IsNumeric ? "Num" : "Text" : CanvasMenu.ShortTypeName(row.TypeName), small, Muted,
                     new RectangleF(typeRight - TypeColumnWidth, y, TypeColumnWidth - CellGap, RowHeight), true);
-            if (!pairedSet || !TableVisible) DrawSetCount(g, renderer, bounds, position, viewNumber, small);
+            if (!pairedSet || !TableVisible) DrawSetCount(g, renderer, bounds, position, small);
         }
 
         private static void DrawStatusBadge(Graphics g, PointF center, string glyph, Color color, Font font)
@@ -1720,7 +1723,7 @@ namespace BetterGhPanel
                 if (!current) return GH_ObjectResponse.Handled;
                 if (_branchHits.Any(hit => hit.Bounds.Contains(e.CanvasLocation)) || _rowHits.Any(hit => hit.Bounds.Contains(e.CanvasLocation)))
                 { _activeTableColumn = CellColumnAt(e.CanvasLocation); sender.Invalidate(); }
-                else if (_paintedListBackground) ClearRowSelection(sender);
+                else if (_paintedListBackground && !_extraHits.Any(bounds => bounds.Contains(e.CanvasLocation))) ClearRowSelection(sender);
                 return GH_ObjectResponse.Handled;
             }
             if (_layout.Filter.Contains(e.CanvasLocation)) return GH_ObjectResponse.Handled;

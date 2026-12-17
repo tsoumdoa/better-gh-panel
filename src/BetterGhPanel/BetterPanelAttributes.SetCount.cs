@@ -14,7 +14,7 @@ namespace BetterGhPanel
         private float _setCountWidth = 30;
         private PanelQueryResult? _setCountResult;
         // Painted count badges; they only carry a tooltip. A click selects the row.
-        private readonly List<RowHit> _setHits = new List<RowHit>();
+        private readonly List<(RectangleF Bounds, int SourcePosition)> _setHits = new List<(RectangleF, int)>();
 
         private void SizeSetColumn(Graphics graphics, CanvasRowRenderer renderer, PanelQueryResult result)
         {
@@ -28,7 +28,7 @@ namespace BetterGhPanel
         }
 
         private void DrawSetCount(Graphics g, CanvasRowRenderer renderer, RectangleF bounds,
-            int sourcePosition, int viewNumber, Font small)
+            int sourcePosition, Font small)
         {
             var occurrences = PanelOwner.Session.Result.SetOccurrencesAt(sourcePosition);
             if (occurrences == null) return;
@@ -40,7 +40,7 @@ namespace BetterGhPanel
             renderer.DrawCell(g, "×", small, repeated ? PanelTheme.Rgb(130, 149, 117) : PanelTheme.Rgb(161, 171, 153),
                 new RectangleF(countBounds.Right - 14, bounds.Y, 8, bounds.Height));
             if (TargetPainted(g, countBounds) && !_setHits.Any(hit => hit.Bounds == countBounds && hit.SourcePosition == sourcePosition))
-                _setHits.Add(new RowHit(countBounds, sourcePosition, viewNumber));
+                _setHits.Add((countBounds, sourcePosition));
         }
 
         private static void DrawSetBadge(Graphics g, RectangleF bounds, bool repeated)
