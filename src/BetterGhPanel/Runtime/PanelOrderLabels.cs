@@ -177,9 +177,10 @@ namespace BetterGhPanel.Runtime
             if (_ranges.Count == 0 || _colourValues.ContainsKey(position)) return;
             StartRefresh();
             if (_admissionTicks * 1000.0 / Stopwatch.Frequency >= 1) { Prioritise(position); return; }
-            long started = Stopwatch.GetTimestamp();
+            long generation = _valueGeneration, started = Stopwatch.GetTimestamp();
             var value = _sample(position, true);
             _admissionTicks += Stopwatch.GetTimestamp() - started;
+            if (generation != _valueGeneration) return;
             if (_values.TryGetValue(position, out var previous)) value = value.RetainNumber(previous);
             _colourValues[position] = value;
         }
@@ -292,7 +293,12 @@ namespace BetterGhPanel.Runtime
                 // A newly admitted preview takes its colour from the published ranges.
                 if (priority && retained && !BoundPairedValues && Gradient && _ranges.Count > 0 && !IsNoMatch(position) && !_colourValues.ContainsKey(position))
                 { _colourValues[position] = value; _coloursAdded = true; }
-                if (building == null) continue;
+                if (building == null)
+                {
+                    // Only a scan requests measurements, and this position may lie outside the last one.
+                    if (value.Pending) _dirty = true;
+                    continue;
+                }
                 if (value.Pending) _buildingPending!.Add(position); else _buildingPending!.Remove(position);
                 if (!priority) RememberCategory(value);
                 // Rescan only when the range sample is actually stale.
