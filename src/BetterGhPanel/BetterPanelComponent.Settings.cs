@@ -393,6 +393,7 @@ namespace BetterGhPanel
             bool groupByPaired = byPaired ?? (createSet ? CreateSetTree : BranchStatsTree) && GroupByPaired;
             if (TrimDepth == trimDepth && FlattenTree == flatten && ReverseTree == reverse && SimplifyTree == simplify && CreateSetTree == createSet && CleanTree == clean && GroupByPaired == groupByPaired) return;
             bool pathsChanged = TrimDepth != trimDepth || FlattenTree != flatten || SimplifyTree != simplify || CleanTree != clean;
+            bool recapture = pathsChanged || ReverseTree != reverse;
             RecordUndoEvent("Panel+ tree tools");
             TrimDepth = trimDepth;
             FlattenTree = flatten;
@@ -403,6 +404,20 @@ namespace BetterGhPanel
             GroupByPaired = groupByPaired;
             if (createSet) BranchStatsTree = false;
             if (!CanOutputValues) OutputValues = PanelOutputValues.Items;
+            if (!recapture)
+            {
+                // Create set and Group by F change only the query over the captured input.
+                CancelPendingCopy();
+                (Attributes as BetterPanelAttributes)?.ResetViewState();
+                RowSelection.Clear();
+                Session.UpdateQuery(WithCurrentColumnSort(Session.Options));
+                OnPingDocument()?.Modified();
+                if (!Session.IsBusy) ScheduleOutput();
+                Instances.ActiveCanvas?.Invalidate();
+                return;
+            }
+            // The recapture queries the replacement snapshot; skip the old one.
+            Session.InvalidateInput(suspended: Locked);
             if (pathsChanged)
             {
                 // Reverse and Create set preserve paths, so branch selection stays valid.

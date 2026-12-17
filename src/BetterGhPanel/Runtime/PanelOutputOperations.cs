@@ -79,11 +79,8 @@ namespace BetterGhPanel.Runtime
             foreach (string path in set.IsPaired ? Array.Empty<string>() : branchPaths)
             {
                 var outputPath = lookup.Path(path);
-                result.EnsurePath(outputPath);
-                if (set.IsBranchSet)
-                {
-                    result.Append(new GH_Integer(query.Snapshot.BranchItemCounts[path]), outputPath);
-                }
+                var branch = result.EnsurePath(outputPath);
+                if (set.IsBranchSet) branch.Add(new GH_Integer(query.Snapshot.BranchItemCounts[path]));
             }
             if (!set.IsBranchSet)
                 foreach (int position in positions.OrderBy(value => value))

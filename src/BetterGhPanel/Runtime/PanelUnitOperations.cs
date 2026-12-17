@@ -24,8 +24,8 @@ namespace BetterGhPanel.Runtime
             for (int b = 0; b < source.PathCount; b++)
             {
                 var path = new GH_Path(source.Paths[b]);
-                result.EnsurePath(path);
-                foreach (var item in source.Branches[b]) result.Append(Unavailable(position++) ? null! : item, path);
+                var branch = result.EnsurePath(path);
+                foreach (var item in source.Branches[b]) branch.Add(Unavailable(position++) ? null! : item);
             }
             return result;
         }
@@ -41,7 +41,7 @@ namespace BetterGhPanel.Runtime
             for (int b = 0; b < source.PathCount; b++)
             {
                 var path = new GH_Path(source.Paths[b]);
-                result.EnsurePath(path);
+                var branch = result.EnsurePath(path);
                 foreach (var item in source.Branches[b])
                 {
                     IGH_Goo converted = item;
@@ -55,7 +55,7 @@ namespace BetterGhPanel.Runtime
                         double number = shown.NumericValue;
                         converted = new GH_Number(number);
                     }
-                    result.Append(converted, path);
+                    branch.Add(converted);
                 }
             }
             return result;
