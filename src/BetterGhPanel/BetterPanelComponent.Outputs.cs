@@ -54,10 +54,11 @@ namespace BetterGhPanel
             if (document != null) document.SolutionEnd += KeptOutputsSolutionEnd;
         }
 
-        // AbortRequested is reset only when the next solution starts.
+        // AbortRequested is reset when the next solution starts, so a solution nested
+        // in another one can hide that the outer one was aborted.
         private void KeptOutputsSolutionEnd(object? sender, GH_SolutionEventArgs args)
         {
-            if ((sender as GH_Document)?.AbortRequested != false) KeepOutputs(false);
+            if (!(sender is GH_Document document) || document.AbortRequested || document.SolutionDepth > 1) KeepOutputs(false);
         }
 
         private static bool KeptOutput(int index, PanelOutputScope scope) => index == 0 || index > 1 && scope == PanelOutputScope.Filtered;
@@ -69,7 +70,7 @@ namespace BetterGhPanel
         // Predicts that PublishOutputs will set the kept outputs from the trees
         // already published. PublishOutputs checks the trees it actually sets.
         private bool UnchangedOutputsKept(PanelSession session) =>
-            _keptOutputsCurrent && ReferenceEquals(_keptDocument, OnPingDocument()) && !Locked && session.HasCurrentResult && ReferenceEquals(_cachedOutputResult, session.Result) &&
+            _keptOutputsCurrent && _keptDocument?.SolutionDepth <= 1 && ReferenceEquals(_keptDocument, OnPingDocument()) && !Locked && session.HasCurrentResult && ReferenceEquals(_cachedOutputResult, session.Result) &&
             _publishedScope == OutputScope && _publishedValues == OutputValues && ReferenceEquals(_filteredData, _publishedData) &&
             (OutputScope == PanelOutputScope.Selected || _filteredMask != null && ReferenceEquals(_filteredMask, _publishedMask) &&
                 SameTree(PairedData == null ? null : _filteredPair, _publishedPaired));
@@ -187,7 +188,7 @@ namespace BetterGhPanel
                 _publishedData = data; _publishedMask = mask; _publishedPaired = paired;
                 KeepOutputs(true);
             }
-            // Otherwise AfterSolveInstance expires the kept outputs' recipients.
+            // Otherwise ComputeData expires the kept outputs' recipients.
             if (_pairedError != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, _pairedError);
             _publishedSelectionVersion = _selectionVersion;
             _publishedScope = OutputScope;
