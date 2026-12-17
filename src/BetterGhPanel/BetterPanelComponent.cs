@@ -34,7 +34,6 @@ namespace BetterGhPanel
         private bool _solving, _preserveQuery, _reuseQuery;
         private bool _completingInClearData;
         private long _solveGeneration;
-        private PanelSnapshot? _attachingSnapshot;
         private bool _issuingCaptureRetry;
         private int _captureRetries;
         private long _outputRequest;
@@ -92,7 +91,7 @@ namespace BetterGhPanel
                 {
                     _session = new PanelSession(() => Instances.ActiveCanvas?.Invalidate(), () => DecimalPlaces, () => RoundUpFactor,
                         () => PresentedFormula, () => CreateSetTree, () => GroupByPaired, () => BranchStatsTree, () => StatKinds,
-                        () => OutputValues == PanelOutputValues.Values, PrepareCapturedGeometry, MeasurementSourceCurrent, QueryCaptureCurrent);
+                        () => OutputValues == PanelOutputValues.Values, PrepareCapturedGeometry, MeasurementSourceCurrent, CapturedSnapshotCurrent);
                     _session.PreviewMeasurementsChanged += (_, __) => _highlight.InvalidateValues();
                     if (Locked) _session.InvalidateInput(suspended: true);
                     ResolveSortInput(_savedOptions);
@@ -127,13 +126,6 @@ namespace BetterGhPanel
                 return _session;
             }
         }
-
-        // Query results only reach the view before the full fence runs. This solve
-        // fences them before setting outputs; live-search previews publish nothing,
-        // and every row action runs CapturedSnapshotCurrent itself.
-        private bool QueryCaptureCurrent(PanelSnapshot snapshot) =>
-            (QueryPreviewActive || ReferenceEquals(snapshot, _attachingSnapshot)) && ReferenceEquals(snapshot, _measurementSnapshot) &&
-            !Locked || CapturedSnapshotCurrent(snapshot);
 
         public override void CreateAttributes() => m_attributes = new BetterPanelAttributes(this);
 

@@ -197,9 +197,7 @@ namespace BetterGhPanel
                     _measurementSnapshot = snapshot;
                     _staleMeasurementSnapshot = null;
                     RefreshColumnSort();
-                    _attachingSnapshot = snapshot;
-                    try { session.AttachSnapshot(snapshot); }
-                    finally { _attachingSnapshot = null; }
+                    session.AttachSnapshot(snapshot);
                     if (!Current() || !ReferenceEquals(session.Snapshot, snapshot) || !ReferenceEquals(_queryTree, queryTree)) return;
                 }
                 var committedTree = _queryTree;

@@ -384,8 +384,9 @@ namespace BetterGhPanel
             // A second expiry before the next result keeps the original stash.
             if (result == null) return;
             _selectionRestore = new ViewRestore(result.Snapshot, _offset, DisplayListLengths);
-            // An empty copy would still hold the old result; rebinding it only clears.
-            _savedSelection = PanelOwner.CreateSetTree || PanelOwner.CommittedSelection.Count == 0 ? null : PanelOwner.CommittedSelection.CopyForPreview();
+            // A copy holds the old result, so keep one only for selected rows or a Shift-click anchor.
+            var committed = PanelOwner.CommittedSelection;
+            _savedSelection = PanelOwner.CreateSetTree || committed.Count == 0 && committed.Anchor < 0 ? null : committed.CopyForPreview();
             _viewRestore = _offset == 0 ? null : _selectionRestore;
         }
 
