@@ -27,14 +27,6 @@ namespace BetterGhPanel.Core
             if (ReferenceEquals(_active?.Owner, owner)) _active!.Canceled = true;
         }
 
-        // Retention proofs are synchronous. At capacity, discard the old proof
-        // and remeasure later rather than preparing outside the session slot.
-        internal Lease? TryAcquire(object owner, object snapshot)
-        {
-            if (_disposed || _active != null || _pending.Count != 0) return null;
-            return _active = new Lease(this, owner, snapshot);
-        }
-
         private void Schedule()
         {
             if (_disposed || _scheduled || _active != null || _pending.Count == 0) return;

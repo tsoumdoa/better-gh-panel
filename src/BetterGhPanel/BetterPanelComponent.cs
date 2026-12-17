@@ -30,7 +30,6 @@ namespace BetterGhPanel
         // F geometry is fenced on the document context only while its snapshot is shown.
         private bool ContextFenced => _captureHasGeometry || _tableColumns.Exists(column => column.HasGeometry);
         private CancellationTokenSource? _copyCancellation;
-        private bool _retainGeometryMeasurements;
         private GH_Structure<IGH_Goo>? _queryTree;
         private bool _solving, _preserveQuery, _reuseQuery;
         private bool _completingInClearData;
@@ -90,20 +89,11 @@ namespace BetterGhPanel
             {
                 if (_session == null)
                 {
-                    _session = new PanelSession(() => Instances.ActiveCanvas?.Invalidate());
+                    _session = new PanelSession(() => Instances.ActiveCanvas?.Invalidate(), () => DecimalPlaces, () => RoundUpFactor,
+                        () => PresentedFormula, () => CreateSetTree, () => GroupByPaired, () => BranchStatsTree, () => StatKinds,
+                        () => OutputValues == PanelOutputValues.Values, PrepareCapturedGeometry, MeasurementSourceCurrent, CapturedSnapshotCurrent);
                     _session.PreviewMeasurementsChanged += (_, __) => _highlight.InvalidateValues();
-                    _session.SetDecimalPlacesResolver(() => DecimalPlaces);
-                    _session.SetRoundUpFactorResolver(() => RoundUpFactor);
-                    _session.SetFormulaResolver(() => PresentedFormula);
-                    _session.SetCreateSetResolver(() => CreateSetTree);
-                    _session.SetPairedGroupingResolver(() => GroupByPaired);
-                    _session.SetBranchStatsResolver(() => BranchStatsTree, () => StatKinds);
-                    _session.SetOutputValuesResolver(() => OutputValues == PanelOutputValues.Values);
-                    if (Locked) _session.InvalidateInput(false, suspended: true);
-                    _session.SetGeometryPreparationResolver(PrepareCapturedGeometry);
-                    _session.SetGeometryRetentionResolver(PrepareCapturedGeometryForRetention);
-                    _session.SetGeometrySourceCurrentResolver(MeasurementSourceCurrent);
-                    _session.SetCaptureCurrentResolver(CapturedSnapshotCurrent);
+                    if (Locked) _session.InvalidateInput(suspended: true);
                     _savedOptions.DecimalPlaces = DecimalPlaces;
                     _savedOptions.RoundUpFactor = RoundUpFactor;
                     _savedOptions.Formula = Formula;
@@ -230,13 +220,10 @@ namespace BetterGhPanel
                 _queryTree = null;
                 _scalarInputs = _presentedScalars = Array.Empty<CapturedScalar>();
                 ClearOutputSources();
-                if (!_retainGeometryMeasurements)
-                {
-                    _sourceItems = Array.Empty<IGH_Goo?>();
-                    _measurementSources = Array.Empty<CapturedMeasurementSource?>();
-                    _measurementSnapshot = null;
-                    _staleMeasurementSnapshot = null;
-                }
+                _sourceItems = Array.Empty<IGH_Goo?>();
+                _measurementSources = Array.Empty<CapturedMeasurementSource?>();
+                _measurementSnapshot = null;
+                _staleMeasurementSnapshot = null;
                 _reuseQuery = false;
                 CancelPendingCopy();
                 ClearHighlightCore(keepValues: true);
@@ -246,7 +233,7 @@ namespace BetterGhPanel
                 if (!_discardViewRestore) attributes?.StashViewForRestore();
                 attributes?.ResetViewState(keepViewRestore: !_discardViewRestore);
                 RowSelection.Clear();
-                _session?.InvalidateInput(_retainGeometryMeasurements, suspended: Locked);
+                _session?.InvalidateInput(suspended: Locked);
             }
             base.ClearData();
         }

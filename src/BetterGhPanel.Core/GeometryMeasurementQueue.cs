@@ -6,56 +6,6 @@ using System.Threading.Tasks;
 
 namespace BetterGhPanel.Core
 {
-    // A witness is a complete value representation, not a hash or a live source.
-    // Its producer is responsible for proving that the bytes describe the exact
-    // owned geometry to be measured and that the context covers its result.
-    internal sealed class MeasurementWitness : IEquatable<MeasurementWitness>
-    {
-        private readonly byte[] _value;
-        internal MeasurementWitness(string context, byte[] value)
-        {
-            Context = context ?? throw new ArgumentNullException(nameof(context));
-            _value = (byte[])(value ?? throw new ArgumentNullException(nameof(value))).Clone();
-        }
-        internal string Context { get; }
-        internal int ByteCount
-        {
-            get
-            {
-                long size = (long)_value.Length + (long)Context.Length * sizeof(char);
-                return size > int.MaxValue ? int.MaxValue : (int)size;
-            }
-        }
-        public bool Equals(MeasurementWitness? other)
-        {
-            if (other == null || Context != other.Context || _value.Length != other._value.Length) return false;
-            for (int i = 0; i < _value.Length; i++) if (_value[i] != other._value[i]) return false;
-            return true;
-        }
-        public override bool Equals(object? obj) => Equals(obj as MeasurementWitness);
-        public override int GetHashCode() => Context.GetHashCode();
-    }
-
-    // The existing per-session cap does not bound an arbitrary number of panels.
-    // This cap accounts for retained witness payloads across all queues. It does
-    // not count managed object headers or native geometry/mass-property allocations.
-    internal static class MeasurementRetentionBudget
-    {
-        internal const int MaxBytes = 8 * 1024 * 1024;
-        private static int _bytes;
-        internal static bool TryAcquire(int bytes)
-        {
-            if (bytes <= 0 || bytes > MaxBytes) return false;
-            while (true)
-            {
-                int current = Volatile.Read(ref _bytes);
-                if (current > MaxBytes - bytes) return false;
-                if (Interlocked.CompareExchange(ref _bytes, current + bytes, current) == current) return true;
-            }
-        }
-        internal static void Release(int bytes) => Interlocked.Add(ref _bytes, -bytes);
-    }
-
     // The UI can abandon only unclaimed work. Once the worker wins the claim,
     // it alone executes and disposes the resource, including on exception.
     internal sealed class PreparedMeasurement<TResult> : IDisposable where TResult : class
@@ -64,13 +14,11 @@ namespace BetterGhPanel.Core
         private IDisposable? _resource;
         private int _state; // 0 unclaimed, 1 claimed, 2 abandoned/completed
 
-        internal PreparedMeasurement(Func<TResult?> compute, IDisposable? resource, MeasurementWitness? witness)
+        internal PreparedMeasurement(Func<TResult?> compute, IDisposable? resource)
         {
             _compute = compute ?? throw new ArgumentNullException(nameof(compute));
             _resource = resource;
-            Witness = witness;
         }
-        internal MeasurementWitness? Witness { get; private set; }
         internal bool TryRun(out TResult? result)
         {
             result = null;
@@ -81,7 +29,7 @@ namespace BetterGhPanel.Core
                 try { _resource?.Dispose(); }
                 finally
                 {
-                    _compute = null; _resource = null; Witness = null;
+                    _compute = null; _resource = null;
                     Volatile.Write(ref _state, 2);
                 }
             }
@@ -92,7 +40,7 @@ namespace BetterGhPanel.Core
             if (Interlocked.CompareExchange(ref _state, 2, 0) != 0) return false;
             try { _resource?.Dispose(); }
             catch (Exception) { /* The resource was still claimed for disposal exactly once. */ }
-            finally { _compute = null; _resource = null; Witness = null; }
+            finally { _compute = null; _resource = null; }
             return true;
         }
         public void Dispose() => TryAbandon();
@@ -104,22 +52,17 @@ namespace BetterGhPanel.Core
     internal sealed class GeometryMeasurementQueue<TSnapshot, TResult> : IDisposable
         where TSnapshot : class where TResult : class
     {
-        private const int MaxRetainedWitnessBytes = 2 * 1024 * 1024;
-        private const int MaxRetainedWitnesses = 128;
         private readonly Action<Action> _postUi;
         private readonly Action<Action> _postCancellation;
         private readonly Action<int, Action> _delayOnUi;
-        private readonly Func<Action, bool> _submitWorker;
-        private readonly Action _verifyUi;
-        private readonly GeometryMeasurementScheduler? _scheduler;
+        private readonly Action<Action> _submitWorker;
+        private readonly GeometryMeasurementScheduler _scheduler;
         private readonly int _priority;
-        private readonly bool _retainWitnesses;
         private readonly Func<TSnapshot, int, bool> _validPosition;
         private readonly Func<TSnapshot, int, bool> _canMeasure;
         private readonly Func<TSnapshot, int, bool> _needsMeasurement;
         private readonly Func<TSnapshot, int, bool> _sourceCurrent;
         private readonly Func<int, PreparedMeasurement<TResult>?> _prepare;
-        private readonly Func<int, PreparedMeasurement<TResult>?> _prepareForRetention;
         private readonly Action _changed;
         private readonly Dictionary<int, Entry> _entries = new Dictionary<int, Entry>();
         private readonly List<int> _visible = new List<int>();
@@ -129,7 +72,6 @@ namespace BetterGhPanel.Core
         private bool _scheduled, _disposed;
         private int _preparingDepth;
         private CancellationTokenSource? _capacityWait;
-        private int _witnessBytes, _witnessCount;
 
         // An O(1), callback-free ownership fence, deliberately not a source proof.
         internal bool IsAttachedTo(TSnapshot snapshot) => !_disposed && ReferenceEquals(snapshot, _snapshot);
@@ -142,75 +84,41 @@ namespace BetterGhPanel.Core
         private bool SourceCurrent(TSnapshot snapshot, int position) => _sourceCurrent(snapshot, position);
 
         internal GeometryMeasurementQueue(Action<Action> postUi, Action<Action> postCancellation,
-            Action<int, Action> delayOnUi, Func<Action, bool> submitWorker, Action verifyUi,
+            Action<int, Action> delayOnUi, Action<Action> submitWorker,
             Func<TSnapshot, int, bool> validPosition, Func<TSnapshot, int, bool> canMeasure, Func<TSnapshot, int, bool> needsMeasurement,
-            Func<int, PreparedMeasurement<TResult>?> prepare, Action changed, Func<TSnapshot, int, bool>? sourceCurrent = null,
-            Func<int, PreparedMeasurement<TResult>?>? prepareForRetention = null,
-            GeometryMeasurementScheduler? scheduler = null, int priority = 0, bool retainWitnesses = true)
+            Func<int, PreparedMeasurement<TResult>?> prepare, Action changed, Func<TSnapshot, int, bool> sourceCurrent,
+            GeometryMeasurementScheduler scheduler, int priority = 0)
         {
-            _scheduler = scheduler; _priority = priority; _retainWitnesses = retainWitnesses;
+            _scheduler = scheduler; _priority = priority;
             _postUi = postUi; _postCancellation = postCancellation; _delayOnUi = delayOnUi;
-            _submitWorker = submitWorker; _verifyUi = verifyUi; _validPosition = validPosition; _canMeasure = canMeasure;
-            _needsMeasurement = needsMeasurement; _prepare = prepare; _changed = changed;
-            _sourceCurrent = sourceCurrent ?? ((_, __) => true);
-            _prepareForRetention = prepareForRetention ?? prepare;
+            _submitWorker = submitWorker; _validPosition = validPosition; _canMeasure = canMeasure;
+            _needsMeasurement = needsMeasurement; _prepare = prepare; _changed = changed; _sourceCurrent = sourceCurrent;
         }
 
-        internal void Attach(TSnapshot snapshot, bool retain, Func<int, bool>? allowed = null)
+        // A new snapshot never inherits results: every geometry is measured again.
+        internal void Attach(TSnapshot snapshot)
         {
-            _verifyUi();
             if (_disposed) return;
             if (ReferenceEquals(_snapshot, snapshot)) return;
-            _scheduler?.Cancel(this);
+            _scheduler.Cancel(this);
             StopCapacityWait();
             CancelBatches();
             _visible.Clear();
             _snapshot = snapshot;
-            foreach (var position in new List<int>(_entries.Keys))
-            {
-                if (!ReferenceEquals(_snapshot, snapshot) || _disposed) { PumpLater(); return; }
-                if (!TryGetEntry(position, out var entry)) continue;
-                bool match = false;
-                try
-                {
-                    if (_retainWitnesses && retain && entry.Witness != null)
-                    {
-                        var admission = _scheduler?.TryAcquire(this, snapshot);
-                        try
-                        {
-                            if ((_scheduler == null || admission != null) && _canMeasure(snapshot, position) && (allowed?.Invoke(position) ?? true))
-                            {
-                                _preparingDepth++;
-                                PreparedMeasurement<TResult>? current = null;
-                                try
-                                {
-                                    current = _prepareForRetention(position);
-                                    match = current?.Witness != null && entry.Witness.Equals(current.Witness);
-                                }
-                                finally { try { current?.Dispose(); } finally { _preparingDepth--; } }
-                            }
-                        }
-                        finally { admission?.Dispose(); }
-                    }
-                }
-                catch (Exception) { match = false; }
-                if (!ReferenceEquals(_snapshot, snapshot) || _disposed) { PumpLater(); return; }
-                if (!match) RemoveEntry(position, entry);
-            }
+            ClearEntries();
             AbandonUndemanded();
             PumpLater();
         }
 
-        internal void Suspend(bool retain)
+        internal void Suspend()
         {
-            _verifyUi();
             if (_disposed) return;
-            _scheduler?.Cancel(this);
+            _scheduler.Cancel(this);
             StopCapacityWait();
             CancelBatches();
             _visible.Clear();
             _snapshot = null;
-            if (!retain) ClearEntries();
+            ClearEntries();
             AbandonUndemanded();
         }
 
@@ -247,7 +155,6 @@ namespace BetterGhPanel.Core
 
         internal void RequestVisible(TSnapshot snapshot, IEnumerable<int> positions)
         {
-            _verifyUi();
             if (_disposed || !ReferenceEquals(snapshot, _snapshot)) return;
             _visible.Clear();
             foreach (var position in positions)
@@ -269,14 +176,12 @@ namespace BetterGhPanel.Core
             var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             _postUi(() =>
             {
-                _verifyUi();
                 if (_disposed || !ReferenceEquals(snapshot, _snapshot) || token.IsCancellationRequested)
                 { completion.TrySetResult(false); return; }
                 var batch = new Batch(snapshot, positions, token, completion, background, requiredForQuery);
                 _batches.Add(batch);
                 var registration = token.Register(() => _postCancellation(() =>
                 {
-                    _verifyUi();
                     CompleteBatch(batch, false);
                     AbandonUndemanded();
                     PumpLater();
@@ -290,7 +195,6 @@ namespace BetterGhPanel.Core
 
         private void RegisterDemand(Batch batch)
         {
-            _verifyUi();
             bool Current() => !_disposed && !batch.Token.IsCancellationRequested &&
                 ReferenceEquals(batch.Snapshot, _snapshot) && _batches.Contains(batch);
             if (!Current()) { CompleteBatch(batch, false); return; }
@@ -324,7 +228,6 @@ namespace BetterGhPanel.Core
             int next = 0;
             void Step()
             {
-                _verifyUi();
                 bool Current() => !_disposed && !token.IsCancellationRequested && ReferenceEquals(snapshot, _snapshot);
                 if (!Current()) { completion.TrySetResult(null); return; }
                 int end = Math.Min(positions.Count, next + DemandChunkSize);
@@ -389,14 +292,14 @@ namespace BetterGhPanel.Core
         private void PumpLater(bool continuing = false)
         {
             FinishBatches();
-            if (_disposed || NextPosition() < 0) { _scheduler?.Cancel(this); StopCapacityWait(); return; }
+            if (_disposed || NextPosition() < 0) { _scheduler.Cancel(this); StopCapacityWait(); return; }
             if (_running != null || _preparingDepth != 0 || _scheduled || _capacityWait != null) return;
-            if (continuing && _scheduler != null) { RequestAdmission(); return; }
+            if (continuing) { RequestAdmission(); return; }
             _scheduled = true;
             int delay = !continuing && _batches.Count == 0 ? 40 : 0;
             try
             {
-                _delayOnUi(delay, () => { _verifyUi(); _scheduled = false; RequestAdmission(); });
+                _delayOnUi(delay, () => { _scheduled = false; RequestAdmission(); });
             }
             catch (Exception) { _scheduled = false; FailPending(); }
         }
@@ -404,7 +307,6 @@ namespace BetterGhPanel.Core
         private void RequestAdmission()
         {
             var snapshot = _snapshot;
-            if (_scheduler == null) { Pump(); return; }
             if (snapshot == null || _disposed) { _scheduler.Cancel(this); return; }
             _scheduler.RequestWork(this, snapshot, NextPosition(foregroundOnly: true) >= 0 ? _priority : int.MaxValue,
                 () => !_disposed && ReferenceEquals(snapshot, _snapshot) && _running == null &&
@@ -416,14 +318,12 @@ namespace BetterGhPanel.Core
         // without waiting for the posted registration callback or a running worker.
         internal void PruneDemand()
         {
-            _verifyUi();
             AbandonUndemanded();
             PumpLater(true);
         }
 
         internal void CancelRequests(bool preserveQuery = false)
         {
-            _verifyUi();
             for (int i = _batches.Count - 1; i >= 0; i--)
                 if (!preserveQuery || !_batches[i].RequiredForQuery) CompleteBatch(_batches[i], false);
             _visible.Clear();
@@ -431,19 +331,19 @@ namespace BetterGhPanel.Core
             if (preserveQuery) PumpLater();
             else
             {
-                _scheduler?.Cancel(this);
+                _scheduler.Cancel(this);
                 StopCapacityWait();
             }
         }
 
-        private void Pump(GeometryMeasurementScheduler.Lease? admission = null)
+        private void Pump(GeometryMeasurementScheduler.Lease admission)
         {
             bool submitted = false;
             try
             {
                 FinishBatches();
-                if (_disposed || _running != null || _preparingDepth != 0 || _snapshot == null ||
-                    admission != null && (admission.Canceled || !ReferenceEquals(admission.Owner, this) || !ReferenceEquals(admission.Snapshot, _snapshot))) return;
+                if (_disposed || _running != null || _preparingDepth != 0 || _snapshot == null || admission.Canceled ||
+                    !ReferenceEquals(admission.Owner, this) || !ReferenceEquals(admission.Snapshot, _snapshot)) return;
                 var snapshot = _snapshot;
                 int position = NextPosition();
                 if (position < 0) return;
@@ -487,10 +387,6 @@ namespace BetterGhPanel.Core
                     PumpLater(true);
                     return;
                 }
-                var witness = entry.Work.Witness;
-                if (_retainWitnesses && witness != null && _witnessCount < MaxRetainedWitnesses && witness.ByteCount <= MaxRetainedWitnessBytes - _witnessBytes &&
-                    MeasurementRetentionBudget.TryAcquire(witness.ByteCount))
-                { entry.Witness = witness; _witnessBytes += witness.ByteCount; _witnessCount++; }
                 _changed();
                 if (!IsCurrentEntry(snapshot, position, entry) || !IsDemanded(entry))
                 {
@@ -503,14 +399,14 @@ namespace BetterGhPanel.Core
                 try
                 {
                     submitted = true;
-                    if (!_submitWorker(() =>
+                    _submitWorker(() =>
                     {
                         TResult? value = null;
                         bool claimed = false;
                         try { claimed = entry.Work.TryRun(out value); }
                         catch (Exception) { claimed = true; }
                         _postUi(() => WorkerFinished(entry, claimed, value));
-                    })) throw new InvalidOperationException("Worker rejected measurement");
+                    });
                 }
                 catch (Exception)
                 {
@@ -518,17 +414,16 @@ namespace BetterGhPanel.Core
                     WorkerFinished(entry, true, null);
                 }
             }
-            finally { if (!submitted) admission?.Dispose(); }
+            finally { if (!submitted) admission.Dispose(); }
         }
 
         private void WorkerFinished(Entry entry, bool claimed, TResult? value)
         {
-            _verifyUi();
             try
             {
                 if (!ReferenceEquals(_running, entry)) return;
                 _running = null;
-                entry.Work = null; // release unretained proof bytes as soon as the worker ends
+                entry.Work = null;
                 if (!_disposed && _snapshot != null && TryGetEntry(entry.Position, out var current) && ReferenceEquals(current, entry))
                 {
                     var snapshot = _snapshot;
@@ -560,7 +455,6 @@ namespace BetterGhPanel.Core
                 {
                     _postUi(() =>
                     {
-                        _verifyUi();
                         if (!ReferenceEquals(_capacityWait, wait)) return;
                         _capacityWait = null;
                         wait.Dispose();
@@ -603,12 +497,6 @@ namespace BetterGhPanel.Core
         {
             if (!TryGetEntry(position, out var current) || !ReferenceEquals(current, entry)) return;
             _entries.Remove(position);
-            if (entry.Witness != null)
-            {
-                _witnessBytes -= entry.Witness.ByteCount; _witnessCount--;
-                MeasurementRetentionBudget.Release(entry.Witness.ByteCount);
-                entry.Witness = null;
-            }
             entry.Value = null;
             TryAbandon(entry);
         }
@@ -623,10 +511,9 @@ namespace BetterGhPanel.Core
         }
         public void Dispose()
         {
-            _verifyUi();
             if (_disposed) return;
             _disposed = true;
-            _scheduler?.Cancel(this);
+            _scheduler.Cancel(this);
             StopCapacityWait();
             CancelBatches(); _visible.Clear(); ClearEntries(); _snapshot = null;
         }
@@ -636,7 +523,6 @@ namespace BetterGhPanel.Core
             internal Entry(int position) { Position = position; }
             internal readonly int Position;
             internal PreparedMeasurement<TResult>? Work;
-            internal MeasurementWitness? Witness;
             internal TResult? Value;
             internal bool Complete;
             internal GeometryMeasurementScheduler.Lease? Admission;

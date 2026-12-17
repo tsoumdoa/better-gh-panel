@@ -165,7 +165,7 @@ namespace BetterGhPanel
         }
         private void ConfigureColumnGeometry() => Session.ConfigureColumnGeometry(_tableColumns,
             (column, position) => column.Snapshot is PanelSnapshot snapshot && ColumnMeasurementCurrent(column, snapshot, position)
-                ? PrepareGeometrySource(column.Sources[position], column.Measurements[position], false,
+                ? PrepareGeometrySource(column.Sources[position], column.Measurements[position],
                     () => ColumnMeasurementCurrent(column, snapshot, position)) : null,
             ColumnMeasurementCurrent, PairedColumn);
 

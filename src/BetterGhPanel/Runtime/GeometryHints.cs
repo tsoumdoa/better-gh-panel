@@ -1,6 +1,4 @@
 using System;
-using System.Globalization;
-using System.IO;
 using BetterGhPanel.Core;
 using Grasshopper.Kernel.Types;
 using Rhino;
@@ -55,40 +53,21 @@ namespace BetterGhPanel.Runtime
             return null;
         }
 
-        // This entry point is also used by isolated host fixtures. Production passes
-        // the holder and exact source captured with its snapshot generation instead.
-        internal static PreparedMeasurement<PanelGeometryInfo>? PrepareMeasurement(IGH_Goo? goo, string units,
-            int unitSystem, double tolerance)
-        {
-            if (goo == null || !SafeGooInspection.TryCaptureStandaloneGeometry(goo, out var leaf) ||
-                !leaf.Trusted || !leaf.HasReference || leaf.Geometry == null) return null;
-            var source = leaf.Geometry;
-            var reference = leaf.Reference;
-            try
-            {
-                if (!SafeGooInspection.IsCurrentMeasurementSource(goo, source, reference)) return null;
-                return source.IsValid ? PrepareStandaloneMeasurement(goo, source, reference, units, unitSystem, tolerance, false) : null;
-            }
-            finally { GC.KeepAlive(source); }
-        }
-
         // The bounded value providers take priority. If one cannot reproduce an
         // eligible curve, or no provider exists, beta.7's public duplicate APIs
         // prepare a private worker copy. They can invoke plug-in UserData callbacks
         // and perform unbounded native work; this is not a sandbox or a witness.
         internal static PreparedMeasurement<PanelGeometryInfo>? PrepareStandaloneMeasurement(IGH_Goo holder, GeometryBase source,
-            MeasurementReferenceState reference, string units, int unitSystem, double tolerance, bool retryCapacity)
+            MeasurementReferenceState reference, string units)
         {
-            if (units == null || units.Length > 128 || !RhinoMath.IsValidDouble(tolerance) ||
+            if (units == null || units.Length > 128 ||
                 !SafeGooInspection.IsCurrentMeasurementSource(holder, source, reference)) return null;
             Type type = source.GetType();
             if (holder.GetType() == typeof(GH_Curve) && SafeGooInspection.CurveSourceCanRead(source) &&
                 (type == typeof(LineCurve) || type == typeof(ArcCurve) ||
                  ((type == typeof(PolylineCurve) || type == typeof(NurbsCurve)) && SafeGooInspection.CurveCandidatePreflight(source))))
             {
-                PreparedMeasurement<PanelGeometryInfo>? bounded;
-                try { bounded = PrepareCapturedMeasurement(source, units, unitSystem, tolerance, true); }
-                catch (MeasurementCapacityException) { if (retryCapacity) throw; return null; }
+                var bounded = PrepareCapturedMeasurement(source, units);
                 if (bounded != null)
                 {
                     if (SafeGooInspection.IsCurrentMeasurementSource(holder, source, reference)) return bounded;
@@ -100,11 +79,7 @@ namespace BetterGhPanel.Runtime
             }
 
             IDisposable? admission = LegacyMeasurementAdmission.TryAcquire(out var released);
-            if (admission == null)
-            {
-                if (retryCapacity) throw new MeasurementCapacityException(released);
-                return null;
-            }
+            if (admission == null) throw new MeasurementCapacityException(released);
             GeometryBase? owned = null;
             try
             {
@@ -115,27 +90,26 @@ namespace BetterGhPanel.Runtime
                 bool surface = holder.GetType() == typeof(GH_Surface);
                 var worker = owned;
                 var resource = new OwnedMeasurementResource(worker, admission);
-                var prepared = new PreparedMeasurement<PanelGeometryInfo>(() => Measure(worker, surface, units), resource, null);
+                var prepared = new PreparedMeasurement<PanelGeometryInfo>(() => Measure(worker, surface, units), resource);
                 owned = null; admission = null;
                 return prepared;
             }
             finally { try { owned?.Dispose(); } finally { try { admission?.Dispose(); } finally { GC.KeepAlive(source); } } }
         }
 
-        internal static PreparedMeasurement<PanelGeometryInfo>? PrepareCapturedMeasurement(GeometryBase source, string units,
-            int unitSystem, double tolerance, bool retryCapacity)
+        private static PreparedMeasurement<PanelGeometryInfo>? PrepareCapturedMeasurement(GeometryBase source, string units)
         {
             try
             {
-                if (source == null || units == null || units.Length > 128 || !RhinoMath.IsValidDouble(tolerance)) return null;
+                if (source == null || units == null || units.Length > 128) return null;
                 if (source.GetType() == typeof(LineCurve) || source.GetType() == typeof(ArcCurve))
                     return PrepareAnalyticCurve(source, units);
                 if (source.GetType() != typeof(NurbsCurve) && source.GetType() != typeof(PolylineCurve)) return null;
                 if (!SafeGooInspection.CurveCandidatePreflight(source)) return null;
                 if (source.GetType() == typeof(NurbsCurve))
-                    return NurbsMeasurementCandidate.PrepareCapturedCurve((NurbsCurve)source, units, unitSystem, tolerance, retryCapacity);
+                    return NurbsMeasurementCandidate.PrepareCapturedCurve((NurbsCurve)source, units);
                 if (source.GetType() != typeof(PolylineCurve)) return null;
-                return PreparePolyline((PolylineCurve)source, units, unitSystem, tolerance, retryCapacity);
+                return PreparePolyline((PolylineCurve)source, units);
             }
             finally { GC.KeepAlive(source); }
         }
@@ -162,13 +136,12 @@ namespace BetterGhPanel.Runtime
                 else return null;
                 info = info.WithProperties(PanelPropertyCapture.Geometry(source, false, units, true));
                 // Only immutable managed presentation crosses the worker boundary.
-                return new PreparedMeasurement<PanelGeometryInfo>(() => info, null, null);
+                return new PreparedMeasurement<PanelGeometryInfo>(() => info, null);
             }
             finally { GC.KeepAlive(source); }
         }
 
-        private static PreparedMeasurement<PanelGeometryInfo>? PreparePolyline(PolylineCurve source, string units,
-            int unitSystem, double tolerance, bool retryCapacity)
+        private static PreparedMeasurement<PanelGeometryInfo>? PreparePolyline(PolylineCurve source, string units)
         {
             IDisposable? reservation = null;
             PolylineCurve? owned = null;
@@ -180,7 +153,7 @@ namespace BetterGhPanel.Runtime
                 reservation = NurbsCandidateLimits.TryReserve(payload, out var released);
                 if (reservation == null)
                 {
-                    if (retryCapacity && released != null) throw new MeasurementCapacityException(released);
+                    if (released != null) throw new MeasurementCapacityException(released);
                     return null;
                 }
                 var points = new Point3d[count];
@@ -196,28 +169,17 @@ namespace BetterGhPanel.Runtime
                 for (int i = 0; i < count; i++) owned.SetParameter(i, parameters[i]);
                 // Validate the reconstructed object independently of the source.
                 if (!owned.IsValid || owned.Dimension != 3 || owned.PointCount != count) return null;
-                var bytes = new byte[payload];
-                using (var stream = new MemoryStream(bytes, true))
-                using (var writer = new BinaryWriter(stream))
+                for (int i = 0; i < count; i++)
                 {
-                    writer.Write(count);
-                    for (int i = 0; i < count; i++)
-                    {
-                        // The witness is read from the exact worker copy. Reject a
-                        // reconstruction that changed coordinates or parameterization.
-                        var point = owned.Point(i);
-                        double parameter = owned.Parameter(i);
-                        if (!Same(point.X, points[i].X) || !Same(point.Y, points[i].Y) ||
-                            !Same(point.Z, points[i].Z) || !Same(parameter, parameters[i])) return null;
-                        writer.Write(point.X); writer.Write(point.Y); writer.Write(point.Z); writer.Write(parameter);
-                    }
+                    // Read back the exact worker copy. Reject a reconstruction
+                    // that changed coordinates or parameterization.
+                    var point = owned.Point(i);
+                    if (!Same(point.X, points[i].X) || !Same(point.Y, points[i].Y) ||
+                        !Same(point.Z, points[i].Z) || !Same(owned.Parameter(i), parameters[i])) return null;
                 }
-                string context = "GH_Curve/polyline/length|" + unitSystem.ToString(CultureInfo.InvariantCulture) + "|" +
-                    BitConverter.DoubleToInt64Bits(tolerance).ToString(CultureInfo.InvariantCulture) + "|" + units.Length + ":" + units;
-                var witness = new MeasurementWitness(context, bytes);
                 var workerCopy = owned;
                 var resource = new OwnedMeasurementResource(workerCopy, reservation);
-                var prepared = new PreparedMeasurement<PanelGeometryInfo>(() => Measure(workerCopy, false, units), resource, witness);
+                var prepared = new PreparedMeasurement<PanelGeometryInfo>(() => Measure(workerCopy, false, units), resource);
                 owned = null; reservation = null;
                 return prepared;
             }

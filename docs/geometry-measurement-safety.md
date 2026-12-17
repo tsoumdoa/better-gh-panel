@@ -56,8 +56,7 @@ still requires matching source units and dimension.
 The active Rhino document's runtime identity, model unit system, unit label and
 absolute tolerance also belong to the measurement context. They are rechecked at
 dispatch, after preparation, completion and before publication or same-snapshot
-reuse. A changed context invalidates the old result, and value witnesses are not
-retained across a document-context change.
+reuse. A changed context invalidates the old result.
 
 Exact `GH_PointCloud` and `GH_Extrusion` holders use the same best-effort native
 validity and reference checks for capture, including when reached through a bounded
@@ -116,25 +115,18 @@ An output-only selection publication reuses the same snapshot. Output trees are
 constructed from the captured structures first, then one complete freshness fence
 runs immediately before output publication. The fence is linear in the rows,
 tree structure and retained bounded graph evidence; it is not constant-time for a
-large input. Diagnostic fixture counters report its visits separately from output
-tree reconstruction and host output items. The preview build and output tree
+large input. The preview build and output tree
 construction can also take time proportional to their own selected or emitted data.
 
 Bounded polyline and NURBS reconstruction still has priority for eligible local
-curves. It reconstructs values and complete witnesses without duplicating source
-UserData. The polyline provider accepts at most 2,048 3D points; the NURBS provider
+curves. It reconstructs values and reads every one back from the owned copy, without
+duplicating source UserData. The polyline provider accepts at most 2,048 3D points; the NURBS provider
 accepts dimension 2 or 3, order at most 12 and at most 1,024 control points.
 Both use the process-wide 4 MiB reservation for their own estimated payloads;
 these estimates are not a bound on Rhino's allocator or measurement algorithm.
-The separate witness retention budgets remain 128 entries and 2 MiB per session,
-and 8 MiB across sessions. Only D retains witnesses: column queues disable
-witness retention entirely because their results are never retained across
-snapshot replacement. Their temporary preparation proofs are released with the
-owned operation, and completed column results remain local to that snapshot.
-Columns therefore cannot multiply the session witness allowance or reserve its
-process-wide retention capacity. A new or unit-only snapshot retains a result
-only when its complete witness matches; compatibility copies have no witness and are
-remeasured. A publication-only solve of the same snapshot keeps its result.
+Completed results stay local to their snapshot. A new snapshot, including one
+after a unit, factor or decimal change, remeasures every geometry and briefly
+shows `measuring…`; a publication-only solve of the same snapshot keeps its result.
 
 Compatibility preparation acquires one of two process-wide permits before the
 duplicate call. Other panels wait asynchronously, with cancellation and shared
@@ -143,10 +135,9 @@ claimed worker keeps it until completion, including after cancellation. These
 permits limit concurrently owned compatibility work, not per-call native cost or
 peak allocation. A Core session scheduler admits one operation before
 preparation and holds its lease through UI completion of the accepted worker callback, including an
-abandoned unclaimed worker. Duplication, reconstruction, disposal and synchronous
-retention proofs share that slot across D and all column queues. A retention
-proof that cannot acquire it is discarded and remeasured later. Reentrant
-callbacks cannot prepare a different queue while it is held.
+abandoned unclaimed worker. Duplication, reconstruction and disposal share that
+slot across D and all column queues. Reentrant callbacks cannot prepare a
+different queue while it is held.
 
 Pending admission is one replaceable request per queue, keyed by owner and
 snapshot; it contains no prepared geometry. The scheduler selects D first,

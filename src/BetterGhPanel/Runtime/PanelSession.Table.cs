@@ -16,12 +16,6 @@ namespace BetterGhPanel.Runtime
         private int[][]? _visibleDemand;
         private long _columnGeneration;
 
-        private bool SubmitGeometryWorker(Action action)
-        {
-            _ = Task.Run(action);
-            return true;
-        }
-
         internal void ConfigureColumnGeometry(IReadOnlyList<PanelTableColumn> columns,
             Func<PanelTableColumn, int, PreparedMeasurement<PanelGeometryInfo>?> prepare,
             Func<PanelTableColumn, PanelSnapshot, int, bool> current, PanelTableColumn? pairedColumn = null)
@@ -50,9 +44,9 @@ namespace BetterGhPanel.Runtime
                     var prepared = prepare(column, position);
                     if (prepared != null) return prepared;
                     var summary = column.Snapshot?.Rows[position].GeometryInfo;
-                    return summary == null ? null : new PreparedMeasurement<PanelGeometryInfo>(() => summary.WithUnavailableMeasurement(), null, null);
-                }, (snapshot, position) => current(column, snapshot, position), priority: index + 1, retainWitnesses: false);
-                column.Geometry.Attach(column.Snapshot, false);
+                    return summary == null ? null : new PreparedMeasurement<PanelGeometryInfo>(() => summary.WithUnavailableMeasurement(), null);
+                }, (snapshot, position) => current(column, snapshot, position), index + 1);
+                column.Geometry.Attach(column.Snapshot);
             }
         }
 

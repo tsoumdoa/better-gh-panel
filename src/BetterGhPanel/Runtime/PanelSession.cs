@@ -20,17 +20,15 @@ namespace BetterGhPanel.Runtime
         private readonly Action _invalidate;
         private CancellationTokenSource? _queryCancellation;
         private PanelQueryOptions _options = new PanelQueryOptions();
-        private Func<int>? _decimalPlacesResolver;
-        private Func<double>? _roundUpFactorResolver;
-        private Func<PanelFormula?>? _formulaResolver;
-        private Func<bool>? _createSetResolver;
-        private Func<bool>? _pairedGroupResolver;
-        private Func<bool>? _branchStatsResolver;
-        private Func<PanelStatKinds>? _statKindsResolver;
-        private Func<int, PreparedMeasurement<PanelGeometryInfo>?>? _geometryPreparationResolver;
-        private Func<int, PreparedMeasurement<PanelGeometryInfo>?>? _geometryRetentionResolver;
-        private Func<PanelSnapshot, int, bool>? _geometrySourceCurrent;
-        private Func<PanelSnapshot, bool>? _captureCurrent;
+        // The owning component's settings and capture fences, fixed at construction.
+        private readonly Func<int> _decimalPlaces;
+        private readonly Func<double> _roundUpFactor;
+        private readonly Func<PanelFormula?> _formula;
+        private readonly Func<bool> _createSet, _groupByPaired, _branchStats, _outputValues;
+        private readonly Func<PanelStatKinds> _statKinds;
+        private readonly Func<int, PreparedMeasurement<PanelGeometryInfo>?> _prepareGeometry;
+        private readonly Func<PanelSnapshot, int, bool> _geometrySourceCurrent;
+        private readonly Func<PanelSnapshot, bool> _captureCurrent;
         private readonly GeometryMeasurementQueue<PanelSnapshot, PanelGeometryInfo> _geometry;
         private readonly GeometryMeasurementScheduler _geometryScheduler;
         private bool _awaitingSnapshot, _inputSuspended, _measurementNotifyScheduled;
@@ -38,13 +36,18 @@ namespace BetterGhPanel.Runtime
         private long _request;
         private bool _disposed;
 
-        public PanelSession(Action invalidate)
+        internal PanelSession(Action invalidate, Func<int> decimalPlaces, Func<double> roundUpFactor, Func<PanelFormula?> formula,
+            Func<bool> createSet, Func<bool> groupByPaired, Func<bool> branchStats, Func<PanelStatKinds> statKinds, Func<bool> outputValues,
+            Func<int, PreparedMeasurement<PanelGeometryInfo>?> prepareGeometry, Func<PanelSnapshot, int, bool> geometrySourceCurrent,
+            Func<PanelSnapshot, bool> captureCurrent)
         {
             _invalidate = invalidate;
+            _decimalPlaces = decimalPlaces; _roundUpFactor = roundUpFactor; _formula = formula;
+            _createSet = createSet; _groupByPaired = groupByPaired; _branchStats = branchStats; _statKinds = statKinds;
+            _outputValues = outputValues; _prepareGeometry = prepareGeometry;
+            _geometrySourceCurrent = geometrySourceCurrent; _captureCurrent = captureCurrent;
             _geometryScheduler = new GeometryMeasurementScheduler(action => RhinoApp.InvokeOnUiThread(action));
-            _geometry = CreateGeometryQueue(PrepareGeometry,
-                (snapshot, position) => _geometrySourceCurrent?.Invoke(snapshot, position) ?? true,
-                position => _geometryRetentionResolver != null ? _geometryRetentionResolver(position) : PrepareGeometry(position));
+            _geometry = CreateGeometryQueue(PrepareGeometry, (snapshot, position) => _geometrySourceCurrent(snapshot, position));
             _options.ColumnSortKeys = null;
             _options.TableSource = null; _tableSource = null;
             Snapshot = PanelSnapshot.Empty;
@@ -52,8 +55,7 @@ namespace BetterGhPanel.Runtime
         }
 
         private GeometryMeasurementQueue<PanelSnapshot, PanelGeometryInfo> CreateGeometryQueue(
-            Func<int, PreparedMeasurement<PanelGeometryInfo>?> prepare, Func<PanelSnapshot, int, bool> current,
-            Func<int, PreparedMeasurement<PanelGeometryInfo>?>? retention = null, int priority = 0, bool retainWitnesses = true) =>
+            Func<int, PreparedMeasurement<PanelGeometryInfo>?> prepare, Func<PanelSnapshot, int, bool> current, int priority = 0) =>
             new GeometryMeasurementQueue<PanelSnapshot, PanelGeometryInfo>(
                 action => RhinoApp.InvokeOnUiThread(action),
                 action => { _ = Task.Run(() => RhinoApp.InvokeOnUiThread(action)); },
@@ -61,12 +63,12 @@ namespace BetterGhPanel.Runtime
                 {
                     await Task.Delay(delay).ConfigureAwait(false);
                     RhinoApp.InvokeOnUiThread(action);
-                }); }, SubmitGeometryWorker, () => { },
+                }); }, action => { _ = Task.Run(action); },
                 (snapshot, position) => position >= 0 && position < snapshot.Rows.Count,
                 (snapshot, position) => position >= 0 && position < snapshot.Rows.Count &&
                     snapshot.Rows[position].IsValid && snapshot.Rows[position].GeometryInfo?.CanMeasure == true,
                 (snapshot, position) => position >= 0 && position < snapshot.Rows.Count && snapshot.Rows[position].GeometryInfo?.Value == null,
-                prepare, NotifyMeasurement, current, retention, _geometryScheduler, priority, retainWitnesses);
+                prepare, NotifyMeasurement, current, _geometryScheduler, priority);
 
         public PanelSnapshot Snapshot { get; private set; }
         public PanelQueryResult Result { get; private set; }
@@ -127,30 +129,24 @@ namespace BetterGhPanel.Runtime
         }
 
         public void AttachSnapshot(PanelSnapshot snapshot)
-            => AttachSnapshotCore(snapshot, null);
-
-        internal void AttachConvertedSnapshot(PanelSnapshot snapshot, Func<int, bool> canRetainMeasurement)
-            => AttachSnapshotCore(snapshot, canRetainMeasurement);
-
-        private void AttachSnapshotCore(PanelSnapshot snapshot, Func<int, bool>? canRetainMeasurement)
         {
             if (_disposed) return;
             Snapshot = snapshot ?? PanelSnapshot.Empty;
             _awaitingSnapshot = false;
             _inputSuspended = false;
-            _geometry.Attach(Snapshot, canRetainMeasurement != null, canRetainMeasurement);
+            _geometry.Attach(Snapshot);
             if (_disposed || _awaitingSnapshot || !ReferenceEquals(Snapshot, snapshot)) return;
             QueueQuery();
         }
 
-        internal void InvalidateInput(bool retainMeasurements, bool suspended = false)
+        internal void InvalidateInput(bool suspended = false)
         {
             if (_disposed) return;
             RequestPreviewMeasurements(null, null);
             ++_request;
             _queryCancellation?.Cancel();
             ClearColumnGeometry();
-            _geometry.Suspend(retainMeasurements);
+            _geometry.Suspend();
             _options.ColumnSortKeys = null;
             _options.TableSource = null; _tableSource = null;
             Snapshot = PanelSnapshot.Empty;
@@ -179,40 +175,20 @@ namespace BetterGhPanel.Runtime
             _busyAnimation.Start();
         }
 
-        internal void SetDecimalPlacesResolver(Func<int> resolver) => _decimalPlacesResolver = resolver;
-        internal void SetFormulaResolver(Func<PanelFormula?> resolver) => _formulaResolver = resolver;
-        internal void SetRoundUpFactorResolver(Func<double> resolver) => _roundUpFactorResolver = resolver;
-        internal void SetCreateSetResolver(Func<bool> resolver) => _createSetResolver = resolver;
-        internal void SetPairedGroupingResolver(Func<bool> group) => _pairedGroupResolver = group;
-        internal void SetBranchStatsResolver(Func<bool> enabled, Func<PanelStatKinds> picks)
-        { _branchStatsResolver = enabled; _statKindsResolver = picks; }
-        private Func<bool>? _outputValuesResolver;
-        internal void SetOutputValuesResolver(Func<bool> resolver) => _outputValuesResolver = resolver;
-
-        internal void SetGeometryPreparationResolver(Func<int, PreparedMeasurement<PanelGeometryInfo>?> resolver)
-        { _geometryPreparationResolver = resolver; _geometryRetentionResolver = null; _geometrySourceCurrent = null; }
-        internal void SetGeometryRetentionResolver(Func<int, PreparedMeasurement<PanelGeometryInfo>?> resolver) => _geometryRetentionResolver = resolver;
-        internal void SetGeometrySourceCurrentResolver(Func<PanelSnapshot, int, bool> resolver) => _geometrySourceCurrent = resolver;
-        internal void SetCaptureCurrentResolver(Func<PanelSnapshot, bool> resolver) => _captureCurrent = resolver;
-
         private PreparedMeasurement<PanelGeometryInfo>? PrepareGeometry(int position)
         {
-            if (_geometryPreparationResolver != null)
-            {
-                PreparedMeasurement<PanelGeometryInfo>? prepared;
-                try { prepared = _geometryPreparationResolver(position); }
-                catch (MeasurementCapacityException) { throw; }
-                catch (Exception) { prepared = null; }
-                if (prepared != null) return prepared;
-                var summary = position >= 0 && position < Snapshot.Rows.Count ? Snapshot.Rows[position].GeometryInfo : null;
-                if (summary == null) return null;
-                var unavailable = new PanelGeometryInfo(summary.Description, power: summary.Power, units: summary.Units,
-                    metricName: summary.MetricName, metricLabel: summary.MetricLabel,
-                    details: summary.Details + "\nMeasurement unavailable: geometry could not be prepared.",
-                    canMeasure: summary.CanMeasure, measurementUnavailable: true, hasArea: summary.HasArea);
-                return new PreparedMeasurement<PanelGeometryInfo>(() => unavailable, null, null);
-            }
-            return null;
+            PreparedMeasurement<PanelGeometryInfo>? prepared;
+            try { prepared = _prepareGeometry(position); }
+            catch (MeasurementCapacityException) { throw; }
+            catch (Exception) { prepared = null; }
+            if (prepared != null) return prepared;
+            var summary = position >= 0 && position < Snapshot.Rows.Count ? Snapshot.Rows[position].GeometryInfo : null;
+            if (summary == null) return null;
+            var unavailable = new PanelGeometryInfo(summary.Description, power: summary.Power, units: summary.Units,
+                metricName: summary.MetricName, metricLabel: summary.MetricLabel,
+                details: summary.Details + "\nMeasurement unavailable: geometry could not be prepared.",
+                canMeasure: summary.CanMeasure, measurementUnavailable: true, hasArea: summary.HasArea);
+            return new PreparedMeasurement<PanelGeometryInfo>(() => unavailable, null);
         }
 
         internal PanelGeometryInfo? GetGeometryDetails(PanelSnapshot snapshot, int sourcePosition) => _geometry.Get(snapshot, sourcePosition);
@@ -271,15 +247,14 @@ namespace BetterGhPanel.Runtime
             if (next.DisplayFilterValue) next.Search = string.Empty;
             // A component owns its formatting setting. Direct query updates and
             // Resetting the view cannot silently revert the filter's presentation precision.
-            if (_decimalPlacesResolver != null) next.DecimalPlaces = _decimalPlacesResolver();
-            if (_roundUpFactorResolver != null) next.RoundUpFactor = _roundUpFactorResolver();
-            if (_formulaResolver != null) next.Formula = _formulaResolver();
-            if (_branchStatsResolver != null) next.BranchStats = _branchStatsResolver();
-            if (_statKindsResolver != null) next.StatKinds = _statKindsResolver();
-            if (_createSetResolver != null) next.CreateSet = _createSetResolver();
-            if (_pairedGroupResolver != null) next.GroupByPaired = _pairedGroupResolver();
-            if (next.ShowsDataListLength) next.GroupByPaired = false;
-            if (_outputValuesResolver != null) next.OutputValues = _outputValuesResolver() && (next.DisplaysDataFilterValue || next.CreateSet);
+            next.DecimalPlaces = _decimalPlaces();
+            next.RoundUpFactor = _roundUpFactor();
+            next.Formula = _formula();
+            next.BranchStats = _branchStats();
+            next.StatKinds = _statKinds();
+            next.CreateSet = _createSet();
+            next.GroupByPaired = _groupByPaired() && !next.ShowsDataListLength;
+            next.OutputValues = _outputValues() && (next.DisplaysDataFilterValue || next.CreateSet);
             next.DecimalPlaces = Math.Max(PanelUnits.AutomaticDecimals, Math.Min(PanelUnits.MaximumDecimals, next.DecimalPlaces));
             // Canonical paths keep direct input, saved options and menu checkmarks
             // consistent. Malformed input stays in the query so it reports the same
@@ -307,7 +282,7 @@ namespace BetterGhPanel.Runtime
             var token = cancellation.Token;
             var snapshot = Snapshot;
             var options = _options.Clone();
-            options.PairedGroupingUnavailable = options.GroupByPaired && _pairedGroupResolver != null &&
+            options.PairedGroupingUnavailable = options.GroupByPaired &&
                 (_pairedColumn == null || _pairedColumn.Error != null);
             var paired = options.SearchPaired || options.GroupByPaired ? _pairedColumn : null;
             var pairedSnapshot = paired?.Snapshot;
@@ -438,7 +413,7 @@ namespace BetterGhPanel.Runtime
         private bool CanPublish(PanelSnapshot snapshot, long request, CancellationToken token)
         {
             if (_disposed || request != _request || token.IsCancellationRequested || !ReferenceEquals(snapshot, Snapshot)) return false;
-            if (_captureCurrent != null && !_captureCurrent(snapshot)) return false;
+            if (!_captureCurrent(snapshot)) return false;
             return !_disposed && request == _request && !token.IsCancellationRequested && ReferenceEquals(snapshot, Snapshot);
         }
 
@@ -506,10 +481,6 @@ namespace BetterGhPanel.Runtime
             QueryChanged = null;
             ResultChanged = null;
             PreviewMeasurementsChanged = null;
-            _decimalPlacesResolver = null;
-            _geometryPreparationResolver = null;
-            _geometryRetentionResolver = null;
-            _captureCurrent = null;
             _options.ColumnSortKeys = null;
             _options.TableSource = null; _tableSource = null;
             Snapshot = PanelSnapshot.Empty;
