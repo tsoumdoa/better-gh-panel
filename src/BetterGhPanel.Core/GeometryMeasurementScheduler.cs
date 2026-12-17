@@ -13,7 +13,6 @@ namespace BetterGhPanel.Core
         private bool _scheduled, _disposed;
 
         internal GeometryMeasurementScheduler(Action<Action> postUi) => _postUi = postUi;
-        internal int PendingCount => _pending.Count;
 
         internal void RequestWork(object owner, object snapshot, int priority, Func<bool> current, Action<Lease> start)
         {

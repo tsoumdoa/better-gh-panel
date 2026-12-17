@@ -12,11 +12,6 @@ namespace BetterGhPanel.Core
     {
         private readonly Func<int, PanelRow?> _rowAt;
         private readonly Func<PanelSnapshot, IReadOnlyList<int>, IEnumerable<PanelRow?>>? _groupRows;
-        public PanelColumnSortKeys(IEnumerable<PanelRow?> rows)
-        {
-            var captured = rows.ToArray();
-            _rowAt = position => position >= 0 && position < captured.Length ? captured[position] : null;
-        }
         internal PanelColumnSortKeys(IReadOnlyDictionary<int, PanelRow?> rows) =>
             _rowAt = position => rows.TryGetValue(position, out var row) ? row : null;
         // Runtime providers close over immutable snapshots and pairing identities only.

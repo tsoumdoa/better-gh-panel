@@ -9,7 +9,6 @@ namespace BetterGhPanel.Core
     {
         private readonly HashSet<int> _positions = new HashSet<int>();
         private readonly HashSet<string> _emptyBranches = new HashSet<string>(StringComparer.Ordinal);
-        private readonly Action? _rowVisited;
         private IReadOnlyList<int>? _orderedPositions;
         private IReadOnlyList<string>? _branchPaths;
         private PanelQueryResult? _result;
@@ -23,9 +22,6 @@ namespace BetterGhPanel.Core
         private bool _lastBulkIncludesEmpty;
         private int _lastBulkAnchor;
 
-        // The optional observer counts selection-path row visits in managed tests.
-        internal PanelRowSelection(Action? rowVisited = null) => _rowVisited = rowVisited;
-
         internal int Count => _positions.Count + _emptyBranches.Count;
         internal bool Contains(int position) => _positions.Contains(position);
         internal long Version => _version;
@@ -35,7 +31,7 @@ namespace BetterGhPanel.Core
         // membership or notifying the component's output scheduler.
         internal PanelRowSelection CopyForPreview()
         {
-            var copy = new PanelRowSelection(_rowVisited) { _result = _result, _index = _index, _anchor = _anchor };
+            var copy = new PanelRowSelection { _result = _result, _index = _index, _anchor = _anchor };
             copy._positions.UnionWith(_positions);
             copy._emptyBranches.UnionWith(_emptyBranches);
             return copy;
@@ -121,16 +117,8 @@ namespace BetterGhPanel.Core
             {
                 // Test only selected positions; a sparse selection must not scan a
                 // newly sorted or filtered result just to discover its order.
-                _positions.RemoveWhere(position =>
-                {
-                    _rowVisited?.Invoke();
-                    return !result.TryGetViewIndex(position, out _);
-                });
-                if (_anchor >= 0)
-                {
-                    _rowVisited?.Invoke();
-                    if (!result.TryGetViewIndex(_anchor, out _)) _anchor = -1;
-                }
+                _positions.RemoveWhere(position => !result.TryGetViewIndex(position, out _));
+                if (_anchor >= 0 && !result.TryGetViewIndex(_anchor, out _)) _anchor = -1;
             }
             if (result.BranchStats != null)
             {
@@ -149,22 +137,12 @@ namespace BetterGhPanel.Core
             if (Count != previousCount) NotifyChanged();
         }
 
-        internal void Select(PanelQueryResult result, int position, bool toggle = false,
-            bool range = false, bool preserveSelected = false)
-        {
-            Synchronize(result);
-            _rowVisited?.Invoke();
-            if (!result.TryGetViewIndex(position, out int index)) return;
-            SelectAtIndex(result, position, index, toggle, range, preserveSelected);
-        }
-
         // Painted hits carry their view index. Verify the pair in constant time so
         // stale or fabricated hits cannot select a different row.
         internal void SelectAt(PanelQueryResult result, int position, int index, bool toggle = false,
             bool range = false, bool preserveSelected = false)
         {
             Synchronize(result);
-            _rowVisited?.Invoke();
             if (index < 0 || index >= result.RowPositions.Count || result.RowPositions[index] != position) return;
             SelectAtIndex(result, position, index, toggle, range, preserveSelected);
         }
@@ -173,11 +151,7 @@ namespace BetterGhPanel.Core
         {
             if (result.BranchStats != null && !result.StatSources.Contains(position)) return;
             int anchorIndex = -1;
-            if (range && _anchor >= 0)
-            {
-                _rowVisited?.Invoke();
-                if (!result.TryGetViewIndex(_anchor, out anchorIndex)) anchorIndex = -1;
-            }
+            if (range && _anchor >= 0 && !result.TryGetViewIndex(_anchor, out anchorIndex)) anchorIndex = -1;
             if (range && anchorIndex >= 0)
             {
                 if (toggle)
@@ -185,7 +159,6 @@ namespace BetterGhPanel.Core
                     bool added = false;
                     for (int i = Math.Min(index, anchorIndex); i <= Math.Max(index, anchorIndex); i++)
                     {
-                        _rowVisited?.Invoke();
                         if (_positions.Add(result.RowPositions[i]))
                         { added = true; _index = IndexNode.Set(_index, 0, result.RowPositions.Count, i, true); }
                     }
@@ -194,10 +167,7 @@ namespace BetterGhPanel.Core
                 }
                 var next = new HashSet<int>();
                 for (int i = Math.Min(index, anchorIndex); i <= Math.Max(index, anchorIndex); i++)
-                {
-                    _rowVisited?.Invoke();
                     next.Add(result.RowPositions[i]);
-                }
                 Replace(next, _anchor);
                 return;
             }
@@ -230,7 +200,7 @@ namespace BetterGhPanel.Core
             if (_orderedPositions != null) return _orderedPositions;
             if (_positions.Count == 0) return _orderedPositions = Array.Empty<int>();
             if (_positions.Count == result.RowPositions.Count) return _orderedPositions = result.RowPositions;
-            return _orderedPositions = new OrderedSelection(result.RowPositions, _index!, _positions.Count, _rowVisited);
+            return _orderedPositions = new OrderedSelection(result.RowPositions, _index!, _positions.Count);
         }
 
         // The immutable list is trusted only while both its result and membership
@@ -241,11 +211,7 @@ namespace BetterGhPanel.Core
         internal IReadOnlyList<string> BranchPaths(PanelQueryResult result)
         {
             Synchronize(result);
-            return _branchPaths ??= _positions.Select(position =>
-                {
-                    _rowVisited?.Invoke();
-                    return result.Snapshot.Rows[position].Path;
-                }).Concat(_emptyBranches).Distinct(StringComparer.Ordinal).ToArray();
+            return _branchPaths ??= _positions.Select(position => result.Snapshot.Rows[position].Path).Concat(_emptyBranches).Distinct(StringComparer.Ordinal).ToArray();
         }
 
         internal int[] Indices(PanelQueryResult result)
@@ -253,7 +219,6 @@ namespace BetterGhPanel.Core
             Synchronize(result);
             return _positions.Select(position =>
                 {
-                    _rowVisited?.Invoke();
                     PanelItemOrder.TryGetNumber(result, position, out int number);
                     return number;
                 }).Distinct().OrderBy(index => index).ToArray();
@@ -274,7 +239,6 @@ namespace BetterGhPanel.Core
             int anchor = -1;
             foreach (int position in result.RowPositions)
             {
-                _rowVisited?.Invoke();
                 PanelItemOrder.TryGetNumber(result, position, out int number);
                 if (!wanted.Contains(number)) continue;
                 next.Add(position);
@@ -298,7 +262,6 @@ namespace BetterGhPanel.Core
             int anchor = -1;
             foreach (int position in result.RowPositions)
             {
-                _rowVisited?.Invoke();
                 if (branchPath != null && result.Snapshot.Rows[position].Path != branchPath) continue;
                 next.Add(position);
                 if (anchor < 0) anchor = position;
@@ -322,19 +285,12 @@ namespace BetterGhPanel.Core
             bool samePositions = _positions.Count == next.Count;
             if (samePositions)
                 foreach (int position in next)
-                {
-                    _rowVisited?.Invoke();
                     if (!_positions.Contains(position)) { samePositions = false; break; }
-                }
             bool changed = !samePositions || (emptyBranches == null ? _emptyBranches.Count > 0 : !_emptyBranches.SetEquals(emptyBranches));
             if (changed)
             {
                 _positions.Clear();
-                foreach (int position in next)
-                {
-                    _rowVisited?.Invoke();
-                    _positions.Add(position);
-                }
+                _positions.UnionWith(next);
                 RebuildIndex(_result!);
                 _emptyBranches.Clear();
                 if (emptyBranches != null) _emptyBranches.UnionWith(emptyBranches);
@@ -350,13 +306,12 @@ namespace BetterGhPanel.Core
             if (_positions.Count == size) { _index = IndexNode.Full; return; }
             if (_positions.Count > size / 4)
             {
-                _index = IndexNode.Build(0, size, i => { _rowVisited?.Invoke(); return _positions.Contains(result.RowPositions[i]); });
+                _index = IndexNode.Build(0, size, i => _positions.Contains(result.RowPositions[i]));
                 return;
             }
             _index = null;
             foreach (int position in _positions)
             {
-                _rowVisited?.Invoke();
                 if (result.TryGetViewIndex(position, out int index)) _index = IndexNode.Set(_index, 0, size, index, true);
             }
         }
@@ -416,9 +371,8 @@ namespace BetterGhPanel.Core
         {
             private readonly IReadOnlyList<int> _rows;
             private readonly IndexNode _index;
-            private readonly Action? _visit;
-            internal OrderedSelection(IReadOnlyList<int> rows, IndexNode index, int count, Action? visit)
-            { _rows = rows; _index = index; Count = count; _visit = visit; }
+            internal OrderedSelection(IReadOnlyList<int> rows, IndexNode index, int count)
+            { _rows = rows; _index = index; Count = count; }
             public int Count { get; }
             public int this[int index] => index < 0 || index >= Count ? throw new ArgumentOutOfRangeException(nameof(index)) :
                 _rows[IndexNode.At(_index, 0, _rows.Count, index)];
@@ -434,7 +388,7 @@ namespace BetterGhPanel.Core
             void ICollection<int>.CopyTo(int[] array, int index) { foreach (int item in this) array[index++] = item; }
             public IEnumerator<int> GetEnumerator()
             {
-                foreach (int i in IndexNode.Enumerate(_index, 0, _rows.Count)) { _visit?.Invoke(); yield return _rows[i]; }
+                foreach (int i in IndexNode.Enumerate(_index, 0, _rows.Count)) yield return _rows[i];
             }
             System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
         }

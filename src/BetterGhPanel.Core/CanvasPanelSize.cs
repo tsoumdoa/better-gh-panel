@@ -23,10 +23,6 @@ namespace BetterGhPanel.Core
         internal static float Height(float value) => Clamp(value, DefaultHeight, 220);
         internal static CanvasPanelDisplay NextDisplay(CanvasPanelDisplay display) =>
             display == CanvasPanelDisplay.Full ? CanvasPanelDisplay.Half : CanvasPanelDisplay.Full;
-        internal static float DisplayHeight(float fullHeight, CanvasPanelDisplay display) =>
-            display == CanvasPanelDisplay.Half ? Height(fullHeight) / 2 : Height(fullHeight);
-        internal static float DisplayTopOffset(float fullHeight, CanvasPanelDisplay display) =>
-            (Height(fullHeight) - DisplayHeight(fullHeight, display)) / 2;
         internal static float PresetWidth(int index) => 320 + index * 60;
         internal static float PresetHeight(int index) => 240 + index * 80;
 

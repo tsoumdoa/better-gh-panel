@@ -22,7 +22,6 @@ namespace BetterGhPanel.Core
         private readonly Dictionary<PanelGroupKey, bool> _groupMatches = new Dictionary<PanelGroupKey, bool>();
         private readonly Queue<PanelGroupKey> _groupMatchOrder = new Queue<PanelGroupKey>();
         private const int MaxCachedGroupMatches = 16384;
-        internal int GroupEvaluationCount { get; private set; }
 
         internal PanelSearchFilter(PanelQueryOptions options)
         {
@@ -130,7 +129,6 @@ namespace BetterGhPanel.Core
         {
             var key = value.GroupKey;
             if (!key.HasValue) return;
-            GroupEvaluationCount++;
             if (_groupMatches.Count == MaxCachedGroupMatches) _groupMatches.Remove(_groupMatchOrder.Dequeue());
             _groupMatches.Add(key.Value, match);
             _groupMatchOrder.Enqueue(key.Value);

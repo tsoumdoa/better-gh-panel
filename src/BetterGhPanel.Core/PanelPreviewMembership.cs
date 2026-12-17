@@ -8,11 +8,9 @@ namespace BetterGhPanel.Core
     internal sealed class PanelPreviewMembership
     {
         private readonly HashSet<int> _selected = new HashSet<int>();
-        private readonly Action? _visit;
         private PanelRowSelection? _selection;
         private PanelQueryResult? _result;
         private long _version;
-        internal PanelPreviewMembership(Action? visit = null) { _visit = visit; }
         internal bool Contains(int position) => _selected.Contains(position);
         internal int Count => _selected.Count;
         internal long Revision { get; private set; }
@@ -20,16 +18,13 @@ namespace BetterGhPanel.Core
         internal void Update(IReadOnlyList<int> positions, Action<int, bool>? changed = null)
         {
             _selection = null; _result = null;
-            var next = new HashSet<int>();
-            foreach (int position in positions) { _visit?.Invoke(); next.Add(position); }
+            var next = new HashSet<int>(positions);
             foreach (int position in _selected)
             {
-                _visit?.Invoke();
                 if (!next.Contains(position)) { Revision++; changed?.Invoke(position, false); }
             }
             foreach (int position in next)
             {
-                _visit?.Invoke();
                 if (!_selected.Contains(position)) { Revision++; changed?.Invoke(position, true); }
             }
             _selected.Clear();
@@ -46,7 +41,6 @@ namespace BetterGhPanel.Core
                     if (_version == selection.Version) return new SelectionUpdate(false, -1);
                     if (selection.TryGetSingleChange(result, _version, out int position, out bool selected))
                     {
-                        _visit?.Invoke();
                         if (_selected.Contains(position) != selected)
                         {
                             Revision++; changed?.Invoke(position, selected);

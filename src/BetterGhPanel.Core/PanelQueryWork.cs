@@ -8,6 +8,7 @@ namespace BetterGhPanel.Core
     /// Callers must never advance the same work concurrently.</summary>
     public sealed class PanelQueryWork : IDisposable
     {
+        private const int ClockStride = 32;
         private IEnumerator<PanelQueryResult?>? _steps;
         private Func<bool>? _shouldYield;
 
@@ -21,7 +22,12 @@ namespace BetterGhPanel.Core
         {
             if (budget < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(budget));
             var clock = Stopwatch.StartNew();
-            return TryComplete(() => clock.Elapsed >= budget);
+            int calls = 0;
+            bool expired = false;
+            // Reading the clock costs more than a typical row step, so sample it every
+            // ClockStride steps; once expired, every later check yields. The stride stays
+            // small because some steps (per-branch statistics, set summaries) are coarse.
+            return TryComplete(() => expired || calls++ % ClockStride == 0 && (expired = clock.Elapsed >= budget));
         }
 
         // A deterministic yield policy lets tests exercise handoff at every phase

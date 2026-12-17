@@ -83,12 +83,6 @@ namespace BetterGhPanel.Core
             PanelGeometryInfo? measured, out double value)
         {
             value = 0;
-            if (PanelProperties.IsProperty(mode))
-            {
-                if (!PanelProperties.TryGet(row, mode, measured, out var property) || property == null || property.Kind != PanelPropertyKind.Number) return false;
-                value = property.Converted(conversion);
-                return IsFinite(value);
-            }
             var geometry = measured ?? row.GeometryInfo;
             if (row.IsNull || !row.IsValid || geometry == null || !MatchesGeometry(mode, geometry) ||
                 !MetricValue(mode, geometry).HasValue) return false;
