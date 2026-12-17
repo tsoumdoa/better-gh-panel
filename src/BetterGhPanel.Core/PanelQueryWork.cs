@@ -46,7 +46,7 @@ namespace BetterGhPanel.Core
         }
 
         // Background completion bypasses clocks and iterator handoffs, retaining
-        // the throughput of the ordinary scan and merge loops.
+        // the throughput of the ordinary scan loops.
         internal bool ShouldYield(bool beforeSlowStep = false) => _shouldYield != null && _shouldYield(beforeSlowStep);
 
         // A step that cannot pause and can outlast any UI budget always leaves a timed

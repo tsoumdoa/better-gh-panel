@@ -18,6 +18,9 @@ namespace BetterGhPanel.Core
         private readonly double _roundUpFactor;
         private readonly bool _paired;
         private readonly PanelFormula? _formula;
+        // Rows of one repeated group share a single display string, so match it once.
+        private string? _matchedText;
+        private bool _textMatches;
 
         internal PanelSearchFilter(PanelQueryOptions options)
         {
@@ -84,12 +87,12 @@ namespace BetterGhPanel.Core
             {
                 token.ThrowIfCancellationRequested();
                 if (_regexBudget!.ElapsedMilliseconds >= 2000) throw RegexTooSlow();
-                try { return _regex.IsMatch(DisplayText(row, conversion, measured)); }
+                try { return MatchesText(DisplayText(row, conversion, measured)); }
                 catch (RegexMatchTimeoutException) { throw RegexTooSlow(); }
             }
             if (_comparison == null)
             {
-                return Contains(DisplayText(row, conversion, measured), _text) ||
+                return MatchesText(DisplayText(row, conversion, measured)) ||
                     Contains(row.Path, _text) || Contains(row.TypeName, _text);
             }
             if (!IsGeometry)
@@ -97,6 +100,14 @@ namespace BetterGhPanel.Core
                     ComparePresented(_paired && (_mode == PanelSearchMode.Text || _mode == PanelSearchMode.Value)
                         ? PanelUnits.Convert(scalarValue, conversion) : scalarValue, _roundUpFactor);
             return PanelFilterValue.TryGeometryValue(row, _mode, conversion, measured, out double geometryValue) && ComparePresented(geometryValue, _roundUpFactor);
+        }
+
+        private bool MatchesText(string text)
+        {
+            if (ReferenceEquals(text, _matchedText)) return _textMatches;
+            _textMatches = _regex?.IsMatch(text) ?? Contains(text, _text);
+            _matchedText = text;
+            return _textMatches;
         }
 
         private string DisplayText(PanelRow row, PanelUnitConversion conversion, PanelGeometryInfo? measured) =>

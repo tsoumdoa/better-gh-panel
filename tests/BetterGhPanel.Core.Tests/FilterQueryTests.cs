@@ -202,8 +202,8 @@ public class FilterQueryTests
         Assert.ThrowsAny<ArgumentException>(() => PanelQueryEngine.Execute(hostile,
             new PanelQueryOptions { SearchMode = PanelSearchMode.Regex, Search = "^(a+)+$" }));
         // Each short input is cheap; a whole tree must still have a finite budget.
-        var repeated = new PanelRow(0, "{0}", "Text", new string('a', 14) + "!", null);
-        var aggregate = new PanelSnapshot(Enumerable.Repeat(repeated, 100000).ToArray(), new[] { new PanelBranch("{0}", 100000) });
+        // Separate strings, because rows sharing one display string match it once.
+        var aggregate = new PanelSnapshot(Enumerable.Range(0, 100000).Select(i => new PanelRow(i, "{0}", "Text", new string('a', 14) + "!", null)).ToArray(), new[] { new PanelBranch("{0}", 100000) });
         Assert.ThrowsAny<ArgumentException>(() => PanelQueryEngine.Execute(aggregate,
             new PanelQueryOptions { SearchMode = PanelSearchMode.Regex, Search = "^(a+)+$" }));
     }

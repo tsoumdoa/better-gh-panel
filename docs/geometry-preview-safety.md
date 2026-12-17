@@ -270,9 +270,10 @@ A single toggle changes one selection membership entry; the ordered list is
 rebuilt as a new immutable array on its first read after a change, so earlier
 lists stay stable. Preview membership uses the matching selection revision to
 update only that position, including after a dense or select-all gesture. Bulk
-changes, the ordered-list rebuild, arbitrary external position lists, output
-reconstruction and viewport drawing perform proportional work. Host fixtures
-cover the single-row gestures in both preview modes with labels on and off.
+changes, arbitrary external position lists, output reconstruction and viewport
+drawing perform proportional work; the ordered-list rebuild sorts the selected
+rows. Host fixtures cover the single-row gestures in both preview modes with
+labels on and off.
 
 Exact `GH_PointCloud` and `GH_Extrusion` terminals, including those reached
 through bounded group/wrapper traversal, use owned native duplicates after

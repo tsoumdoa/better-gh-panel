@@ -473,8 +473,8 @@ namespace BetterGhPanel.Core
             if ((index & 255) == 0) token.ThrowIfCancellationRequested();
         }
 
-        // A run this long can take longer than a UI budget to sort, and a sort cannot pause.
-        private const int LongSortRun = 65536;
+        // A run with this many rows or characters can take longer than a UI budget to sort, and a sort cannot pause.
+        private const int LongSortRun = 65536, LongSortText = 64 * LongSortRun;
 
         // Captured rows are contiguous per branch, so each run of one path sorts on its own and
         // branch order is kept; a synthetic snapshot with interleaved paths sorts within each run.
@@ -485,10 +485,18 @@ namespace BetterGhPanel.Core
             var comparer = new SortKeyComparer(descending, token);
             for (int start = 0, end; start < positions.Length; start = end)
             {
+                if (work.ShouldYield()) yield return null;
+                CheckCancellation(start, token);
                 string path = rows[positions[start]].Path;
-                for (end = start + 1; end < positions.Length && rows[positions[end]].Path == path; end++) { }
+                long textLength = keys[start].Text?.Length ?? 0;
+                for (end = start + 1; end < positions.Length && rows[positions[end]].Path == path; end++)
+                {
+                    if (work.ShouldYield()) yield return null;
+                    CheckCancellation(end, token);
+                    textLength += keys[end].Text?.Length ?? 0;
+                }
                 if (end - start < 2) continue;
-                if (end - start >= LongSortRun ? work.ShouldYieldBeforeLongStep() : work.ShouldYield(beforeSlowStep: true)) yield return null;
+                if (end - start >= LongSortRun || textLength >= LongSortText ? work.ShouldYieldBeforeLongStep() : work.ShouldYield(beforeSlowStep: true)) yield return null;
                 token.ThrowIfCancellationRequested();
                 try { Array.Sort(keys, positions, start, end - start, comparer); }
                 catch (InvalidOperationException error) when (error.InnerException is OperationCanceledException)
