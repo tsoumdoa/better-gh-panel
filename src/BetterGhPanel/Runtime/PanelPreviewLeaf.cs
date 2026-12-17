@@ -46,7 +46,6 @@ namespace BetterGhPanel.Runtime
         private int _meshDensity = -1;
         private bool _meshUnavailable, _cacheLimited;
         private bool _disposed;
-        internal int DisposeCount { get; private set; }
 
         private PanelPreviewLeaf(object value, BoundingBox bounds, long bytes, GeometryBase? owned, Mesh? boxMesh, Action<int> meshStatus,
             PanelPreviewMemory? memory, Action<Mesh[], int[][]?, PanelPreviewMemory.Lease?>? retireMeshes,
@@ -818,7 +817,6 @@ namespace BetterGhPanel.Runtime
         {
             if (_disposed) return;
             _disposed = true;
-            DisposeCount++;
             try { SetMeshUnavailable(false); SetWireUnavailable(false); }
             finally
             {

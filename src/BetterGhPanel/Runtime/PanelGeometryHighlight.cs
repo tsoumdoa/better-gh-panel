@@ -132,7 +132,6 @@ namespace BetterGhPanel.Runtime
         private readonly BoundsIndex _bounds = new BoundsIndex();
         private Action<int, object>? _admissionObserver;
         private IReadOnlyList<IGH_Goo?>? _source;
-        private IReadOnlyList<int>? _legacyPositions;
         private PanelQueryResult? _result, _orderResult;
         private bool _filtered, _passFail, _partial;
         private string? _partialReason;
@@ -144,9 +143,6 @@ namespace BetterGhPanel.Runtime
         private long _stagedBytes;
         private int _activeDraws;
         private bool _displayFlushFailed;
-        // Test seam: runs inside the lifetime guard, immediately before Flush.
-        internal Action? BeforeDisplayFlush { get; set; }
-        internal int CompletedDisplayFlushes { get; private set; }
         private bool _flushingRetired;
         private bool _releaseScheduled;
         private bool _recoveryScheduled;
@@ -197,10 +193,6 @@ namespace BetterGhPanel.Runtime
         private bool SharesBudget => !_displayFlushFailed && (Drawable?.Invoke() ?? true);
         internal int LastVisitedRows { get; private set; }
         internal int LastVisitedNodes { get; private set; }
-        internal int DrawWireCalls { get; private set; }
-        internal int DrawMeshCalls { get; private set; }
-        internal int IdleReleases { get; private set; }
-        internal bool RetirementPending => _releaseScheduled;
         internal BoundingBox ClippingBox => _bounds.Box;
         internal string Status => _displayFlushFailed ? "Preview partial: display flush failed; drawn resources retained" :
             _partial || _recovery.Pending || _filteredRecovery.Pending || _unavailable > 0 || _meshFailures > 0
@@ -219,21 +211,18 @@ namespace BetterGhPanel.Runtime
             _orderLabels.SetResult(result);
         }
 
-        internal void SetScope(IReadOnlyList<IGH_Goo?> sourceItems, PanelQueryResult result, bool filtered, IReadOnlyList<int> selectedPositions)
-            => SetScopeChecked(sourceItems, result, filtered, selectedPositions, () => true);
-
         internal void SetScopeChecked(IReadOnlyList<IGH_Goo?> sourceItems, PanelQueryResult result, bool filtered,
             IReadOnlyList<int> selectedPositions, Func<bool> current, PanelRowSelection? selection = null, bool passFail = false)
         {
             long generation = ++_generation;
             bool samePassFailCapture = passFail && _passFail && ReferenceEquals(_result?.Snapshot, result.Snapshot);
             bool fresh = !ReferenceEquals(_source, sourceItems) || !samePassFailCapture && !ReferenceEquals(_result, result) ||
-                _filtered != filtered || _passFail != passFail || _legacyPositions != null;
+                _filtered != filtered || _passFail != passFail;
             if (fresh)
             {
                 ClearGeometry();
                 if (!Current(generation, current)) return;
-                _source = sourceItems; _filtered = filtered; _passFail = passFail; _legacyPositions = null;
+                _source = sourceItems; _filtered = filtered; _passFail = passFail;
             }
             _result = result;
             if (!filtered) { _partial = false; _partialReason = null; }
@@ -401,27 +390,7 @@ namespace BetterGhPanel.Runtime
             if (Current(generation, current) && more) ScheduleRecovery();
         }
 
-        // Kept for native component-contract fixtures and callers without a query result.
-        internal void Set(IReadOnlyList<IGH_Goo?> sourceItems, IReadOnlyList<int> previewPositions, IReadOnlyList<int> selectedPositions)
-        {
-            long generation = ++_generation;
-            ClearGeometry();
-            if (generation != _generation) return;
-            _source = sourceItems; _legacyPositions = previewPositions; _filtered = true;
-            LastVisitedRows = LastVisitedNodes = 0;
-            UpdateMembership(selectedPositions, null, null);
-            var budget = new PanelGeometrySources.OperationBudget();
-            for (int i = 0; i < previewPositions.Count; i++)
-            {
-                if (i >= MaxBuildRows || budget.Remaining <= 0 || _entries.Count >= PreviewLimit) { _partial = true; break; }
-                LastVisitedRows++;
-                TryAdmit(previewPositions[i], i, budget, false, generation, () => true);
-                if (generation != _generation) return;
-            }
-            LastVisitedNodes = budget.Visits;
-        }
-
-        private PanelPreviewMembership.SelectionUpdate UpdateMembership(IReadOnlyList<int> selected, PanelQueryResult? result,
+        private PanelPreviewMembership.SelectionUpdate UpdateMembership(IReadOnlyList<int> selected, PanelQueryResult result,
             PanelRowSelection? selection)
         {
             var removed = new List<Entry>();
@@ -440,9 +409,7 @@ namespace BetterGhPanel.Runtime
                 if (!isSelected && !_filtered && _unavailablePositions.Remove(position))
                 { _attempted.Remove(position); _unavailable--; }
             }
-            PanelPreviewMembership.SelectionUpdate update;
-            if (result == null) { _membership.Update(selected, Changed); update = new PanelPreviewMembership.SelectionUpdate(true, -1); }
-            else update = _membership.UpdateSelection(selection, result, selected, Changed);
+            var update = _membership.UpdateSelection(selection, result, selected, Changed);
             // Disposal can call external code. Complete the membership update
             // first, then release detached entries without enumerating live state.
             foreach (var entry in removed) Retire(entry);
@@ -753,7 +720,6 @@ namespace BetterGhPanel.Runtime
             if (_activeDraws != 0 || _flushingRetired || _displayFlushFailed) return;
             Rhino.RhinoApp.Idle -= ReleaseOnIdle;
             _releaseScheduled = false;
-            IdleReleases++;
             long before = RetainedBytes;
             if (_meshPriorityDirty && _recoveryCurrent != null) YieldUnselectedResources(_generation, _recoveryCurrent);
             FlushRetired();
@@ -868,7 +834,7 @@ namespace BetterGhPanel.Runtime
                 // No callback tied to the expired input may clear this retained generation.
                 CancelRecovery(keepFiltered: _passFail); _meshPriorityDirty = false;
                 if (!_passFail)
-                { _source = null; _result = null; _orderResult = null; _legacyPositions = null; }
+                { _source = null; _result = null; _orderResult = null; }
                 _membership.DetachResult();
                 _orderLabels.SuspendValues();
                 TrimRetainedPreview(limit);
@@ -914,7 +880,7 @@ namespace BetterGhPanel.Runtime
             _entries.Clear(); _byPosition.Clear(); _unselected.Clear(); _attempted.Clear(); _unavailablePositions.Clear(); _attemptOrder.Clear(); _membership.Clear();
             _orderLabels.ClearPreviewAdmissions();
             _bounds.Clear(); _orderLabels.ClearEntries(); _selectedCount = _unavailable = _meshFailures = 0; _bytes = 0; _partial = false; _partialReason = null;
-            _source = null; _result = null; _legacyPositions = null; _meshPriorityDirty = false;
+            _source = null; _result = null; _meshPriorityDirty = false;
             _passFail = false;
             foreach (var entry in old) Retire(entry);
             FlushRetired();
@@ -947,7 +913,6 @@ namespace BetterGhPanel.Runtime
             var display = args.Display;
             bool flushPending = true;
             _activeDraws++;
-            DrawWireCalls++;
             try
             {
                 long generation = _generation;
@@ -1077,7 +1042,6 @@ namespace BetterGhPanel.Runtime
             var display = args.Display;
             bool flushPending = true;
             _activeDraws++;
-            DrawMeshCalls++;
             try
             {
                 long generation = _generation;
@@ -1174,13 +1138,11 @@ namespace BetterGhPanel.Runtime
         {
             try
             {
-                BeforeDisplayFlush?.Invoke();
                 // Flush drains RhinoCommon's managed MeshCache and invokes
                 // the native flush while every submitted resource is alive.
                 // Native consumption after return still needs host validation;
                 // idle alone is not an end-of-frame or GPU completion fence.
                 pipeline.Flush();
-                CompletedDisplayFlushes++;
                 return true;
             }
             catch (Exception)

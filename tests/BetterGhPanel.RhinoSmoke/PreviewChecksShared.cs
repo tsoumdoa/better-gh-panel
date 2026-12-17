@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using BetterGhPanel.Core;
 using Grasshopper.Kernel;
@@ -15,8 +16,10 @@ using Forms = System.Windows.Forms;
 
 internal static partial class PreviewSafetyChecks
 {
+    private static readonly Func<bool> Always = () => true;
     private static object Copy(Assembly assembly, IEnumerable<IGH_Goo?> values) => assembly.GetType("BetterGhPanel.Runtime.PanelGeometryActions", true)!
-        .GetMethod("CopyGeometry", AnyStatic)!.Invoke(null, new object[] { values, RhinoDoc.ActiveDoc.ModelUnitSystem, RhinoDoc.ActiveDoc.ModelAbsoluteTolerance })!;
+        .GetMethod("CopyGeometryWithSnapshot", AnyStatic)!.Invoke(null, new object?[] { values, RhinoDoc.ActiveDoc.ModelUnitSystem,
+            RhinoDoc.ActiveDoc.ModelAbsoluteTolerance, Always, Always, null })!;
     private static File3dm ClipboardArchive()
     {
         object data = Forms.Clipboard.GetData("Rhino 8 3DM Geometry")!;
@@ -30,13 +33,30 @@ internal static partial class PreviewSafetyChecks
         return File3dm.FromByteArray(bytes) ?? throw new InvalidOperationException("Invalid geometry clipboard archive.");
     }
     private static object Frame(Assembly assembly, IEnumerable<IGH_Goo?> values) => assembly.GetType("BetterGhPanel.Runtime.PanelGeometryActions", true)!
-        .GetMethod("Frame", AnyStatic)!.Invoke(null, new object[] { values })!;
-    private static BoundingBox Bounds(Assembly assembly, IGH_Goo value) => (BoundingBox)assembly.GetType("BetterGhPanel.Runtime.PanelGeometryActions", true)!
-        .GetMethod("GetBounds", AnyStatic)!.Invoke(null, new object[] { value })!;
-    private static void Set(object highlight, IGH_Goo?[] values, int[] positions, int[] selected) =>
-        Method(highlight, "Set").Invoke(highlight, new object[] { values, positions, selected });
+        .GetMethod("FrameWithSnapshot", AnyStatic)!.Invoke(null, new object?[] { values, Always, Always, null })!;
+    // Frame's own bounds step: one fresh inspection and budget, without moving the camera.
+    private static BoundingBox Bounds(Assembly assembly, IGH_Goo value)
+    {
+        var sources = assembly.GetType("BetterGhPanel.Runtime.PanelGeometrySources", true)!;
+        object budget = Activator.CreateInstance(sources.GetNestedType("OperationBudget", BindingFlags.NonPublic)!, true)!;
+        try
+        {
+            object inspected = sources.GetMethod("Inspect", AnyStatic)!.Invoke(null, new object?[] { value, budget, true, null, null })!;
+            return (BoundingBox)assembly.GetType("BetterGhPanel.Runtime.PanelGeometryActions", true)!
+                .GetMethod("Bounds", AnyStatic)!.Invoke(null, new object[] { inspected, budget, Always })!;
+        }
+        catch (TargetInvocationException) { return BoundingBox.Empty; }
+    }
+    // Previews every row through the production Results path. A new query result
+    // makes each call a fresh generation, as a new solution does.
+    private static void Set(object highlight, IGH_Goo?[] values)
+    {
+        var snapshot = new PanelSnapshot(Enumerable.Range(0, values.Length).Select(i => new PanelRow(i, "{0}", "Point", "", null)).ToArray(),
+            new[] { new PanelBranch("{0}", values.Length) });
+        Scope(highlight, values, PanelQueryEngine.Execute(snapshot, new PanelQueryOptions()), Array.Empty<int>());
+    }
     private static void Scope(object highlight, IGH_Goo?[] values, PanelQueryResult result, int[] selected) =>
-        Method(highlight, "SetScope").Invoke(highlight, new object[] { values, result, true, selected });
+        Method(highlight, "SetScopeChecked").Invoke(highlight, new object?[] { values, result, true, selected, Always, null, false });
     private static BoundingBox Box(object highlight) => PropertyValue<BoundingBox>(highlight, "ClippingBox");
     private static int Count(object highlight) => PropertyValue<int>(highlight, "PreviewCount");
     private static string Status(object highlight) => PropertyValue<string>(highlight, "Status");

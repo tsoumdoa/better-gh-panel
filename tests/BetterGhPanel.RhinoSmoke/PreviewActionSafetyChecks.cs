@@ -50,7 +50,7 @@ internal static partial class PreviewSafetyChecks
             dictionaryHolder.Value.UserDictionary.Set("panel-test", "preserve");
             Check(dictionaryHolder.Value.HasUserData, "copy fixture has real source metadata");
             object highlight = Activator.CreateInstance(assembly.GetType("BetterGhPanel.Runtime.PanelGeometryHighlight", true)!, true)!;
-            Set(highlight, new IGH_Goo?[] { dictionaryHolder }, new[] { 0 }, new[] { 0 });
+            Set(highlight, new IGH_Goo?[] { dictionaryHolder });
             Check(Count(highlight) == 1 && dictionaryHolder.Value.HasUserData,
                 "value-only line preview preserves the source SDK dictionary");
             Method(highlight, "Clear").Invoke(highlight, Array.Empty<object>());
@@ -73,7 +73,7 @@ internal static partial class PreviewSafetyChecks
         var meshHolder = new GH_Mesh(mesh);
         meshHolder.Value.VertexColors.CreateMonotoneMesh(Color.Aqua);
         var source = new IGH_Goo?[] { new GH_Curve(poly), meshHolder, new GH_Box(new Box(new BoundingBox(Point3d.Origin, new Point3d(2, 2, 2)))) };
-        Set(highlight, source, new[] { 0, 1, 2 }, new[] { 0 });
+        Set(highlight, source);
         var entries = (IEnumerable)FieldValue<object>(highlight, "_entries");
         var resources = new List<GeometryBase>();
         foreach (object pair in entries)

@@ -17,7 +17,7 @@ internal static partial class PreviewSafetyChecks
         group.Objects.Add(point);
         var wrapper = new GH_GeometricGooWrapper(group);
         IGH_Goo?[] source = { wrapper };
-        Set(highlight, source, new[] { 0 }, new[] { 0 });
+        Set(highlight, source);
         Check(Box(highlight).Contains(new Point3d(1, 2, 3)) && Count(highlight) == 1,
             "wrapped group snapshots one bounded point and one group label target");
         point.Value = new Point3d(100, 0, 0);
@@ -25,55 +25,55 @@ internal static partial class PreviewSafetyChecks
         Check(Box(highlight).Contains(new Point3d(1, 2, 3)) && !Box(highlight).Contains(new Point3d(100, 0, 0)),
             "mutating a leaf and making the source group cyclic leaves the admitted bounds unchanged");
         Check(!Bounds(assembly, wrapper).IsValid, "frame inspection rejects the group's current cycle");
-        Set(highlight, source, new[] { 0 }, new[] { 0 });
+        Set(highlight, source);
         Check(Count(highlight) == 0 && Status(highlight).Contains("partial"),
             "a new generation detects the cycle without dispatching to the group");
         group.Objects.Clear(); group.Objects.Add(new GH_Point(new Point3d(25, 0, 0)));
-        Set(highlight, source, new[] { 0 }, new[] { 0 });
+        Set(highlight, source);
         Check(Box(highlight).Contains(new Point3d(25, 0, 0)), "source expiration admits the replacement child");
 
         var objectWrapper = new GH_ObjectWrapper(new Point3d(4, 0, 0));
         source[0] = objectWrapper;
-        Set(highlight, source, new[] { 0 }, new[] { 0 });
+        Set(highlight, source);
         objectWrapper.Value = objectWrapper;
         Check(Box(highlight).Contains(new Point3d(4, 0, 0)) && !Bounds(assembly, objectWrapper).IsValid,
             "retargeting a wrapper into itself cannot retarget its preview and current frame rejects it");
-        Set(highlight, source, new[] { 0 }, new[] { 0 });
+        Set(highlight, source);
         Check(Count(highlight) == 0 && Status(highlight).Contains("partial"), "self-wrapped objects are unavailable after refresh");
         var geometricSelf = new GH_GeometricGooWrapper();
         typeof(GH_GeometricGooWrapper).GetField("m_goo", AnyInstance)!.SetValue(geometricSelf, geometricSelf);
-        source[0] = geometricSelf; Set(highlight, source, new[] { 0 }, new[] { 0 });
+        source[0] = geometricSelf; Set(highlight, source);
         Check(Count(highlight) == 0 && !Bounds(assembly, geometricSelf).IsValid, "geometric self-wrapper is bounded before any delegated call");
         var deep = new GH_GeometryGroup(); var current = deep;
         for (int i = 0; i < 80; i++) { var child = new GH_GeometryGroup(); current.Objects.Add(child); current = child; }
         current.Objects.Add(new GH_Point(Point3d.Origin));
-        source[0] = deep; Set(highlight, source, new[] { 0 }, new[] { 0 });
+        source[0] = deep; Set(highlight, source);
         Check(Count(highlight) == 0 && Status(highlight).Contains("partial"), "deep acyclic groups stop at the depth budget");
         var hostileHolder = new HostileCurveHolder();
         source[0] = hostileHolder; HostileCurveHolder.Calls = 0;
-        Set(highlight, source, new[] { 0 }, new[] { 0 });
+        Set(highlight, source);
         Check(Count(highlight) == 0 && !Bounds(assembly, hostileHolder).IsValid && HostileCurveHolder.Calls == 0,
             "a hostile holder subclass is not treated as an independent standalone preview");
 
         using var native = new LineCurve(new Point3d(0, 0, 0), new Point3d(3, 0, 0));
         var holder = new GH_Curve(native);
-        source[0] = holder; Set(highlight, source, new[] { 0 }, new[] { 0 });
+        source[0] = holder; Set(highlight, source);
         holder.Value.SetEndPoint(new Point3d(30, 0, 0));
         Check(Box(highlight).Max.X == 3, "in-place curve mutation does not change the old preview generation");
-        Set(highlight, source, new[] { 0 }, new[] { 0 });
+        Set(highlight, source);
         Check(Box(highlight).Max.X == 30, "refresh reads the newly mutated exact inner object");
         var curveGroup = new GH_GeometryGroup(); curveGroup.Objects.Add(holder);
-        source[0] = curveGroup; Set(highlight, source, new[] { 0 }, new[] { 0 });
+        source[0] = curveGroup; Set(highlight, source);
         holder.Value.SetEndPoint(new Point3d(60, 0, 0));
         Check(Box(highlight).Max.X == 30, "group-derived in-place curve mutation retains coherent admitted bounds");
-        Set(highlight, source, new[] { 0 }, new[] { 0 });
+        Set(highlight, source);
         Check(Box(highlight).Max.X == 60, "group refresh rebuilds its curve snapshot and bounds together");
         using var hostile = new HostileLineCurve();
         holder.Value = hostile;
         HostileLineCurve.Calls = 0;
         Check(Box(highlight).Max.X == 60 && !Bounds(assembly, holder).IsValid && HostileLineCurve.Calls == 0,
             "replacement with an untrusted inner subclass never reaches its validity callback");
-        Set(highlight, source, new[] { 0 }, new[] { 0 });
+        Set(highlight, source);
         Check(Count(highlight) == 0 && HostileLineCurve.Calls == 0 && Status(highlight).Contains("partial"),
             "refresh visibly skips the hostile inner object");
         Method(highlight, "Clear").Invoke(highlight, Array.Empty<object>());
@@ -106,21 +106,21 @@ internal static partial class PreviewSafetyChecks
         }
         var huge = new GH_GeometryGroup { Name = "many" };
         for (int i = 0; i < 5000; i++) huge.Objects.Add(new GH_Point(new Point3d(i, 0, 0)));
-        Set(highlight, new IGH_Goo?[] { huge }, new[] { 0 }, new[] { 0 });
+        Set(highlight, new IGH_Goo?[] { huge });
         Check(Count(highlight) == 0 && PropertyValue<int>(highlight, "LastVisitedNodes") <= 20000 && Status(highlight).Contains("partial"),
             "a group exceeding the per-turn budget is unavailable rather than partially dispatched");
         var shared = new GH_GeometryGroup();
         for (int i = 0; i < 100; i++) shared.Objects.Add(new GH_Point(new Point3d(i, 0, 0)));
         var repeated = Enumerable.Repeat<IGH_Goo?>(shared, 1000).ToArray();
-        Set(highlight, repeated, Enumerable.Range(0, repeated.Length).ToArray(), Array.Empty<int>());
+        Set(highlight, repeated);
         Check(PropertyValue<int>(highlight, "LastVisitedNodes") <= 20000 && PropertyValue<long>(highlight, "RetainedBytes") <= 64L * 1024 * 1024 &&
             Status(highlight).Contains("partial"), "repeated groups share an aggregate visit and retained-byte limit");
         using var beyondNarrow = new PolylineCurve(Enumerable.Range(0, 2049).Select(i => new Point3d(i, i % 2, 0)));
-        Set(highlight, new IGH_Goo?[] { new GH_Curve { Value = beyondNarrow } }, new[] { 0 }, new[] { 0 });
+        Set(highlight, new IGH_Goo?[] { new GH_Curve { Value = beyondNarrow } });
         Check(Count(highlight) == 1 && Box(highlight).Max.X == 2048 && PropertyValue<long>(highlight, "RetainedBytes") <= 64L * 1024 * 1024,
             "a 2049-point polyline outside the narrow reconstruction uses the bounded compatibility provider");
         using var oversized = new PolylineCurve(Enumerable.Range(0, 1_048_577).Select(i => new Point3d(i, i % 2, 0)));
-        Set(highlight, new IGH_Goo?[] { new GH_Curve { Value = oversized } }, new[] { 0 }, new[] { 0 });
+        Set(highlight, new IGH_Goo?[] { new GH_Curve { Value = oversized } });
         Check(Count(highlight) == 0 && PropertyValue<long>(highlight, "RetainedBytes") == 0 && Status(highlight).Contains("partial"),
             $"geometry beyond the compatibility provider limit is rejected before constructing a preview copy (count={Count(highlight)}, bytes={PropertyValue<long>(highlight, "RetainedBytes")}, status={Status(highlight)})");
         Method(highlight, "Clear").Invoke(highlight, Array.Empty<object>());
@@ -147,7 +147,7 @@ internal static partial class PreviewSafetyChecks
             var stagingField = highlight.GetType().GetField("_stagedBytes", AnyInstance)!;
             long added = 64L * 1024 * 1024 - reserved;
             stagingField.SetValue(highlight, FieldValue<long>(highlight, "_stagedBytes") + added);
-            try { Set(highlight, new IGH_Goo?[] { nested }, new[] { 0 }, new[] { 0 }); }
+            try { Set(highlight, new IGH_Goo?[] { nested }); }
             finally { stagingField.SetValue(highlight, FieldValue<long>(highlight, "_stagedBytes") - added); }
             aliveDuringCallback = stagedGeometry != null && !stagedGeometry.Disposed;
             cappedDuringCallback = reserved > 0 && PropertyValue<long>(highlight, "RetainedBytes") <= 64L * 1024 * 1024;
@@ -155,12 +155,12 @@ internal static partial class PreviewSafetyChecks
         }));
         try
         {
-            Set(highlight, new IGH_Goo?[] { outer }, new[] { 0 }, new[] { 0 });
+            Set(highlight, new IGH_Goo?[] { outer });
             Check(aliveDuringCallback && cappedDuringCallback && nestedRejected,
                 "reentrant admission counts staged geometry and rejects a nested build over the live-memory cap");
-            Check(stagedLeaf != null && stagedGeometry != null && stagedGeometry.Disposed && PropertyValue<int>(stagedLeaf, "DisposeCount") == 1 &&
+            Check(stagedLeaf != null && stagedGeometry != null && stagedGeometry.Disposed && FieldValue<bool>(stagedLeaf, "_disposed") &&
                 PropertyValue<long>(highlight, "RetainedBytes") == 0, "the abandoned staged leaf is disposed exactly once after reentry");
-            Set(highlight, new IGH_Goo?[] { nested }, new[] { 0 }, new[] { 0 });
+            Set(highlight, new IGH_Goo?[] { nested });
             var recovered = OwnedGeometry(highlight).ToArray();
             Check(Count(highlight) == 1 && recovered.Length == 5 && recovered.All(item => !item.Disposed) &&
                 PropertyValue<long>(highlight, "RetainedBytes") <= 64L * 1024 * 1024, "a later build recovers after the staged reservation is released");
