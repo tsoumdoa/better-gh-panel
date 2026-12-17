@@ -143,13 +143,6 @@ namespace BetterGhPanel
                 return GH_ObjectResponse.Handled;
             }
             var result = PanelOwner.Session.Result;
-            if (_list.Contains(e.CanvasLocation) && !RowsAreCurrent(result))
-            {
-                _rowContextHandled = true;
-                _rowHits.Clear();
-                canvas.Invalidate();
-                return GH_ObjectResponse.Handled;
-            }
             _rowMenuColumnPath = null;
             foreach (var heading in _branchHits)
             {

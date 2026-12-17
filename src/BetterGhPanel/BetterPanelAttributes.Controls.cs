@@ -16,13 +16,11 @@ namespace BetterGhPanel
         private enum ControlPath { Click, Hover, Tooltip, Cursor }
         private enum ControlStep
         {
-            None, Header, BeforeDetails, BeforeTrack, Main, AfterStaleList,
-            Capsule, BeforeMenu, BeforeRowActions
+            None, Header, BeforeTrack, Main, AfterStaleList, Capsule
         }
 
         private sealed class ControlEntry
         {
-            internal readonly string Id;
             internal readonly Func<PanelLayout, RectangleF> Rect;
             internal readonly ControlStep ClickStep, HoverStep, TooltipStep;
             internal readonly Func<GH_Canvas, GH_CanvasMouseEvent, GH_ObjectResponse?>? OnClick;
@@ -32,7 +30,7 @@ namespace BetterGhPanel
             internal readonly Cursor? Cursor;
             internal readonly Func<IEnumerable<RectangleF>>? HoverRects;
 
-            internal ControlEntry(string id, Func<PanelLayout, RectangleF> rect,
+            internal ControlEntry(Func<PanelLayout, RectangleF> rect,
                 Func<GH_Canvas, GH_CanvasMouseEvent, GH_ObjectResponse?>? onClick,
                 Action<PointF, GH_TooltipDisplayEventArgs>? onTooltip,
                 ControlStep click = ControlStep.None, ControlStep hover = ControlStep.None,
@@ -40,7 +38,7 @@ namespace BetterGhPanel
                 Func<ControlPath, bool>? visible = null, Func<PointF, bool>? hit = null,
                 Func<PointF, bool>? tooltipHit = null, Cursor? cursor = null, Func<IEnumerable<RectangleF>>? hoverRects = null)
             {
-                Id = id; Rect = rect;
+                Rect = rect;
                 ClickStep = click; HoverStep = hover; TooltipStep = tooltip;
                 OnClick = onClick; Tooltip = onTooltip; Visible = visible ?? (_ => true);
                 Hit = hit; TooltipHit = tooltipHit; Cursor = cursor; HoverRects = hoverRects;
@@ -60,40 +58,40 @@ namespace BetterGhPanel
         // Resize precedes Move for cursor picking, independently of hover fill.
         private ControlEntry[] CreateControlHits() => new[]
         {
-            new ControlEntry("TableHeader", _ => _tableHeader, ClickTableHeader, TooltipTableHeader, click: ControlStep.BeforeDetails, hover: ControlStep.Main, tooltip: ControlStep.Main,
+            new ControlEntry(_ => _tableHeader, ClickTableHeader, TooltipTableHeader, click: ControlStep.BeforeTrack, hover: ControlStep.Main, tooltip: ControlStep.Main,
                 visible: _ => TableVisible && PanelOwner.Session.HasCurrentResult, hoverRects: HeaderHoverRects),
-            new ControlEntry("Close", layout => layout.Close, ClickClose, TooltipClose, click: ControlStep.Header, hover: ControlStep.Header, tooltip: ControlStep.BeforeMenu),
-            new ControlEntry("Display", layout => layout.Display, ClickDisplay, TooltipDisplay, click: ControlStep.Header, hover: ControlStep.Header, tooltip: ControlStep.Main),
-            new ControlEntry("Resize", layout => layout.Resize, ClickResize, TooltipResize, click: ControlStep.BeforeTrack, tooltip: ControlStep.Main, cursor: Cursors.SizeNWSE),
-            new ControlEntry("Move", layout => layout.Move, ClickMove, TooltipMove, click: ControlStep.Main, tooltip: ControlStep.BeforeRowActions, cursor: Cursors.SizeAll),
-            new ControlEntry("Warnings", layout => RectangleF.Empty, ClickWarnings, TooltipWarnings, click: ControlStep.AfterStaleList, hover: ControlStep.Main, tooltip: ControlStep.Main, hit: point => _warningHits.Any(hit => hit.Bounds.Contains(point)), hoverRects: () => _warningHits.Select(hit => hit.Bounds)),
-            new ControlEntry("Reset", layout => layout.Reset, ClickReset, TooltipReset, click: ControlStep.BeforeDetails, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("Preview", layout => layout.Preview, ClickPreview, TooltipPreview, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("SearchClear", layout => layout.SearchClear, ClickSearchClear, TooltipSearchClear, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => SearchClearVisible),
-            new ControlEntry("Filter", layout => layout.Filter, ClickFilter, TooltipFilter, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("Search", layout => layout.Search, ClickSearch, TooltipSearch, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("BranchClear", layout => layout.BranchClear, ClickBranchClear, TooltipBranchClear, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => BranchClearVisible),
-            new ControlEntry("Type", layout => layout.Type, ClickType, TooltipQuery, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("Sort", layout => layout.Sort, ClickSort, TooltipQuery, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => path != ControlPath.Hover || !ShowingStats),
-            new ControlEntry("Branch", layout => layout.Branch, ClickBranch, TooltipQuery, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("SelectAll", layout => layout.SelectAll, ClickSelectAll, TooltipSelectAll, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("Trim", layout => layout.Trim, ClickTrim, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("Clean", layout => layout.Clean, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("Simplify", layout => layout.Simplify, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("Flatten", layout => layout.Flatten, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("Reverse", layout => layout.Reverse, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("BranchStats", layout => layout.BranchStats, ClickBranchStats, TooltipBranchStats, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("CreateSet", layout => layout.CreateSet, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("Units", layout => layout.Units, ClickUnits, TooltipUnits, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
-            new ControlEntry("OutLabel", layout => layout.OutLabel, null, TooltipOutput, tooltip: ControlStep.Main),
-            new ControlEntry("OutItems", layout => layout.OutItems, ClickOutput, TooltipOutput, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => path == ControlPath.Tooltip || PanelOwner.CanOutputValues),
-            new ControlEntry("OutValues", layout => layout.OutValues, ClickOutput, TooltipOutput, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => path == ControlPath.Tooltip || PanelOwner.CanOutputValues),
-            new ControlEntry("Jump", _ => _jumpBounds, ClickJump, TooltipJump, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Close, ClickClose, TooltipClose, click: ControlStep.Header, hover: ControlStep.Header, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Display, ClickDisplay, TooltipDisplay, click: ControlStep.Header, hover: ControlStep.Header, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Reset, ClickReset, TooltipReset, click: ControlStep.BeforeTrack, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Resize, ClickResize, TooltipResize, click: ControlStep.BeforeTrack, tooltip: ControlStep.Main, cursor: Cursors.SizeNWSE),
+            new ControlEntry(layout => layout.Move, ClickMove, TooltipMove, click: ControlStep.Main, tooltip: ControlStep.Main, cursor: Cursors.SizeAll),
+            new ControlEntry(layout => RectangleF.Empty, ClickWarnings, TooltipWarnings, click: ControlStep.AfterStaleList, hover: ControlStep.Main, tooltip: ControlStep.Main, hit: point => _warningHits.Any(hit => hit.Bounds.Contains(point)), hoverRects: () => _warningHits.Select(hit => hit.Bounds)),
+            new ControlEntry(layout => layout.Preview, ClickPreview, TooltipPreview, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.SearchClear, ClickSearchClear, TooltipSearchClear, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => SearchClearVisible),
+            new ControlEntry(layout => layout.Filter, ClickFilter, TooltipFilter, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Search, ClickSearch, TooltipSearch, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.BranchClear, ClickBranchClear, TooltipBranchClear, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => BranchClearVisible),
+            new ControlEntry(layout => layout.Type, ClickType, TooltipQuery, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Sort, ClickSort, TooltipQuery, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => path != ControlPath.Hover || !ShowingStats),
+            new ControlEntry(layout => layout.Branch, ClickBranch, TooltipQuery, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.SelectAll, ClickSelectAll, TooltipSelectAll, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Trim, ClickTrim, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Clean, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Simplify, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Flatten, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Reverse, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.BranchStats, ClickBranchStats, TooltipBranchStats, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.CreateSet, ClickTree, TooltipTree, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Units, ClickUnits, TooltipUnits, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.OutLabel, null, TooltipOutput, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.OutItems, ClickOutput, TooltipOutput, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => path == ControlPath.Tooltip || PanelOwner.CanOutputValues),
+            new ControlEntry(layout => layout.OutValues, ClickOutput, TooltipOutput, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main, visible: path => path == ControlPath.Tooltip || PanelOwner.CanOutputValues),
+            new ControlEntry(_ => _jumpBounds, ClickJump, TooltipJump, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main),
             // Only the chip's × clears; its label explains what the × clears.
-            new ControlEntry("ClearFilters", _ => ClearFiltersHit, ClickClearFilters, TooltipClearFilters, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main,
+            new ControlEntry(_ => ClearFiltersHit, ClickClearFilters, TooltipClearFilters, click: ControlStep.Main, hover: ControlStep.Main, tooltip: ControlStep.Main,
                 tooltipHit: point => _clearFiltersBounds.Contains(point)),
-            new ControlEntry("Footer", layout => layout.Footer, null, TooltipFooter, tooltip: ControlStep.Main),
-            new ControlEntry("Restore", layout => layout.Restore, ClickRestore, TooltipRestore, click: ControlStep.Capsule, hover: ControlStep.Capsule, tooltip: ControlStep.Capsule)
+            new ControlEntry(layout => layout.Footer, null, TooltipFooter, tooltip: ControlStep.Main),
+            new ControlEntry(layout => layout.Restore, ClickRestore, TooltipRestore, click: ControlStep.Capsule, hover: ControlStep.Capsule, tooltip: ControlStep.Capsule)
         };
 
         private ControlEntry? ControlAt(ControlPath path, PointF point, ControlStep step)
@@ -166,7 +164,7 @@ namespace BetterGhPanel
         private GH_ObjectResponse? ClickResize(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             var point = e.CanvasLocation;
-            CancelTableFit();
+            PanelOwner.PauseTableFit();
             PanelOwner.RecordUndoEvent("Panel+ resize");
             _resizing = true; _dragStart = point; _startWidth = _layout.Panel.Width; _startHeight = _layout.Panel.Height;
             return GH_ObjectResponse.Capture;

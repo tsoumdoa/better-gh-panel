@@ -118,7 +118,7 @@ namespace BetterGhPanel.UI
             finally { g.Restore(state); }
         }
 
-        // A rectangle with rounded corners, shared by the Trim and set-count badges.
+        // A rectangle with rounded corners: badges, chips, the capsule and the copy glyph.
         internal static GraphicsPath PillPath(RectangleF bounds, float corner)
         {
             var shape = new GraphicsPath();

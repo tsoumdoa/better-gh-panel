@@ -37,18 +37,14 @@ namespace BetterGhPanel
             ReferenceEquals(_paintedCanvas, canvas) && RowsAreCurrent(PanelOwner.Session.Result) &&
             (border ? _paintedHeaderBorders : _paintedHeaders).TryGetValue(ColumnId(index), out var painted) && painted == HeaderTarget(index, border);
 
-        private bool _fitTablePending;
-        internal void RequestTableFit() => _fitTablePending = true;
-        internal void CancelTableFit() => _fitTablePending = false;
         private void FitTableOnPaint(Graphics g, PanelQueryResult result, Font font)
         {
-            if (!_fitTablePending || !TableVisible || !PanelOwner.Session.HasCurrentResult ||
+            if (!PanelOwner.TableFitPending || !TableVisible || !PanelOwner.Session.HasCurrentResult ||
                 !PanelOwner.TableSummariesCurrent) return;
             using var renderer = new CanvasRowRenderer(g, result.Snapshot.Rows.Count, PanelOwner.Session.Options.SortMode != PanelSortMode.SourceOrder);
             if (PanelOwner.CreateSetTree) SizeSetColumn(g, renderer, result);
             PrepareTable(g, result, font, renderer.GutterWidth);
             float desired = renderer.GutterWidth + _autoWidths.Values.Sum(width => Math.Min(PanelTableText.MaximumColumnWidth, width)) + 36;
-            _fitTablePending = false;
             PanelOwner.FitTableWidth(desired);
             Layout();
             _preservePaintedTargets = false;
@@ -570,8 +566,7 @@ namespace BetterGhPanel
             g.Restore(clip);
             DrawFrozenEdge(g, y);
             RequestVisibleTableGeometry(result, measurements, extras, Array.Empty<string>());
-            if (Count > _shown) { Fill(g, PanelTheme.Rgb(232, 236, 229), _track); Fill(g, PanelTheme.Rgb(153, 174, 156), Thumb()); }
-            if (_horizontalMaximum > 0) { Fill(g, PanelTheme.Rgb(232, 236, 229), _horizontalTrack); Fill(g, PanelTheme.Rgb(153, 174, 156), HorizontalThumb()); }
+            DrawScrollbars(g);
         }
 
         private void RequestVisibleTableGeometry(PanelQueryResult result, IReadOnlyList<int> data,

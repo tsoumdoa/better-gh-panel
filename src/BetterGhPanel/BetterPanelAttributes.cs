@@ -165,29 +165,22 @@ namespace BetterGhPanel
             canvas.Invalidate();
         }
 
+        // A document switch on this canvas already arrives as DocumentContextChanged(Unloaded),
+        // which clears the selection; only the canvas's disposal needs watching here.
         private void TrackSelectionCanvas(GH_Canvas canvas)
         {
             if (_selection.Count == 0) { DetachSelectionCanvas(); return; }
             if (ReferenceEquals(_selectionCanvas, canvas)) return;
             DetachSelectionCanvas();
             _selectionCanvas = canvas;
-            canvas.DocumentChanged += SelectionCanvasDocumentChanged;
             canvas.Disposed += SelectionCanvasDisposed;
         }
 
         private void DetachSelectionCanvas()
         {
             if (_selectionCanvas == null) return;
-            _selectionCanvas.DocumentChanged -= SelectionCanvasDocumentChanged;
             _selectionCanvas.Disposed -= SelectionCanvasDisposed;
             _selectionCanvas = null;
-        }
-
-        private void SelectionCanvasDocumentChanged(GH_Canvas canvas, GH_CanvasDocumentChangedEventArgs e)
-        {
-            if (ReferenceEquals(e.NewDocument, Owner.OnPingDocument())) return;
-            ClearRowSelection();
-            PanelOwner.ClearHighlight();
         }
 
         private void SelectionCanvasDisposed(object? sender, EventArgs e)
@@ -497,16 +490,10 @@ namespace BetterGhPanel
 
         private void RenderCapsule(GH_Canvas canvas, Graphics g, Font bold, Font small, StringFormat trim)
         {
-            using (var shape = new GraphicsPath())
+            using (var shape = TreeToolIcons.PillPath(_layout.Panel, 12))
             using (var fill = new SolidBrush(PanelTheme.Background))
             using (var border = new Pen(Selected ? Accent : PanelTheme.Rgb(164, 171, 164), Selected ? 1.5f : 1))
             {
-                const float corner = 12;
-                shape.AddArc(_layout.Panel.X, _layout.Panel.Y, corner, corner, 180, 90);
-                shape.AddArc(_layout.Panel.Right - corner, _layout.Panel.Y, corner, corner, 270, 90);
-                shape.AddArc(_layout.Panel.Right - corner, _layout.Panel.Bottom - corner, corner, corner, 0, 90);
-                shape.AddArc(_layout.Panel.X, _layout.Panel.Bottom - corner, corner, corner, 90, 90);
-                shape.CloseFigure();
                 g.FillPath(fill, shape);
                 g.DrawPath(border, shape);
             }
@@ -557,7 +544,6 @@ namespace BetterGhPanel
         {
             if (!_preservePaintedTargets) { _setHits.Clear(); _rowHits.Clear(); _branchHits.Clear(); _extraHits.Clear(); }
             var list = _list;
-            var track = _track;
             ref int offset = ref _offset;
             ref int shown = ref _shown;
             int firstShownItem = -1, lastShownItem = -1;
@@ -635,17 +621,13 @@ namespace BetterGhPanel
                         float height = grouped ? BranchHeight : RowHeight;
                         if (y + height > list.Bottom) break;
                         var emptyBounds = new RectangleF(list.X, y, list.Width, height);
-                        Fill(g, PanelTheme.Rgb(236, 241, 235), emptyBounds);
-                        if (grouped)
+                        if (grouped) DrawBranchHeading(g, result, emptyBounds, emptyPath, mono, small, trim);
+                        else
                         {
-                            var count = CanvasStatistics.BranchCount(result, emptyPath);
-                            float countWidth = Math.Min(list.Width / 2, g.MeasureString(count, small).Width + 6);
-                            Text(g, emptyPath, mono, Accent, new RectangleF(list.X + 6, y, list.Width - countWidth - 36, height), trim);
-                            Text(g, count, small, Muted, new RectangleF(list.Right - countWidth - 6, y, countWidth, height), trim);
+                            Fill(g, PanelTheme.Rgb(236, 241, 235), emptyBounds);
+                            rowRenderer.DrawCell(g, emptyPath, mono, Accent, new RectangleF(list.X + 6, y, list.Width - 12, height));
+                            DrawBranchExtras(g, result, emptyBounds, emptyPath, mono, small, trim, countText: CanvasStatistics.BranchCount(result, emptyPath));
                         }
-                        else rowRenderer.DrawCell(g, emptyPath, mono, Accent,
-                            new RectangleF(list.X + 6, y, list.Width - 12, height));
-                        DrawBranchExtras(g, result, emptyBounds, emptyPath, mono, small, trim, countText: CanvasStatistics.BranchCount(result, emptyPath));
                         shown++;
                         y += height;
                         previousPath = null;
@@ -656,15 +638,7 @@ namespace BetterGhPanel
                     if (grouped && dataRow.Path != previousPath)
                     {
                         if (y + BranchHeight + RowHeight > list.Bottom) break;
-                        var branchBounds = new RectangleF(list.X, y, list.Width, BranchHeight);
-                        Fill(g, PanelTheme.Rgb(236, 241, 235), branchBounds);
-                        var count = CanvasStatistics.BranchCount(result, dataRow.Path);
-                        float countWidth = Math.Min(list.Width / 2, g.MeasureString(count, small).Width + 6);
-
-                        Text(g, dataRow.Path, mono, Accent, new RectangleF(list.X + 6, y, list.Width - countWidth - 36, BranchHeight), trim);
-                        Text(g, count, small, Muted, new RectangleF(list.Right - countWidth - 6, y, countWidth, BranchHeight), trim);
-
-                        DrawBranchExtras(g, result, branchBounds, dataRow.Path, mono, small, trim, countText: count);
+                        DrawBranchHeading(g, result, new RectangleF(list.X, y, list.Width, BranchHeight), dataRow.Path, mono, small, trim);
                         y += BranchHeight;
                         previousPath = dataRow.Path;
                     }
@@ -702,11 +676,25 @@ namespace BetterGhPanel
             _lastShownItem = lastShownItem;
             PanelOwner.Session.RequestListGeometryMeasurements(result.Snapshot, measurements, pairedMeasurements);
 
-            if (Count > shown && !track.IsEmpty)
-            {
-                Fill(g, PanelTheme.Rgb(232, 236, 229), track);
-                Fill(g, PanelTheme.Rgb(153, 174, 156), Thumb());
-            }
+            DrawScrollbars(g);
+        }
+
+        // A list branch heading: a tinted band with the path, its item count on the right, and copy/warning extras.
+        private void DrawBranchHeading(Graphics g, PanelQueryResult result, RectangleF bounds, string path, Font mono, Font small, StringFormat trim)
+        {
+            Fill(g, PanelTheme.Rgb(236, 241, 235), bounds);
+            var count = CanvasStatistics.BranchCount(result, path);
+            float countWidth = Math.Min(bounds.Width / 2, g.MeasureString(count, small).Width + 6);
+            Text(g, path, mono, Accent, new RectangleF(bounds.X + 6, bounds.Y, bounds.Width - countWidth - 36, bounds.Height), trim);
+            Text(g, count, small, Muted, new RectangleF(bounds.Right - countWidth - 6, bounds.Y, countWidth, bounds.Height), trim);
+            DrawBranchExtras(g, result, bounds, path, mono, small, trim, countText: count);
+        }
+
+        // The vertical track and thumb when rows overflow, and the table's horizontal ones.
+        private void DrawScrollbars(Graphics g)
+        {
+            if (Count > _shown && !_track.IsEmpty) { Fill(g, PanelTheme.Rgb(232, 236, 229), _track); Fill(g, PanelTheme.Rgb(153, 174, 156), Thumb()); }
+            if (TableVisible && _horizontalMaximum > 0) { Fill(g, PanelTheme.Rgb(232, 236, 229), _horizontalTrack); Fill(g, PanelTheme.Rgb(153, 174, 156), HorizontalThumb()); }
         }
 
         private string EmptyTreeMessage() => PanelOwner.CleanedEmptyBranches > 0
@@ -914,13 +902,7 @@ namespace BetterGhPanel
         {
             var bounds = RectangleF.Union(_layout.OutItems, _layout.OutValues);
             bounds.Height -= 1;
-            const float corner = 6;
-            using var shape = new GraphicsPath();
-            shape.AddArc(bounds.X, bounds.Y, corner, corner, 180, 90);
-            shape.AddArc(bounds.Right - corner, bounds.Y, corner, corner, 270, 90);
-            shape.AddArc(bounds.Right - corner, bounds.Bottom - corner, corner, corner, 0, 90);
-            shape.AddArc(bounds.X, bounds.Bottom - corner, corner, corner, 90, 90);
-            shape.CloseFigure();
+            using var shape = TreeToolIcons.PillPath(bounds, 6);
             var state = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.SetClip(shape, CombineMode.Intersect);
@@ -1121,6 +1103,11 @@ namespace BetterGhPanel
         private bool RowsAreCurrent(PanelQueryResult result) => PaintedViewIsCurrent() &&
             ReferenceEquals(_paintedResult, result) && ResultIsCurrent(result);
 
+        // Rows painted for an older result or view: a gesture there is consumed
+        // instead of acting on whatever row now sits under the pointer.
+        private bool StaleRowsAt(PointF point) => !RowsAreCurrent(PanelOwner.Session.Result) &&
+            (_list.Contains(point) || _staleList.Contains(point) || _staleRowMenu.Contains(point));
+
         private bool TargetPainted(Graphics graphics, RectangleF bounds)
         {
             // Offscreen pixels need no paint, but the entire visible portion must
@@ -1177,8 +1164,9 @@ namespace BetterGhPanel
                 else if (MenuContains(e.CanvasLocation) ||
                     e.CanvasLocation.X > _layout.Panel.Left + 12 && e.CanvasLocation.X < _layout.Panel.Right - 12) FocusPanel(sender);
             }
-            if (_menu.Kind == CanvasMenuKind.None && _rowMenuResult == null && !RowsAreCurrent(PanelOwner.Session.Result) &&
-                (_list.Contains(e.CanvasLocation) || _staleList.Contains(e.CanvasLocation) || _staleRowMenu.Contains(e.CanvasLocation)))
+            // Every later row path below runs with both menus closed, so this one
+            // check covers them; nothing in between can change the result or view.
+            if (_menu.Kind == CanvasMenuKind.None && _rowMenuResult == null && StaleRowsAt(e.CanvasLocation))
             {
                 if (e.Button == MouseButtons.Right) _rowContextHandled = true;
                 sender.Invalidate();
@@ -1223,11 +1211,10 @@ namespace BetterGhPanel
                 PanelRowAction? action = index >= 0 && index < _rowMenuActions.Length ? _rowMenuActions[index].Action : (PanelRowAction?)null;
                 string? disabled = index >= 0 && index < _rowMenuActions.Length ? _rowMenuActions[index].DisabledReason : null;
                 if (disabled != null) return GH_ObjectResponse.Handled; // Greyed-out actions keep the menu open.
-                bool current = RowsAreCurrent(menuResult);
                 CloseRowMenu();
                 SuppressTrailingDoubleClick();
                 InvalidatePaintedHits();
-                if (current && action.HasValue) ChooseRowAction(action.Value, menuResult, sender);
+                if (action.HasValue) ChooseRowAction(action.Value, menuResult, sender);
                 sender.Invalidate();
                 return GH_ObjectResponse.Handled;
             }
@@ -1265,8 +1252,7 @@ namespace BetterGhPanel
             // Close/Display precede split controls.
             if (ControlClick(ControlStep.Header, sender, e, out var headerResponse)) return headerResponse;
             if (HandleSplitClick(sender, e)) return GH_ObjectResponse.Handled;
-            if (ControlClick(ControlStep.BeforeDetails, sender, e, out var resetResponse)) return resetResponse;
-            if (ControlClick(ControlStep.BeforeTrack, sender, e, out var resizeResponse)) return resizeResponse;
+            if (ControlClick(ControlStep.BeforeTrack, sender, e, out var resetResponse)) return resetResponse;
             if (_horizontalMaximum > 0 && _horizontalTrackHit.Contains(point))
             {
                 var thumb = HorizontalThumb();
@@ -1283,12 +1269,6 @@ namespace BetterGhPanel
             }
             if (ControlClick(ControlStep.Main, sender, e, out var controlResponse)) return controlResponse;
             var currentResult = PanelOwner.Session.Result;
-            if (_list.Contains(point) && !RowsAreCurrent(currentResult))
-            {
-                _rowHits.Clear();
-                sender.Invalidate();
-                return GH_ObjectResponse.Handled;
-            }
             if (ControlClick(ControlStep.AfterStaleList, sender, e, out var warningResponse)) return warningResponse;
             foreach (var hit in _branchHits)
                 if (hit.Bounds.Contains(point))
@@ -1716,11 +1696,10 @@ namespace BetterGhPanel
             if (border >= 0) { _resizingColumn = null; PanelOwner.SetColumnWidth(ColumnId(border), null); _autoWidths.Remove(ColumnId(border)); sender.Invalidate(); return GH_ObjectResponse.Handled; }
             if (_tableHeader.Contains(e.CanvasLocation)) return GH_ObjectResponse.Handled;
             if (_rowMenuResult != null || _menu.Kind != CanvasMenuKind.None) return GH_ObjectResponse.Handled;
-            bool current = RowsAreCurrent(PanelOwner.Session.Result);
-            if (_list.Contains(e.CanvasLocation) || !current && (_staleList.Contains(e.CanvasLocation) || _staleRowMenu.Contains(e.CanvasLocation)))
+            if (StaleRowsAt(e.CanvasLocation)) return GH_ObjectResponse.Handled;
+            if (_list.Contains(e.CanvasLocation))
             {
                 // The first click already selected the row or heading; only empty list space clears.
-                if (!current) return GH_ObjectResponse.Handled;
                 if (_branchHits.Any(hit => hit.Bounds.Contains(e.CanvasLocation)) || _rowHits.Any(hit => hit.Bounds.Contains(e.CanvasLocation)))
                 { _activeTableColumn = CellColumnAt(e.CanvasLocation); sender.Invalidate(); }
                 else if (_paintedListBackground && !_extraHits.Any(bounds => bounds.Contains(e.CanvasLocation))) ClearRowSelection(sender);
@@ -1739,8 +1718,7 @@ namespace BetterGhPanel
             if (MenuContains(point)) { MenuTooltip(point, e); return; }
             base.SetupTooltip(point, e);
             if (_menu.Kind == CanvasMenuKind.None && _rowMenuResult == null && SplitTooltip(point, e)) return;
-            if (!PanelOwner.PanelMinimized && _menu.Kind == CanvasMenuKind.None && _rowMenuResult == null && !RowsAreCurrent(PanelOwner.Session.Result) &&
-                (_list.Contains(point) || _staleList.Contains(point) || _staleRowMenu.Contains(point))) return;
+            if (!PanelOwner.PanelMinimized && _menu.Kind == CanvasMenuKind.None && _rowMenuResult == null && StaleRowsAt(point)) return;
             if (!PanelOwner.PanelMinimized && _menu.Kind == CanvasMenuKind.None && _rowMenuResult == null && SetCountTooltip(point, e)) return;
             if (PanelOwner.PanelMinimized)
             {
@@ -1750,8 +1728,6 @@ namespace BetterGhPanel
                 e.Description = "Click the window icon to reopen the " + PanelOwner.CanvasDisplay + " panel exactly as you left it.";
                 return;
             }
-            if (ControlTooltip(point, e, ControlStep.BeforeMenu)) return;
-            if (ControlTooltip(point, e, ControlStep.BeforeRowActions)) return;
             if (ControlTooltip(point, e, ControlStep.Main)) return;
             if (RowsAreCurrent(PanelOwner.Session.Result))
             {

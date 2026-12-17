@@ -43,14 +43,8 @@ namespace BetterGhPanel
             if (!copy.IsEmpty && TargetPainted(graphics, copy))
             {
                 using var pen = new Pen(Accent, 1);
-                using var back = new System.Drawing.Drawing2D.GraphicsPath();
-                using var front = new System.Drawing.Drawing2D.GraphicsPath();
-                void Square(System.Drawing.Drawing2D.GraphicsPath shape, float left, float top)
-                {
-                    shape.AddArc(left, top, 2, 2, 180, 90); shape.AddArc(left + 6, top, 2, 2, 270, 90);
-                    shape.AddArc(left + 6, top + 6, 2, 2, 0, 90); shape.AddArc(left, top + 6, 2, 2, 90, 90); shape.CloseFigure();
-                }
-                Square(back, x + 5, bounds.Y + 3); Square(front, x + 2, bounds.Y + 6);
+                using var back = TreeToolIcons.PillPath(new RectangleF(x + 5, bounds.Y + 3, 8, 8), 2);
+                using var front = TreeToolIcons.PillPath(new RectangleF(x + 2, bounds.Y + 6, 8, 8), 2);
                 graphics.DrawPath(pen, back);
                 using var brush = new SolidBrush(PanelTheme.Rgb(236, 241, 235));
                 graphics.FillPath(brush, front); graphics.DrawPath(pen, front);

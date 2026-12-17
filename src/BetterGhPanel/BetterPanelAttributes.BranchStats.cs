@@ -98,12 +98,7 @@ namespace BetterGhPanel
                 }
             }
             finally { g.Restore(state); }
-            if (Count > _shown && !_track.IsEmpty)
-            {
-                Fill(g, PanelTheme.Rgb(232, 236, 229), _track);
-                Fill(g, PanelTheme.Rgb(153, 174, 156), Thumb());
-            }
-            if (TableVisible && _horizontalMaximum > 0) { Fill(g, PanelTheme.Rgb(232, 236, 229), _horizontalTrack); Fill(g, PanelTheme.Rgb(153, 174, 156), HorizontalThumb()); }
+            DrawScrollbars(g);
         }
     }
 }
