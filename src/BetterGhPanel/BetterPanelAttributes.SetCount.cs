@@ -60,7 +60,7 @@ namespace BetterGhPanel
 
         private bool SetCountTooltip(PointF point, GH_TooltipDisplayEventArgs e)
         {
-            if (!RowsAreCurrent(PanelOwner.Session.Result)) return false;
+            // SetupTooltip has already returned for stale rows, and painted badges lie inside the list.
             foreach (var hit in _setHits)
             {
                 if (!hit.Bounds.Contains(point)) continue;

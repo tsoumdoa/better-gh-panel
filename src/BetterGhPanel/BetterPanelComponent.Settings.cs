@@ -101,18 +101,29 @@ namespace BetterGhPanel
                 SetPreviewSetting<bool?>("colour categories", _pairedCategoriesEnabled, enabled, (c, v) => c._pairedCategoriesEnabled = v);
         }
         internal void SetReversePalette(bool value) => SetPreviewSetting("reverse palette", ReversePalette, value, (c, v) => c.ReversePalette = v);
-        private void SetPreviewSetting<T>(string name, T before, T after, Action<BetterPanelComponent, T> apply, bool refreshPreview = true)
-        {
-            if (EqualityComparer<T>.Default.Equals(before, after)) return;
-            void Apply(BetterPanelComponent component, T value)
+        private void SetPreviewSetting<T>(string name, T before, T after, Action<BetterPanelComponent, T> apply, bool refreshPreview = true) =>
+            ChangeSetting(name, before, after, (component, value) =>
             {
                 apply(component, value);
                 if (refreshPreview) (component.Attributes as BetterPanelAttributes)?.OnQueryCompleted();
                 component.OnPingDocument()?.Modified();
                 Instances.ActiveCanvas?.Invalidate();
-            }
-            RecordUndoEvent("Panel+ " + name, new PanelUndo<T>(InstanceGuid, before, after, Apply));
-            Apply(this, after);
+            });
+
+        // A view-only change with its own undo record: undo and redo re-apply it
+        // without reloading the component or discarding its selection.
+        private void ChangeSetting<T>(string name, T before, T after, Action<BetterPanelComponent, T> apply)
+        {
+            if (EqualityComparer<T>.Default.Equals(before, after)) return;
+            RecordUndoEvent("Panel+ " + name, new PanelUndo<T>(InstanceGuid, before, after, apply));
+            apply(this, after);
+        }
+
+        private void LayoutChanged()
+        {
+            Attributes.ExpireLayout();
+            OnPingDocument()?.Modified();
+            Instances.ActiveCanvas?.Invalidate();
         }
         internal string PreviewStatus => PreviewHiddenReason ?? _highlight.Status;
         // Grasshopper skips this component's drawing in these states, so say why nothing appears.
@@ -138,8 +149,15 @@ namespace BetterGhPanel
             internal bool Fit;
             internal TableViewState(bool split, float scale, bool fit = false) { Split = split; Scale = scale; Fit = fit; }
         }
+        // The table view still waiting for its one-time width fit at the next paint.
         private TableViewState? _fittingTableState;
         private bool _tableWidthFitted;
+        internal bool TableFitPending => _fittingTableState != null;
+        internal void CancelTableFit()
+        {
+            if (_fittingTableState != null) _fittingTableState.Fit = false;
+            _fittingTableState = null;
+        }
         internal void FitTableWidth(float desired)
         {
             TableWidthScale = Math.Max(1, Math.Min(2, desired / CanvasWidth));
@@ -152,14 +170,9 @@ namespace BetterGhPanel
         private void RestoreTableView(TableViewState state)
         {
             _fittingTableState = null;
-            (Attributes as BetterPanelAttributes)?.CancelTableFit();
             TableWidthScale = state.Scale;
             ApplyPanelSplit(state.Split);
-            if (state.Split && state.Fit)
-            {
-                _fittingTableState = state;
-                (Attributes as BetterPanelAttributes)?.RequestTableFit();
-            }
+            if (state.Split && state.Fit) _fittingTableState = state;
         }
         internal int TrimDepth { get; private set; }
         internal bool FlattenTree { get; private set; }
@@ -191,9 +204,7 @@ namespace BetterGhPanel
         {
             if (!FormulaEditing) return;
             _formulaPreview = PanelFormula.NormalizeSetting(formula);
-            var options = Session.Options;
-            options.Formula = _formulaPreview;
-            Session.UpdateQuery(options);
+            Session.UpdateQuery(Session.Options);
         }
 
         internal void EndFormulaEdit(PanelFormula? accepted, bool commit)
@@ -210,9 +221,7 @@ namespace BetterGhPanel
                 Formula = accepted;
                 CancelPendingCopy();
                 RefreshFormulaItems();
-                var options = Session.Options;
-                options.Formula = Formula;
-                Session.UpdateQuery(options);
+                Session.UpdateQuery(Session.Options);
             }
             else Session.UpdateQuery(original);
             // Keep the guard through query restoration/update, then publish a
@@ -228,10 +237,8 @@ namespace BetterGhPanel
             Formula = null;
             CancelPendingCopy();
             RefreshFormulaItems();
-            var options = Session.Options;
-            options.Formula = Formula;
             _restoringView = true;
-            try { Session.UpdateQuery(options); }
+            try { Session.UpdateQuery(Session.Options); }
             finally { _restoringView = false; }
             OnPingDocument()?.Modified();
             if (!Session.IsBusy) ScheduleOutput();
@@ -257,7 +264,7 @@ namespace BetterGhPanel
             (Attributes as BetterPanelAttributes)?.ResetViewState();
             RowSelection.Clear();
             var previousResult = Session.Result;
-            var options = new PanelQueryOptions { DecimalPlaces = DecimalPlaces, RoundUpFactor = RoundUpFactor, Formula = Formula };
+            var options = new PanelQueryOptions();
             if (!CanOutputValuesFor(CreateSetTree, options)) OutputValues = PanelOutputValues.Items;
             Session.UpdateQuery(WithCurrentColumnSort(options));
             if (ReferenceEquals(previousResult, Session.Result)) (Attributes as BetterPanelAttributes)?.OnQueryCompleted();
@@ -273,20 +280,7 @@ namespace BetterGhPanel
             Instances.ActiveCanvas?.Invalidate();
         }
 
-        internal void SetShowItemOrder(bool show)
-        {
-            if (ShowItemOrder == show) return;
-            RecordUndoEvent("Panel+ item order", new PanelUndo<bool>(InstanceGuid, ShowItemOrder, show, (component, value) => component.ApplyShowItemOrder(value)));
-            ApplyShowItemOrder(show);
-        }
-
-        private void ApplyShowItemOrder(bool show)
-        {
-            ShowItemOrder = show;
-            (Attributes as BetterPanelAttributes)?.OnQueryCompleted();
-            OnPingDocument()?.Modified();
-            Instances.ActiveCanvas?.Invalidate();
-        }
+        internal void SetShowItemOrder(bool show) => SetPreviewSetting("item order", ShowItemOrder, show, (c, v) => c.ShowItemOrder = v);
 
         private sealed class PanelUndo<T> : GH_UndoAction
         {
@@ -382,14 +376,10 @@ namespace BetterGhPanel
         internal void SetCanvasSize(float width, float height)
         {
             (Attributes as BetterPanelAttributes)?.InvalidatePaintedHits();
-            (Attributes as BetterPanelAttributes)?.CancelTableFit();
-            if (_fittingTableState != null) _fittingTableState.Fit = false;
-            _fittingTableState = null;
+            CancelTableFit();
             CanvasWidth = CanvasPanelSize.Width(width);
             CanvasHeight = CanvasPanelSize.Height(height);
-            Attributes.ExpireLayout();
-            OnPingDocument()?.Modified();
-            Instances.ActiveCanvas?.Invalidate();
+            LayoutChanged();
         }
 
         internal void SetTreeTools(int trimDepth, bool flatten, bool reverse, bool simplify, bool createSet, bool clean, bool? byPaired = null)
@@ -450,19 +440,14 @@ namespace BetterGhPanel
             RecordUndoEvent("Panel+ full/half");
             CanvasTextInput.CloseActive();
             CanvasDisplay = display;
-            Attributes.ExpireLayout();
-            OnPingDocument()?.Modified();
-            Instances.ActiveCanvas?.Invalidate();
+            LayoutChanged();
         }
 
         internal void SetPanelMinimized(bool minimized)
         {
-            if (PanelMinimized == minimized) return;
             // A generic component undo reloads the data and clears transient row
             // state. This action changes presentation only, including on undo.
-            RecordUndoEvent(minimized ? "Panel+ minimize" : "Panel+ restore",
-                new PanelUndo<bool>(InstanceGuid, PanelMinimized, minimized, (component, value) => component.ApplyPanelMinimized(value)));
-            ApplyPanelMinimized(minimized);
+            ChangeSetting(minimized ? "minimize" : "restore", PanelMinimized, minimized, (component, value) => component.ApplyPanelMinimized(value));
         }
 
         internal readonly System.Collections.Generic.Dictionary<Guid, float> ColumnWidths = new System.Collections.Generic.Dictionary<Guid, float>();
@@ -528,10 +513,7 @@ namespace BetterGhPanel
         {
             if (HeaderInput?.InstanceGuid == id) return;
             var before = ColumnWidths.TryGetValue(id, out float value) ? (float?)value : null;
-            if (before == width) return;
-            RecordUndoEvent("Panel+ Column width", new PanelUndo<float?>(InstanceGuid, before, width,
-                (component, next) => component.ApplyColumnWidth(id, next)));
-            ApplyColumnWidth(id, width);
+            ChangeSetting("Column width", before, width, (component, next) => component.ApplyColumnWidth(id, next));
         }
         private void ApplyColumnWidth(Guid id, float? width)
         {
@@ -562,9 +544,7 @@ namespace BetterGhPanel
             if (PanelSplit == split || split && !CanSplit) return;
             var before = new TableViewState(PanelSplit, TableWidthScale);
             var after = new TableViewState(split, TableWidthScale, split && !_tableWidthFitted && TableWidthScale == 2); // fit once; later toggles keep the chosen width
-            RecordUndoEvent("Panel+ Table view", new PanelUndo<TableViewState>(InstanceGuid, before, after,
-                (component, state) => component.RestoreTableView(state)));
-            RestoreTableView(after);
+            ChangeSetting("Table view", before, after, (component, state) => component.RestoreTableView(state));
         }
 
         private void ApplyPanelSplit(bool split)
@@ -588,9 +568,7 @@ namespace BetterGhPanel
             }
             ConfigureColumnGeometry();
             RefreshTableSource();
-            Attributes.ExpireLayout();
-            OnPingDocument()?.Modified();
-            Instances.ActiveCanvas?.Invalidate();
+            LayoutChanged();
         }
 
         private static bool HasGeometry(PanelSnapshot snapshot) =>
@@ -602,9 +580,7 @@ namespace BetterGhPanel
             (Attributes as BetterPanelAttributes)?.ClosePresentationControls();
             PanelMinimized = minimized;
             if (PanelSplit) RefreshTableSource();
-            Attributes.ExpireLayout();
-            OnPingDocument()?.Modified();
-            Instances.ActiveCanvas?.Invalidate();
+            LayoutChanged();
         }
 
         internal void SetUnits(PanelUnitConversion conversion, int decimals, double? roundUpFactor = null)
@@ -704,32 +680,17 @@ namespace BetterGhPanel
             return success;
         }
 
-        // Also usable without Grasshopper's parameter/plugin loader.
-        internal bool ReadTreeTools(GH_IReader reader)
+        private static bool ReadBool(GH_IReader reader, string key, bool value = false)
         {
-            int trimDepth = 0;
-            bool flatten = false, reverse = false, simplify = false, createSet = false;
-            reader.TryGetInt32("PanelTrimDepth", ref trimDepth);
-            reader.TryGetBoolean("PanelFlatten", ref flatten);
-            reader.TryGetBoolean("PanelReverse", ref reverse);
-            reader.TryGetBoolean("PanelSimplify", ref simplify);
-            bool clean = false;
-            reader.TryGetBoolean("PanelClean", ref clean);
-            reader.TryGetBoolean("PanelCreateSet", ref createSet);
-            bool branchStats = false; int statKinds = (int)PanelBranchStats.Default;
-            reader.TryGetBoolean("PanelBranchStats", ref branchStats);
-            bool groupByPaired = false;
-            reader.TryGetBoolean("PanelGroupByPaired", ref groupByPaired);
-            reader.TryGetInt32("PanelStatKinds", ref statKinds);
-            BranchStatsTree = branchStats; StatKinds = PanelBranchStats.Normalize((PanelStatKinds)statKinds);
-            TrimDepth = Math.Max(0, trimDepth);
-            FlattenTree = flatten;
-            ReverseTree = reverse;
-            SimplifyTree = simplify;
-            CleanTree = clean;
-            CreateSetTree = createSet && !BranchStatsTree;
-            GroupByPaired = groupByPaired && (CreateSetTree || BranchStatsTree);
-            return createSet;
+            reader.TryGetBoolean(key, ref value);
+            return value;
+        }
+
+        // A missing key reads as `value`; an undefined number falls back.
+        private static T ReadEnum<T>(GH_IReader reader, string key, T fallback, int value = 0) where T : struct, Enum
+        {
+            reader.TryGetInt32(key, ref value);
+            return Enum.IsDefined(typeof(T), value) ? (T)Enum.ToObject(typeof(T), value) : fallback;
         }
 
         public override bool Read(GH_IReader reader)
@@ -751,18 +712,11 @@ namespace BetterGhPanel
             (Attributes as BetterPanelAttributes)?.ResetViewState();
             RowSelection.Clear();
             var search = ""; var type = ""; var branch = "";
-            var prefix = false; var invalid = false; var sort = 0; var size = 1; var searchMode = 0;
+            var size = 1;
             reader.TryGetString("PanelSearch", ref search);
-            reader.TryGetInt32("PanelSearchMode", ref searchMode);
-            bool searchPaired = false;
-            reader.TryGetBoolean("PanelSearchPaired", ref searchPaired);
-            bool displayFilterValue = false;
-            reader.TryGetBoolean("PanelDisplayFilterValue", ref displayFilterValue);
+            var searchMode = ReadEnum(reader, "PanelSearchMode", PanelSearchMode.Text);
             reader.TryGetString("PanelType", ref type);
             reader.TryGetString("PanelBranch", ref branch);
-            reader.TryGetBoolean("PanelPrefix", ref prefix);
-            reader.TryGetBoolean("PanelInvalid", ref invalid);
-            reader.TryGetInt32("PanelSort", ref sort);
             Guid sortColumn = Guid.Empty;
             reader.TryGetGuid("PanelSortColumn", ref sortColumn);
             _sortInputIndex = -1;
@@ -773,13 +727,13 @@ namespace BetterGhPanel
                 Search = search,
                 SortColumn = sortColumn,
                 TypeName = string.IsNullOrEmpty(type) ? null : type,
-                DisplayFilterValue = displayFilterValue && searchMode >= (int)PanelSearchMode.Value && Enum.IsDefined(typeof(PanelSearchMode), searchMode),
-                SearchMode = Enum.IsDefined(typeof(PanelSearchMode), searchMode) ? (PanelSearchMode)searchMode : PanelSearchMode.Text,
-                SearchPaired = searchPaired,
+                DisplayFilterValue = ReadBool(reader, "PanelDisplayFilterValue") && searchMode >= PanelSearchMode.Value,
+                SearchMode = searchMode,
+                SearchPaired = ReadBool(reader, "PanelSearchPaired"),
                 BranchPath = string.IsNullOrEmpty(branch) ? null : branch,
-                BranchPrefix = prefix,
-                OnlyInvalid = invalid,
-                SortMode = Enum.IsDefined(typeof(PanelSortMode), sort) ? (PanelSortMode)sort : PanelSortMode.SourceOrder
+                BranchPrefix = ReadBool(reader, "PanelPrefix"),
+                OnlyInvalid = ReadBool(reader, "PanelInvalid"),
+                SortMode = ReadEnum(reader, "PanelSort", PanelSortMode.SourceOrder)
             };
             size = Math.Max(0, Math.Min(CanvasPanelSize.PresetNames.Length - 1, size));
             float width = hasLegacySize ? CanvasPanelSize.PresetWidth(size) : CanvasPanelSize.DefaultWidth;
@@ -792,63 +746,47 @@ namespace BetterGhPanel
             reader.TryGetSingle("PanelTableWidthScale", ref tableScale);
             TableWidthScale = float.IsNaN(tableScale) || float.IsInfinity(tableScale) ? 2 : Math.Max(1, Math.Min(2, tableScale));
             _fittingTableState = null;
-            (Attributes as BetterPanelAttributes)?.CancelTableFit();
-            int display = 0;
-            reader.TryGetInt32("PanelDisplay", ref display);
-            CanvasDisplay = Enum.IsDefined(typeof(CanvasPanelDisplay), display)
-                ? (CanvasPanelDisplay)display : CanvasPanelDisplay.Full;
-            bool minimized = false;
-            reader.TryGetBoolean("PanelMinimized", ref minimized);
-            PanelMinimized = minimized;
-            bool split = false;
-            reader.TryGetBoolean("PanelSplit", ref split);
-            PanelSplit = split;
-            int previewMode = 0;
-            reader.TryGetInt32("PanelPreviewMode", ref previewMode);
-            PreviewMode = Enum.IsDefined(typeof(PanelPreviewMode), previewMode)
-                ? (PanelPreviewMode)previewMode : PanelPreviewMode.Selected;
+            CanvasDisplay = ReadEnum(reader, "PanelDisplay", CanvasPanelDisplay.Full);
+            PanelMinimized = ReadBool(reader, "PanelMinimized");
+            PanelSplit = ReadBool(reader, "PanelSplit");
+            PreviewMode = ReadEnum(reader, "PanelPreviewMode", PanelPreviewMode.Selected);
             int noMatchStyle = 0;
             NoMatchStyle = PanelPreviewValues.RestoreNoMatchStyle(reader.TryGetInt32("PanelNoMatchStyle", ref noMatchStyle) ? (int?)noMatchStyle : null);
             _highlight.SetNoMatchStyle(NoMatchStyle);
-            bool showOrder = false;
-            reader.TryGetBoolean("PanelShowItemOrder", ref showOrder);
-            ShowItemOrder = showOrder;
-            bool showAllDots = false;
-            reader.TryGetBoolean("PanelShowAllDots", ref showAllDots);
-            ShowAllDots = showAllDots;
-            bool showValues = false, reversePalette = false;
-            int dotPlacement = 0, valuePalette = 0, dotSize = (int)PanelDotSize.Medium, previewLimit = 5000;
-            reader.TryGetInt32("PanelDotSize", ref dotSize);
+            ShowItemOrder = ReadBool(reader, "PanelShowItemOrder");
+            ShowAllDots = ReadBool(reader, "PanelShowAllDots");
+            int previewLimit = 5000;
             reader.TryGetInt32("PanelPreviewLimit", ref previewLimit);
-            DotSize = Enum.IsDefined(typeof(PanelDotSize), dotSize) ? (PanelDotSize)dotSize : PanelDotSize.Medium;
-            bool hideOccludedDots = true;
-            reader.TryGetBoolean("PanelHideOccludedDots", ref hideOccludedDots);
-            HideOccludedDots = hideOccludedDots;
+            DotSize = ReadEnum(reader, "PanelDotSize", PanelDotSize.Medium, (int)PanelDotSize.Medium);
+            HideOccludedDots = ReadBool(reader, "PanelHideOccludedDots", true);
             PreviewLimit = PanelDotSettings.ValidLimit(previewLimit) ? previewLimit : 5000;
-            reader.TryGetBoolean("PanelShowValues", ref showValues);
-            reader.TryGetBoolean("PanelReversePalette", ref reversePalette);
-            reader.TryGetInt32("PanelDotPlacement", ref dotPlacement);
-            reader.TryGetInt32("PanelValuePalette", ref valuePalette);
-            int labelSource = showValues ? (int)PanelLabelSource.Data : (int)PanelLabelSource.Off;
-            reader.TryGetInt32("PanelLabelSource", ref labelSource);
-            LabelSource = Enum.IsDefined(typeof(PanelLabelSource), labelSource) ? (PanelLabelSource)labelSource : PanelLabelSource.Off;
-            bool colourByPaired = false;
-            reader.TryGetBoolean("PanelColourByPaired", ref colourByPaired);
-            ColourByPaired = colourByPaired;
+            // Without PanelLabelSource, the older PanelShowValues Boolean decides.
+            LabelSource = ReadEnum(reader, "PanelLabelSource", PanelLabelSource.Off,
+                ReadBool(reader, "PanelShowValues") ? (int)PanelLabelSource.Data : (int)PanelLabelSource.Off);
+            ColourByPaired = ReadBool(reader, "PanelColourByPaired");
             bool categoriesEnabled = false;
             _pairedCategoriesEnabled = reader.TryGetBoolean("PanelPairedCategoriesEnabled", ref categoriesEnabled) ? (bool?)categoriesEnabled : null;
-            ReversePalette = reversePalette;
-            DotPlacement = Enum.IsDefined(typeof(PanelDotPlacement), dotPlacement) ? (PanelDotPlacement)dotPlacement : PanelDotPlacement.Centre;
-            ValuePalette = Enum.IsDefined(typeof(PanelValuePalette), valuePalette) ? (PanelValuePalette)valuePalette : PanelValuePalette.Off;
-            bool createSet = ReadTreeTools(reader);
-            int outputValues = createSet ? (int)PanelOutputValues.Values : (int)PanelOutputValues.Items;
-            reader.TryGetInt32("PanelOutputValues", ref outputValues);
-            OutputValues = Enum.IsDefined(typeof(PanelOutputValues), outputValues) ? (PanelOutputValues)outputValues : PanelOutputValues.Items;
-            int conversion = 0, decimals = PanelUnits.AutomaticDecimals;
-            reader.TryGetInt32("PanelUnitConversion", ref conversion);
+            ReversePalette = ReadBool(reader, "PanelReversePalette");
+            DotPlacement = ReadEnum(reader, "PanelDotPlacement", PanelDotPlacement.Centre);
+            ValuePalette = ReadEnum(reader, "PanelValuePalette", PanelValuePalette.Off);
+            int trimDepth = 0, statKinds = (int)PanelBranchStats.Default;
+            reader.TryGetInt32("PanelTrimDepth", ref trimDepth);
+            reader.TryGetInt32("PanelStatKinds", ref statKinds);
+            bool createSet = ReadBool(reader, "PanelCreateSet");
+            BranchStatsTree = ReadBool(reader, "PanelBranchStats"); StatKinds = PanelBranchStats.Normalize((PanelStatKinds)statKinds);
+            TrimDepth = Math.Max(0, trimDepth);
+            FlattenTree = ReadBool(reader, "PanelFlatten");
+            ReverseTree = ReadBool(reader, "PanelReverse");
+            SimplifyTree = ReadBool(reader, "PanelSimplify");
+            CleanTree = ReadBool(reader, "PanelClean");
+            CreateSetTree = createSet && !BranchStatsTree;
+            GroupByPaired = ReadBool(reader, "PanelGroupByPaired") && (CreateSetTree || BranchStatsTree);
+            // Without PanelOutputValues, a saved set sends values.
+            OutputValues = ReadEnum(reader, "PanelOutputValues", PanelOutputValues.Items,
+                createSet ? (int)PanelOutputValues.Values : (int)PanelOutputValues.Items);
+            int decimals = PanelUnits.AutomaticDecimals;
             reader.TryGetInt32("PanelDecimalPlaces", ref decimals);
-            UnitConversion = Enum.IsDefined(typeof(PanelUnitConversion), conversion)
-                ? (PanelUnitConversion)conversion : PanelUnitConversion.None;
+            UnitConversion = ReadEnum(reader, "PanelUnitConversion", PanelUnitConversion.None);
             DecimalPlaces = Math.Max(PanelUnits.AutomaticDecimals, Math.Min(PanelUnits.MaximumDecimals, decimals));
             double roundUpFactor = 0;
             reader.TryGetDouble("PanelRoundUpFactor", ref roundUpFactor);
@@ -859,12 +797,7 @@ namespace BetterGhPanel
             Formula = PanelFormula.NormalizeSetting(formula);
             FormulaEditing = false;
             _formulaPreview = null;
-            int outputScope = 0;
-            reader.TryGetInt32("PanelOutputScope", ref outputScope);
-            OutputScope = Enum.IsDefined(typeof(PanelOutputScope), outputScope) ? (PanelOutputScope)outputScope : PanelOutputScope.Filtered;
-            _savedOptions.DecimalPlaces = DecimalPlaces;
-            _savedOptions.RoundUpFactor = RoundUpFactor;
-            _savedOptions.Formula = Formula;
+            OutputScope = ReadEnum(reader, "PanelOutputScope", PanelOutputScope.Filtered);
             if (!CanOutputValuesFor(CreateSetTree, _savedOptions)) OutputValues = PanelOutputValues.Items;
             var parameters = UpgradeLegacyOutputParameters(reader);
             if (!parameters.ChunkExists("ParameterData") && !parameters.ChunkExists("ParamTypeData"))
@@ -951,9 +884,8 @@ namespace BetterGhPanel
         internal PanelOutputValues OutputValues { get; private set; }
         internal void SetOutputValues(PanelOutputValues values)
         {
-            if (!Enum.IsDefined(typeof(PanelOutputValues), values) || OutputValues == values) return;
-            RecordUndoEvent("Panel+ output items/values", new PanelUndo<PanelOutputValues>(InstanceGuid, OutputValues, values, (component, value) => component.ApplyOutputValues(value)));
-            ApplyOutputValues(values);
+            if (Enum.IsDefined(typeof(PanelOutputValues), values))
+                ChangeSetting("output items/values", OutputValues, values, (component, value) => component.ApplyOutputValues(value));
         }
 
         private void ApplyOutputValues(PanelOutputValues values)
@@ -969,10 +901,9 @@ namespace BetterGhPanel
 
         internal void SetOutputScope(PanelOutputScope scope)
         {
-            if (!Enum.IsDefined(typeof(PanelOutputScope), scope) || OutputScope == scope) return;
             // Scope changes must not reload the component and discard its selection.
-            RecordUndoEvent("Panel+ B + F follow", new PanelUndo<PanelOutputScope>(InstanceGuid, OutputScope, scope, (component, value) => component.ApplyOutputScope(value)));
-            ApplyOutputScope(scope);
+            if (Enum.IsDefined(typeof(PanelOutputScope), scope))
+                ChangeSetting("B + F follow", OutputScope, scope, (component, value) => component.ApplyOutputScope(value));
         }
 
         private void ApplyOutputScope(PanelOutputScope scope)
