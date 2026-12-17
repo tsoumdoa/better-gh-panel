@@ -6,7 +6,7 @@ namespace BetterGhPanel.UI
 {
     // A captured string is sufficient: the window never owns the snapshot,
     // changes the selection, or reads or writes the clipboard. One window is
-    // reused, so repeated double-clicks update it instead of stacking windows.
+    // reused, so repeated requests update it instead of stacking windows.
     internal static class PanelFullValueWindow
     {
         internal const string WindowTitle = "Panel+ · Full value";

@@ -273,9 +273,7 @@ namespace BetterGhPanel
             else if (action == PanelRowAction.SelectIndices) SelectAcrossBranches(result, _selection.Indices(result), canvas);
         }
 
-        private const string FullValueHint = "\nDouble-click to view the full value.";
-
-        // Shared by the row menu and row double-click; the row must be selected.
+        // Opened from the row menu; the row must be selected.
         // A column cell without an item has no value to show.
         private void ViewFullValue(PanelQueryResult result, int position)
         {

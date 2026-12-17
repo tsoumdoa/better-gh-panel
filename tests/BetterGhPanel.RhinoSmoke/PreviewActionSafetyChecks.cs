@@ -123,11 +123,11 @@ internal static partial class PreviewSafetyChecks
             { if (DateTime.UtcNow > deadline) throw new TimeoutException("Preview fixture query did not complete"); await Task.Delay(25); }
             var snapshot = (PanelSnapshot)session.GetType().GetProperty("Snapshot")!.GetValue(session)!;
             var beforeActions = component.Params.Output[0].VolatileData.AllData(true).ToArray();
-            string frameStatus = (string)Method(component, "FrameRows").Invoke(component, new object[] { snapshot, new[] { 0, 2 } })!;
+            string frameStatus = (string)Method(component, "FrameRowsWithCompletion").Invoke(component, new object?[] { snapshot, new[] { 0, 2 }, null })!;
             Check(frameStatus.Contains("1 skipped"), "actual frame row action reports partial success");
-            object?[] copyArgs = { snapshot, new[] { 0, 2 }, null };
-            bool copied = (bool)Method(component, "TryCopyGeometry").Invoke(component, copyArgs)!;
-            Check(copied && ((string)copyArgs[2]!).Contains("1 skipped"), "actual geometry-copy row action reports partial success");
+            object?[] copyArgs = { snapshot, new[] { 0, 2 }, null, null };
+            bool copied = (bool)Method(component, "TryCopyGeometryWithCompletion").Invoke(component, copyArgs)!;
+            Check(copied && ((string)copyArgs[3]!).Contains("1 skipped"), "actual geometry-copy row action reports partial success");
             Check(beforeActions.SequenceEqual(component.Params.Output[0].VolatileData.AllData(true)),
                 "framing and geometry copy leave the typed output unchanged");
             Method(component, "HighlightRows").Invoke(component, new object[] { snapshot, new[] { 0 } });

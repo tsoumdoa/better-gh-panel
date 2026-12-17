@@ -7,7 +7,6 @@ using BetterGhPanel.Core;
 namespace BetterGhPanel.UI
 {
     internal enum CanvasMenuKind { None, Type, Sort, HeaderSort, Branch, Units, SearchMode, Comparison, Preview, DotPlacement, ValuePalette, BranchStats, DotSize, PreviewLimit, CreateSet, ShowValues, NoMatchStyle }
-    internal enum CanvasComparison { GreaterThan, AtLeast, LessThan, AtMost, Equal, NotEqual }
     internal enum CanvasNumberSetting { Automatic, Custom, RoundingOff, RoundingFactor, FormulaOff, Formula }
     internal enum CanvasPreviewSetting { None, ItemOrder, Values, Placement, Colour, Size, Limit, HideOccludedDots, ShowAllDots }
     internal static class CanvasPreviewRows
@@ -47,11 +46,10 @@ namespace BetterGhPanel.UI
 
     internal readonly struct CanvasComparisonChoice
     {
-        internal CanvasComparisonChoice(CanvasComparison? comparison, string label, string? value = null) { Comparison = comparison; Label = label; Value = value; }
-        internal CanvasComparison? Comparison { get; }
+        internal CanvasComparisonChoice(string label, string? value = null) { Label = label; Value = value; }
         internal string? Value { get; }
         internal bool IsValue => Value != null;
-        internal bool IsDisplayValue => !Comparison.HasValue && !IsValue;
+        internal bool IsDisplayValue => !IsValue;
         internal string Label { get; }
     }
 
@@ -98,16 +96,6 @@ namespace BetterGhPanel.UI
             new CanvasChoice<PanelSearchMode>(PanelSearchMode.ListLength, "List length · per branch")
         }.Concat(Enum.GetValues(typeof(PanelSearchMode)).Cast<PanelSearchMode>().Where(PanelProperties.IsProperty)
             .Select(mode => new CanvasChoice<PanelSearchMode>(mode, PanelProperties.Label(mode)))).ToArray();
-        private static readonly CanvasComparisonChoice[] ComparisonChoices =
-        {
-            new CanvasComparisonChoice(CanvasComparison.GreaterThan, "Greater than  >"),
-            new CanvasComparisonChoice(CanvasComparison.AtLeast, "At least  ≥"),
-            new CanvasComparisonChoice(CanvasComparison.LessThan, "Less than  <"),
-            new CanvasComparisonChoice(CanvasComparison.AtMost, "At most  ≤"),
-            new CanvasComparisonChoice(CanvasComparison.Equal, "Equal to  ="),
-            new CanvasComparisonChoice(CanvasComparison.NotEqual, "Not equal to  ≠"),
-            new CanvasComparisonChoice(null, "Show values · no filter")
-        };
         private static readonly CanvasUnitChoice[] UnitChoices =
         {
             new CanvasUnitChoice(PanelUnitConversion.None),
@@ -126,7 +114,7 @@ namespace BetterGhPanel.UI
             new CanvasUnitChoice(CanvasNumberSetting.Automatic),
             new CanvasUnitChoice(CanvasNumberSetting.Custom)
         };
-        private CanvasComparisonChoice[] _comparisonChoices = ComparisonChoices;
+        private CanvasComparisonChoice[] _comparisonChoices = Array.Empty<CanvasComparisonChoice>();
         private PanelSearchMode _comparisonMode;
         private PanelSnapshot _snapshot = PanelSnapshot.Empty;
         private string[] _types = Array.Empty<string>();
@@ -195,14 +183,6 @@ namespace BetterGhPanel.UI
         internal void MarkPagePainted(bool previous) { if (previous) _paintedPrevious = true; else _paintedNext = true; }
         internal void InvalidatePaint() { _paintedKind = CanvasMenuKind.None; }
 
-        // Policy tests can simulate a complete paint without a Graphics instance.
-        internal void MarkPainted()
-        {
-            BeginPaint();
-            for (int row = 0; row < Visible; row++) MarkRowPainted(row);
-            if (Count > Visible) { MarkPagePainted(true); MarkPagePainted(false); }
-        }
-
         internal bool IsPaintedAt(PointF point)
         {
             if (!HasPaintedTargets || !Bounds.Contains(point)) return false;
@@ -266,18 +246,13 @@ namespace BetterGhPanel.UI
                 _types = keys.Concat(active != null && !keys.Contains(active) ? new[] { active } : Array.Empty<string>())
                     .OrderBy(x => x, StringComparer.Ordinal).ToArray();
             }
+            // Only modes with a fixed value list (HasValueChoices) open this menu.
             if (Kind == CanvasMenuKind.Comparison)
             {
                 _comparisonMode = comparisonMode ?? options.SearchMode;
-                var propertyKind = PanelProperties.Kind(_comparisonMode);
-                if (HasValueChoices(_comparisonMode))
-                {
-                    var values = _comparisonMode == PanelSearchMode.Validity ? new[] { "Valid", "Invalid", "Unverified", "Null" } : new[] { "True", "False" };
-                    _comparisonChoices = values.Select(value => new CanvasComparisonChoice(null, value, value)).Concat(ComparisonChoices.Where(choice => choice.IsDisplayValue)).ToArray();
-                }
-                else _comparisonChoices = propertyKind == PanelPropertyKind.Text
-                    ? ComparisonChoices.Where(choice => choice.IsDisplayValue || choice.Comparison == CanvasComparison.Equal || choice.Comparison == CanvasComparison.NotEqual).ToArray()
-                    : ComparisonChoices;
+                var values = _comparisonMode == PanelSearchMode.Validity ? new[] { "Valid", "Invalid", "Unverified", "Null" } : new[] { "True", "False" };
+                _comparisonChoices = values.Select(value => new CanvasComparisonChoice(value, value))
+                    .Append(new CanvasComparisonChoice("Show values · no filter")).ToArray();
             }
             if (Kind == CanvasMenuKind.SearchMode)
             {
@@ -424,19 +399,13 @@ namespace BetterGhPanel.UI
                 if (choice.IsDisplayValue) return options.DisplayFilterValue;
                 if (options.DisplayFilterValue) return false;
                 string comparison = ComparisonPrefix(options.Search);
-                if (choice.IsValue)
-                {
-                    if (options.SearchMode != _comparisonMode || comparison.Length > 0 && comparison != "=") return false;
-                    string search = options.Search.Trim();
-                    if (comparison.Length > 0) search = search.Substring(search.StartsWith("==", StringComparison.Ordinal) ? 2 : 1).Trim();
-                    if (_comparisonMode == PanelSearchMode.Validity && search.Length >= 2 && search[0] == '"' && search[search.Length - 1] == '"')
-                        search = search.Substring(1, search.Length - 2);
-                    return string.Equals(search, choice.Value,
-                        PanelProperties.Kind(_comparisonMode) == PanelPropertyKind.Boolean ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-                }
-                if (comparison.Length == 0 && IsComparisonMode(options.SearchMode) && IsFiniteNumber(options.Search))
-                    comparison = "=";
-                return ComparisonOperator(choice.Comparison!.Value) == comparison;
+                if (options.SearchMode != _comparisonMode || comparison.Length > 0 && comparison != "=") return false;
+                string search = options.Search.Trim();
+                if (comparison.Length > 0) search = search.Substring(search.StartsWith("==", StringComparison.Ordinal) ? 2 : 1).Trim();
+                if (_comparisonMode == PanelSearchMode.Validity && search.Length >= 2 && search[0] == '"' && search[search.Length - 1] == '"')
+                    search = search.Substring(1, search.Length - 2);
+                return string.Equals(search, choice.Value,
+                    PanelProperties.Kind(_comparisonMode) == PanelPropertyKind.Boolean ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
             }
             if (Kind == CanvasMenuKind.Type) return index == 0 ? options.TypeName == null && !options.OnlyInvalid :
                 index == 1 ? options.OnlyInvalid : TypeNameAt(index) == options.TypeName;
@@ -468,19 +437,14 @@ namespace BetterGhPanel.UI
         private static string Unbraced(string path) => path.Replace("{", "").Replace("}", "").Replace(" ", "");
 
         // Keyboard and wheel navigation. The hovered row is the keyboard cursor.
-        internal void MoveHover(int step, Func<int, bool>? enabled = null, bool fromEdge = false)
+        internal void MoveHover(int step, Func<int, bool> enabled, bool fromEdge = false)
         {
             if (Kind == CanvasMenuKind.None || Count == 0) return;
-            if (enabled == null)
-                HoveredIndex = HoveredIndex < 0 ? (step > 0 ? 0 : Count - 1) : Math.Max(0, Math.Min(Count - 1, HoveredIndex + step));
-            else
+            int candidate = fromEdge || HoveredIndex < 0 ? (step > 0 ? -1 : 0) : HoveredIndex;
+            for (int visited = 0; visited < Count; visited++)
             {
-                int candidate = fromEdge || HoveredIndex < 0 ? (step > 0 ? -1 : 0) : HoveredIndex;
-                for (int visited = 0; visited < Count; visited++)
-                {
-                    candidate = (candidate + step + Count) % Count;
-                    if (enabled(candidate)) { HoveredIndex = candidate; break; }
-                }
+                candidate = (candidate + step + Count) % Count;
+                if (enabled(candidate)) { HoveredIndex = candidate; break; }
             }
             if (HoveredIndex < Offset) Offset = HoveredIndex;
             else if (HoveredIndex >= Offset + Visible) Offset = HoveredIndex - Visible + 1;
@@ -529,17 +493,6 @@ namespace BetterGhPanel.UI
             options.DisplayFilterValue || string.IsNullOrEmpty(options.Search) ?
                 options.SearchMode == PanelSearchMode.Text ? "Search…" : options.SearchMode == PanelSearchMode.Regex ? "Pattern…" : "filter…" : options.Search;
 
-        internal static string ComparisonOperator(CanvasComparison comparison) => comparison switch
-        {
-            CanvasComparison.GreaterThan => ">",
-            CanvasComparison.AtLeast => ">=",
-            CanvasComparison.LessThan => "<",
-            CanvasComparison.AtMost => "<=",
-            CanvasComparison.Equal => "=",
-            CanvasComparison.NotEqual => "!=",
-            _ => throw new ArgumentOutOfRangeException(nameof(comparison))
-        };
-
         internal static string PropertyHelp(PanelSearchMode mode) => mode == PanelSearchMode.Validity
             ? "Each item is in exactly one state: Valid, Invalid, Unverified (could not be checked safely) or Null (empty item). Pick one to filter."
             : PanelProperties.Kind(mode) switch
@@ -549,10 +502,6 @@ namespace BetterGhPanel.UI
             PanelPropertyKind.DateTime => "Compare with >, >=, <, <=, = or !=, entered as yyyy-MM-dd or yyyy-MM-dd HH:mm:ss (fractional seconds allowed). Times compare as stored, without timezone conversion.",
             _ => "Compares the number as shown, after units and rounding, using >, >=, <, <=, = or !=. Counts and dimensionless values ignore units. Rows without this property are excluded."
         };
-
-        private static bool IsFiniteNumber(string value) =>
-            double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double number) &&
-            !double.IsNaN(number) && !double.IsInfinity(number);
 
         private static string ComparisonPrefix(string search)
         {

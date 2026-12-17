@@ -184,7 +184,7 @@ namespace BetterGhPanel
             CanvasTextInput.Show(sender, PanelOwner, _layout.Trim, PanelOwner.TrimDepth.ToString(), text =>
             {
                 if (int.TryParse(text.Trim(), out var depth) && depth >= 0)
-                    PanelOwner.SetTreeOperations(depth, PanelOwner.FlattenTree, PanelOwner.ReverseTree, PanelOwner.SimplifyTree, PanelOwner.CreateSetTree);
+                    PanelOwner.SetTreeTools(depth, PanelOwner.FlattenTree, PanelOwner.ReverseTree, PanelOwner.SimplifyTree, PanelOwner.CreateSetTree, PanelOwner.CleanTree);
                 else ShowNotice(sender, "Trim depth must be a whole number, 0 or more (0 turns Trim off)");
             }, valid: text => int.TryParse(text.Trim(), out int depth) && depth >= 0);
             return GH_ObjectResponse.Handled;
@@ -534,7 +534,7 @@ namespace BetterGhPanel
             // The footer may drop its range for the Clear filters chip; the tooltip keeps it.
             if (PanelOwner.Session.HasCurrentResult)
                 e.Text += " · " + FooterSummary(PanelOwner.Session.Result) + " · showing " + FooterRange(PanelOwner.Session.Result, singleLine: false);
-            e.Description = "Click to select; Ctrl/Cmd toggles, Shift extends, Alt/Option picks the same index in every branch. Right-click a row to copy, frame or view the full value, or a branch heading for branch actions. Double-click a row to view its full value, or empty list space to clear the selection.\n\n" + KeyboardHint;
+            e.Description = "Click to select; Ctrl/Cmd toggles, Shift extends, Alt/Option picks the same index in every branch. Right-click a row to copy, frame or view the full value, or a branch heading for branch actions. Double-click empty list space to clear the selection.\n\n" + KeyboardHint;
         }
 
         private GH_ObjectResponse? ClickRestore(GH_Canvas sender, GH_CanvasMouseEvent e)

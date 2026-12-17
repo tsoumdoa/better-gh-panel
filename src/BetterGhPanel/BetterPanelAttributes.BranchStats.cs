@@ -24,7 +24,6 @@ namespace BetterGhPanel
 
         private void RenderBranchStats(Graphics g, PanelQueryResult result, Font font, Font small, Font mono, StringFormat trim, bool interactive = true)
         {
-            _setDetails.Close();
             var picks = result.StatRows;
             int total = StatViewCount(result);
             if (interactive && TableVisible) PanelOwner.Session.EnsureBranchStatColumns(result);
