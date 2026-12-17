@@ -162,14 +162,31 @@ namespace BetterGhPanel.Runtime
             return result.RowPositions.SelectMany(position => set.Members[position]);
         }
 
-        internal void PreviewAdmissionChanged(int? removed = null)
+        // Only admitted previews keep a per-position sample: the range scan covers the
+        // whole scope without retaining it. A newly admitted preview samples its own
+        // colour against the published ranges at once, and joins a running scan's
+        // samples through the priority queue.
+        internal void PreviewAdmitted(int position)
         {
-            if (!BoundPairedValues) return;
-            if (removed.HasValue)
-            {
-                _colourValues.Remove(removed.Value);
-                _buildingValues?.Remove(removed.Value);
-            }
+            if (BoundPairedValues) { PairedAdmissionChanged(); return; }
+            if (!Gradient || _valueResult == null || _sample == null || IsNoMatch(position) || _current?.Invoke() != true) return;
+            if (_buildingValues != null) Prioritise(position);
+            if (_ranges.Count == 0 || _colourValues.ContainsKey(position)) return;
+            var value = _sample(position, true);
+            if (_values.TryGetValue(position, out var previous)) value = value.RetainNumber(previous);
+            _colourValues[position] = value;
+        }
+
+        internal void PreviewRemoved(int position)
+        {
+            _colourValues.Remove(position);
+            _buildingValues?.Remove(position);
+            if (BoundPairedValues) PairedAdmissionChanged();
+            else { _values.Remove(position); _queuedSamples.Remove(position); }
+        }
+
+        private void PairedAdmissionChanged()
+        {
             if (_valueResult == null || !HasValuePreview || _dirty && _refresh?.Enabled == true) return;
             _dirty = true;
             _refresh?.Start();
@@ -181,7 +198,7 @@ namespace BetterGhPanel.Runtime
             _colourValues.Clear();
             _categories.Clear();
             ClearBuild();
-            PreviewAdmissionChanged();
+            PairedAdmissionChanged();
         }
 
         internal void InvalidateValues()
@@ -224,7 +241,8 @@ namespace BetterGhPanel.Runtime
                 { _positionScan.Dispose(); _positionScan = null; continue; }
                 int position = priority ? _prioritySamples.Dequeue() : _positionScan!.Current;
                 if (priority && !_queuedSamples.Remove(position)) continue;
-                bool admitted = !BoundPairedValues || IsAdmitted?.Invoke(position) == true;
+                bool retained = IsAdmitted?.Invoke(position) == true;
+                bool admitted = !BoundPairedValues || retained;
                 bool captured = _buildingValues.ContainsKey(position);
                 if (captured && (!priority || _values.TryGetValue(position, out var shown) && !shown.Pending))
                 {
@@ -242,9 +260,9 @@ namespace BetterGhPanel.Runtime
                 if (!priority) RememberCategory(value);
                 // Rescan only when the range sample is actually stale.
                 if (captured) { if (!Same(_buildingValues[position], value)) _dirty = true; continue; }
-                // Numeric ranges use all Results. Per-position F samples are needed
-                // only for admitted geometry, which also bounds the category legend.
-                if (admitted) _buildingValues[position] = value;
+                // Numeric ranges use all Results. Per-position samples are needed only
+                // for admitted geometry, which also bounds the category legend.
+                if (retained) _buildingValues[position] = value;
                 if (!value.Number.HasValue || IsNoMatch(position)) continue;
                 if (_buildingRanges!.TryGetValue(value.Key, out var range)) range.Add(value.Number.Value, value.Text);
                 else _buildingRanges.Add(value.Key, new PanelPreviewRange(value));

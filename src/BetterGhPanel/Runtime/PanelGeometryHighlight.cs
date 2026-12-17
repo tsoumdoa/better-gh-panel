@@ -559,12 +559,12 @@ namespace BetterGhPanel.Runtime
                 }
                 var entry = new Entry(position, order, bounds, estimate, leaves);
                 _entries.Add(order, entry); _byPosition.Add(position, entry);
-                _orderLabels.PreviewAdmissionChanged();
                 _bytes += estimate; _stagedBytes -= estimate; reserved = false; admitted = true;
                 _bounds.Add(bounds);
                 if (_membership.Contains(position))
                 { _selectedCount++; RequestMeshPriority(); }
                 else _unselected.Add(order);
+                _orderLabels.PreviewAdmitted(position);
                 AddLabel(entry, () => Current(generation, current));
                 if (!Current(generation, current)) return;
             }
@@ -623,11 +623,11 @@ namespace BetterGhPanel.Runtime
             if (leaf == null) { RememberUnavailable(position); return true; }
             var entry = new Entry(position, order, leaf.Bounds, estimate, new List<PanelPreviewLeaf> { leaf });
             _entries.Add(order, entry); _byPosition.Add(position, entry);
-            _orderLabels.PreviewAdmissionChanged();
             _bytes += estimate; _bounds.Add(entry.Bounds);
             if (_membership.Contains(position))
             { _selectedCount++; RequestMeshPriority(); }
             else _unselected.Add(order);
+            _orderLabels.PreviewAdmitted(position);
             AddLabel(entry, () => Current(generation, current));
             return true;
         }
@@ -647,7 +647,7 @@ namespace BetterGhPanel.Runtime
         {
             _entries.Remove(entry.Order); _byPosition.Remove(entry.Position); _unselected.Remove(entry.Order);
             _orderLabels.Remove(entry.Order);
-            _orderLabels.PreviewAdmissionChanged(entry.Position);
+            _orderLabels.PreviewRemoved(entry.Position);
             if (_membership.Contains(entry.Position)) _selectedCount--;
             _bytes -= entry.Bytes; _bounds.Remove(entry.Bounds);
             if (dispose) { Retire(entry); FlushRetired(); }
