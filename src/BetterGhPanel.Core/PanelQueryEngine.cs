@@ -107,10 +107,6 @@ namespace BetterGhPanel.Core
             }
 
             var hasFormulaValues = false;
-            var nullCount = 0;
-            var invalidCount = 0;
-            var unverifiedCount = 0;
-            var filteredSourceStatuses = default(PanelSourceStatusCounts);
             for (var i = 0; i < snapshot.Rows.Count; i++)
             {
                 if (work.ShouldYield()) yield return null;
@@ -127,7 +123,6 @@ namespace BetterGhPanel.Core
                     if (search.HasFilter && !MatchesPartner(query.PairedSource, i, search, snapshot.UnitConversion, cancellationToken)) continue;
                 }
                 else if (!search.Matches(row, snapshot.UnitConversion, measured, cancellationToken)) continue;
-                filteredSourceStatuses = filteredSourceStatuses.Add(row.Validity);
                 if (set != null && !set.IncludeRow(i, measured)) continue;
 
                 if (query.Formula != null && !hasFormulaValues && row.IsValid && !row.IsNull)
@@ -166,10 +161,6 @@ namespace BetterGhPanel.Core
                 if (set?.IsBranchSet == true) continue;
                 var projected = set == null || query.GroupByPaired ? null : set.Values[i];
                 Increment(typeCounts, projected == null ? row.TypeName : projected.IsNumeric ? "Number" : "Text");
-                if (projected == null && row.IsNull) nullCount++;
-                if (projected == null && row.Validity == PanelValidity.VerifiedInvalid) invalidCount++;
-                if (projected == null && row.Validity == PanelValidity.Unverified) unverifiedCount++;
-
             }
 
             if (work.ShouldYield()) yield return null;
@@ -255,9 +246,8 @@ namespace BetterGhPanel.Core
             }
             if (work.ShouldYield()) yield return null;
             cancellationToken.ThrowIfCancellationRequested();
-            var statistics = new PanelStatistics(set?.IsBranchSet == true ? branches.Count : positions.Length, branches.Count, nullCount,
-                invalidCount, new ReadOnlyDictionary<string, int>(typeCounts), new ReadOnlyDictionary<string, int>(branchCounts),
-                unverifiedCount, filteredSourceStatuses);
+            var statistics = new PanelStatistics(set?.IsBranchSet == true ? branches.Count : positions.Length, branches.Count,
+                new ReadOnlyDictionary<string, int>(typeCounts), new ReadOnlyDictionary<string, int>(branchCounts));
             PanelDisplaySetResult? displaySet = null;
             if (set != null)
                 foreach (var step in set.Complete(work, cancellationToken))
@@ -287,7 +277,8 @@ namespace BetterGhPanel.Core
                 var sources = new HashSet<int>();
                 foreach (var stats in statBranches.Values)
                 {
-                    if (work.ShouldYield()) yield return null;
+                    // Completing a branch may sort all of its numbers for the median.
+                    if (work.ShouldYield(beforeSlowStep: true)) yield return null;
                     cancellationToken.ThrowIfCancellationRequested();
                     stats.Complete(query, cancellationToken);
                     foreach (var kind in PanelBranchStats.Picks(query.StatKinds))

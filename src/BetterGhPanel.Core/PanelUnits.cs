@@ -39,8 +39,6 @@ namespace BetterGhPanel.Core
             new Conversion("m³ → mm³", "mm³", 1000000000, sourceUnits: "m", power: 3)
         };
 
-        public static int ConversionCount => Conversions.Length;
-
         public static double Convert(double value, PanelUnitConversion conversion)
         {
             var definition = Definition(conversion);

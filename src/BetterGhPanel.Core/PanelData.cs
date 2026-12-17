@@ -31,7 +31,6 @@ namespace BetterGhPanel.Core
         private readonly string? _retainedText;
         private WeakReference<string>? _transientText, _transientInvalidText;
         private int _hash, _invalidHash;
-        private int _hashComputations;
         private volatile bool _hasHash, _hasInvalidHash;
 
         public PanelGroupSummary(string? name, int count, bool retainFormattedText)
@@ -78,12 +77,10 @@ namespace BetterGhPanel.Core
         {
             if (invalid ? _hasInvalidHash : _hasHash) return invalid ? _invalidHash : _hash;
             int hash = PanelText.HashParts(new PanelText(this, invalid));
-            System.Threading.Interlocked.Increment(ref _hashComputations);
             if (invalid) { _invalidHash = hash; _hasInvalidHash = true; }
             else { _hash = hash; _hasHash = true; }
             return hash;
         }
-        internal int HashComputationCount => _hashComputations;
         internal PanelGroupKey Key(bool invalid) => new PanelGroupKey(_name, _count, invalid);
     }
 
@@ -92,17 +89,16 @@ namespace BetterGhPanel.Core
     {
         public PanelRow(int originalIndex, string path, string typeName,
             string displayValue, double? numericValue, bool isNull = false, bool isValid = true,
-            PanelGeometryInfo? geometryInfo = null, string invalidReason = "", string? stringValue = null,
-            PanelSetOccurrences? setOccurrences = null)
+            PanelGeometryInfo? geometryInfo = null, string invalidReason = "", string? stringValue = null)
             : this(originalIndex, path, typeName, displayValue, numericValue,
                 isValid ? PanelValidity.VerifiedValid : PanelValidity.VerifiedInvalid,
                 isNull: isNull, geometryInfo: geometryInfo, invalidReason: invalidReason,
-                stringValue: stringValue, setOccurrences: setOccurrences) { }
+                stringValue: stringValue) { }
 
         public PanelRow(int originalIndex, string path, string typeName, string displayValue, double? numericValue,
             PanelValidity validity, bool typeIdentityAvailable = true, PanelSearchCapabilities? searchCapabilities = null,
             bool isNull = false, PanelGeometryInfo? geometryInfo = null, string invalidReason = "", string? stringValue = null,
-            PanelSetOccurrences? setOccurrences = null, PanelGroupSummary? groupSummary = null, PanelComponents? components = null,
+            PanelGroupSummary? groupSummary = null, PanelComponents? components = null,
             IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>? properties = null, double? rawNumericValue = null, PanelNumericSummary? numericSummary = null)
         {
             OriginalIndex = originalIndex;
@@ -120,7 +116,6 @@ namespace BetterGhPanel.Core
             GeometryInfo = geometryInfo;
             InvalidReason = invalidReason;
             StringValue = stringValue;
-            SetOccurrences = setOccurrences;
             TypeIdentityAvailable = typeIdentityAvailable;
             SearchCapabilities = searchCapabilities ?? (InferCapabilities(numericValue, geometryInfo) |
                 (components == null ? PanelSearchCapabilities.None : PanelSearchCapabilities.Components));
@@ -149,7 +144,6 @@ namespace BetterGhPanel.Core
         public string InvalidReason { get; }
         /// <summary>The exact captured string scalar, not an arbitrary goo's display summary.</summary>
         public string? StringValue { get; }
-        public PanelSetOccurrences? SetOccurrences { get; }
 
         private static PanelSearchCapabilities InferCapabilities(double? numeric, PanelGeometryInfo? geometry)
         {
@@ -433,58 +427,23 @@ namespace BetterGhPanel.Core
         public PanelColumnSortKeys? ColumnSortKeys { get; set; }
         internal PanelTableSource? TableSource { get; set; }
 
-        public PanelQueryOptions Clone() => new PanelQueryOptions
-        {
-            Search = Search,
-            SearchMode = SearchMode,
-            SearchPaired = SearchPaired,
-            PairedSource = PairedSource,
-            DisplayFilterValue = DisplayFilterValue,
-            CreateSet = CreateSet,
-            BranchStats = BranchStats, StatKinds = StatKinds, GroupByPaired = GroupByPaired,
-            PairedGroupingUnavailable = PairedGroupingUnavailable,
-            OutputValues = OutputValues,
-            DecimalPlaces = DecimalPlaces,
-            RoundUpFactor = RoundUpFactor,
-            Formula = Formula,
-            TypeName = TypeName,
-            BranchPath = BranchPath,
-            BranchPrefix = BranchPrefix,
-            OnlyInvalid = OnlyInvalid,
-            SortMode = SortMode,
-            SortColumn = SortColumn,
-            SortPairedKey = SortPairedKey,
-            ColumnSortKeys = ColumnSortKeys,
-            TableSource = TableSource
-        };
+        // Every member is a value or an immutable/shared reference, so a shallow copy is complete.
+        public PanelQueryOptions Clone() => (PanelQueryOptions)MemberwiseClone();
     }
 
     public sealed class PanelStatistics
     {
-        internal PanelStatistics(int itemCount, int branchCount, int nullCount,
-            int invalidCount,
-            IReadOnlyDictionary<string, int> typeCounts, IReadOnlyDictionary<string, int> branchItemCounts,
-            int unverifiedCount,
-            PanelSourceStatusCounts filteredSourceStatuses)
+        internal PanelStatistics(int itemCount, int branchCount,
+            IReadOnlyDictionary<string, int> typeCounts, IReadOnlyDictionary<string, int> branchItemCounts)
         {
             ItemCount = itemCount;
             BranchCount = branchCount;
-            NullCount = nullCount;
-            InvalidCount = invalidCount;
-            UnverifiedCount = unverifiedCount;
-            FilteredSourceStatuses = filteredSourceStatuses;
             TypeCounts = typeCounts;
             BranchItemCounts = branchItemCounts;
         }
 
         public int ItemCount { get; }
         public int BranchCount { get; }
-        public int NullCount { get; }
-        public int InvalidCount { get; }
-        /// <summary>Unverified projected rows, separate from verified invalid rows.</summary>
-        public int UnverifiedCount { get; }
-        /// <summary>Filtered input occurrences before Create set, independent of representatives.</summary>
-        public PanelSourceStatusCounts FilteredSourceStatuses { get; }
         public IReadOnlyDictionary<string, int> TypeCounts { get; }
         /// <summary>Counts in this filtered result, including retained empty branches.</summary>
         public IReadOnlyDictionary<string, int> BranchItemCounts { get; }
@@ -556,6 +515,6 @@ namespace BetterGhPanel.Core
             return TryGetViewIndex(position, out index);
         }
         public PanelSetOccurrences? SetOccurrencesAt(int position) =>
-            DisplaySet != null && DisplaySet.Occurrences.TryGetValue(position, out var occurrences) ? occurrences : Snapshot.Rows[position].SetOccurrences;
+            DisplaySet != null && DisplaySet.Occurrences.TryGetValue(position, out var occurrences) ? occurrences : null;
     }
 }

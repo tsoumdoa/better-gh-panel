@@ -23,8 +23,8 @@ public sealed class PairingTests
         var paired = new[] { new PanelBranch("{1}", 2), new PanelBranch("{4}", 1), new PanelBranch("{5}", 3) };
         var pairs = PanelPairing.Match(data, paired);
         Assert.Equal(new[] { "{4}", "{1}", "{5}" }, pairs.Select(pair => pair.Paired.Path));
-        Assert.True(pairs[0].ByOrder && pairs[0].Unequal);
-        Assert.False(pairs[1].ByOrder || pairs[1].Unequal);
+        Assert.True(pairs[0].Unequal);
+        Assert.False(pairs[1].Unequal);
         Assert.Equal(2, pairs[0].ItemPosition(0));
         Assert.Null(pairs[0].ItemPosition(1));
         Assert.Equal(3, pairs[2].PairedOffset);

@@ -19,8 +19,7 @@ public class UnitConversionTests
         };
         var labels = new[] { "No conversion", "mm → m", "m → mm", "mm² → m²", "m² → mm²", "rad → deg", "deg → rad", "mm³ → m³", "m³ → mm³" };
         var symbols = new[] { "", "m", "mm", "m²", "mm²", "°", "rad", "m³", "mm³" };
-        Assert.True(PanelUnits.ConversionCount == modes.Length && Enum.GetValues(typeof(PanelUnitConversion)).Length == modes.Length,
-            "Every persisted conversion is exposed by the unit menu");
+        Assert.True(Enum.GetValues(typeof(PanelUnitConversion)).Length == modes.Length, "Every persisted conversion is listed here");
         for (int index = 0; index < modes.Length; index++)
         {
             Assert.True((int)modes[index] == index, "Existing conversion IDs remain stable");

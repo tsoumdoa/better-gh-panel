@@ -1,4 +1,3 @@
-using System;
 using System.Globalization;
 
 namespace BetterGhPanel.Core
@@ -15,11 +14,10 @@ namespace BetterGhPanel.Core
                 : path + "(" + index + ")";
         }
 
-        internal static bool TryGetNumber(PanelQueryResult? result, int position, out int number, Action? rowVisited = null)
+        internal static bool TryGetNumber(PanelQueryResult? result, int position, out int number)
         {
             number = 0;
             if (result == null) return false;
-            rowVisited?.Invoke();
             if (result.DisplaySet != null) return result.DisplaySet.MemberIndices.TryGetValue(position, out number);
             if (!result.TryGetViewIndex(position, out _)) return false;
             number = result.Snapshot.Rows[position].OriginalIndex;

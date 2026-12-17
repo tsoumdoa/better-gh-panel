@@ -28,7 +28,11 @@ namespace BetterGhPanel.Core
             {
                 double number = PresentedNumber(row, decimals, roundUpFactor, formula);
                 unavailable = double.IsNaN(number) || double.IsInfinity(number);
-                return new PanelText(PanelUnits.Format(number, conversion, decimals));
+                // Capture formats an unrounded scalar exactly like this automatic
+                // format, so reuse that text rather than formatting it again.
+                bool captured = conversion == PanelUnitConversion.None && decimals < 0 && formula == null &&
+                    !PanelUnits.IsRoundingFactor(roundUpFactor) && number == row.NumericValue && row.GroupSummary == null;
+                return new PanelText(captured ? row.DisplayValue : PanelUnits.Format(number, conversion, decimals));
             }
             return row.GroupSummary != null ? new PanelText(row.GroupSummary, false) : new PanelText(row.DisplayValue);
         }

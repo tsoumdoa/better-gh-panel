@@ -158,22 +158,6 @@ namespace BetterGhPanel.Core
             return scale >= 0 ? Rounded(numerator * Tens[scale], denominator) : Rounded(numerator, denominator * Tens[-scale]);
         }
 
-        // Double arithmetic is exact enough away from a rounding midpoint. Use
-        // the formatter's rational implementation only in that narrow boundary.
-        internal static double GeneralKey(double value, int precision)
-        {
-            if (value == 0) return 0;
-            double magnitude = Math.Abs(value);
-            int exponent = (int)Math.Floor(Math.Log10(magnitude));
-            double scale = Math.Pow(10, precision - 1 - exponent);
-            double scaled = magnitude * scale;
-            if (double.IsInfinity(scale) || scale == 0 || scaled == 0 ||
-                scaled >= Math.Pow(10, precision) - .5 || scaled < Math.Pow(10, precision - 1) ||
-                Math.Abs(scaled - Math.Floor(scaled) - .5) < .001)
-                return GeneralValue(value, precision);
-            return Math.Sign(value) * Math.Floor(scaled + .5) / scale;
-        }
-
         internal static double GeneralValue(double value, int precision)
         {
             if (value == 0) return 0;
