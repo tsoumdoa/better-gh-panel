@@ -43,22 +43,40 @@ namespace BetterGhPanel.Runtime
             return FilterRows(source, new HashSet<int>(query.RowPositions), new HashSet<string>(query.BranchPaths));
         }
 
-        internal static GH_Structure<IGH_Goo> Select(GH_Structure<IGH_Goo> source, IReadOnlyList<int> positions) =>
-            positions.Count == 0 ? new GH_Structure<IGH_Goo>() : FilterRows(source, new HashSet<int>(positions), null);
+        // Selection emits only selected rows, in tree order rather than view or
+        // selection order. It reads branch counts up to the last selected row.
+        internal static GH_Structure<IGH_Goo> Select(GH_Structure<IGH_Goo> source, IReadOnlyList<int> positions)
+        {
+            var result = new GH_Structure<IGH_Goo>();
+            var sorted = positions.Where(position => position >= 0).Distinct().ToArray();
+            System.Array.Sort(sorted);
+            int next = 0, start = 0;
+            for (int b = 0; b < source.PathCount && next < sorted.Length; b++)
+            {
+                var items = source.Branches[b];
+                int end = start + items.Count;
+                if (sorted[next] < end)
+                {
+                    var branch = result.EnsurePath(new GH_Path(source.Paths[b]));
+                    for (; next < sorted.Length && sorted[next] < end; next++) branch.Add(items[sorted[next] - start]);
+                }
+                start = end;
+            }
+            return result;
+        }
 
-        // Filter retains matching empty paths; selection emits only selected rows.
-        // Both traverse the tree rather than the view/selection order.
-        private static GH_Structure<IGH_Goo> FilterRows(GH_Structure<IGH_Goo> source, HashSet<int> positions, HashSet<string>? paths)
+        // Filter retains matching empty paths and traverses the tree in order.
+        private static GH_Structure<IGH_Goo> FilterRows(GH_Structure<IGH_Goo> source, HashSet<int> positions, HashSet<string> paths)
         {
             var result = new GH_Structure<IGH_Goo>();
             int position = 0;
             for (int b = 0; b < source.PathCount; b++)
             {
                 var path = new GH_Path(source.Paths[b]);
-                if (paths?.Contains(path.ToString()) == true) result.EnsurePath(path);
+                var branch = paths.Contains(path.ToString()) ? result.EnsurePath(path) : null;
                 foreach (var item in source.Branches[b])
                 {
-                    if (positions.Contains(position)) result.Append(item, path);
+                    if (positions.Contains(position)) (branch ??= result.EnsurePath(path)).Add(item);
                     position++;
                 }
             }

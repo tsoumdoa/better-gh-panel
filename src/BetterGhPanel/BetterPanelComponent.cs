@@ -194,9 +194,34 @@ namespace BetterGhPanel
                     !ReferenceEquals(session, _session) || !ReferenceEquals(snapshot, session.Snapshot) || _queryTree == null || QueryPreviewActive) return;
                 _preserveQuery = true;
                 _reuseQuery = true;
+                _keepUnchangedOutputs = UnchangedOutputsKept(session);
                 try { ExpireSolution(false); }
-                finally { _preserveQuery = false; }
+                finally { _preserveQuery = _keepUnchangedOutputs = false; }
             });
+        }
+
+        // A publication that reuses the published D tree expires only S, plus
+        // B + F when they follow Selection. Kept outputs are set again from the
+        // same cached trees, so their recipients already hold this data.
+        protected override void ExpireDownStreamObjects()
+        {
+            _keptScope = null;
+            if (!_keepUnchangedOutputs)
+            {
+                _keptOutputsCurrent = false;
+                base.ExpireDownStreamObjects();
+                return;
+            }
+            _keptScope = OutputScope;
+            for (int i = 0; i < Params.Output.Count; i++)
+                if (!KeptOutput(i, OutputScope)) Params.Output[i].ExpireSolution(false);
+        }
+
+        protected override void AfterSolveInstance()
+        {
+            // No publication or a changed kept tree: expire those recipients next solution.
+            if (_keptScope is PanelOutputScope kept) ExpireKeptOutputsLater(kept);
+            base.AfterSolveInstance();
         }
 
         public override void ClearData()

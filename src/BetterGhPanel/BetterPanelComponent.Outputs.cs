@@ -34,6 +34,43 @@ namespace BetterGhPanel
         private PanelQueryResult? _cachedOutputResult;
         private GH_Structure<IGH_Goo>? _filteredData, _filteredPair;
         private GH_Structure<GH_Boolean>? _filteredMask;
+        // Recipients of D, and of B + F under Results, hold these published trees
+        // while _keptOutputsCurrent is true.
+        private GH_Structure<IGH_Goo>? _publishedData, _publishedPaired;
+        private GH_Structure<GH_Boolean>? _publishedMask;
+        private bool _keptOutputsCurrent, _keepUnchangedOutputs;
+        private PanelOutputScope? _keptScope;
+
+        private static bool KeptOutput(int index, PanelOutputScope scope) => index == 0 || index > 1 && scope == PanelOutputScope.Filtered;
+
+        private static bool SameTree<T>(GH_Structure<T>? left, GH_Structure<T>? right) where T : IGH_Goo =>
+            ReferenceEquals(left, right) || (left?.PathCount ?? 0) == 0 && (right?.PathCount ?? 0) == 0;
+
+        // Predicts that PublishOutputs will set the kept outputs from the trees
+        // already published. PublishOutputs checks the trees it actually sets.
+        private bool UnchangedOutputsKept(PanelSession session) =>
+            _keptOutputsCurrent && !Locked && session.HasCurrentResult && ReferenceEquals(_cachedOutputResult, session.Result) &&
+            _publishedScope == OutputScope && _publishedValues == OutputValues && ReferenceEquals(_filteredData, _publishedData) &&
+            (OutputScope == PanelOutputScope.Selected || _filteredMask != null && ReferenceEquals(_filteredMask, _publishedMask) &&
+                SameTree(PairedData == null ? null : _filteredPair, _publishedPaired));
+
+        private void ExpireKeptOutputsLater(PanelOutputScope kept)
+        {
+            _keptScope = null;
+            _keptOutputsCurrent = false;
+            var document = OnPingDocument();
+            // Scheduled callbacks run before the next solution solves anything.
+            document?.ScheduleSolution(1, _ =>
+            {
+                if (!ReferenceEquals(document, OnPingDocument())) return;
+                for (int i = 0; i < Params.Output.Count; i++)
+                {
+                    if (!KeptOutput(i, kept)) continue;
+                    foreach (var recipient in Params.Output[i].Recipients)
+                        if (recipient.Phase != GH_SolutionPhase.Blank) recipient.ExpireSolution(false);
+                }
+            });
+        }
 
         private void UpdateOutputDescriptions()
         {
@@ -59,6 +96,7 @@ namespace BetterGhPanel
             _cachedOutputResult = null;
             _filteredData = _filteredPair = null;
             _filteredMask = null;
+            _keptOutputsCurrent = false;
         }
 
         private void RefreshFormulaItems()
@@ -116,6 +154,14 @@ namespace BetterGhPanel
             // query data. Run the full freshness fence once, after all of it and
             // immediately before GH receives any output.
             if (!solveCurrent()) return;
+            if (_keptScope is PanelOutputScope kept)
+            {
+                if (SameTree(data, _publishedData) && (kept == PanelOutputScope.Selected || SameTree(mask, _publishedMask) && SameTree(paired, _publishedPaired)))
+                    _keptScope = null;
+                else ExpireKeptOutputsLater(kept);
+            }
+            else _keptOutputsCurrent = true;
+            _publishedData = data; _publishedMask = mask; _publishedPaired = paired;
             da.SetDataTree(0, data);
             da.SetDataTree(1, selected);
             da.SetDataTree(2, mask);
