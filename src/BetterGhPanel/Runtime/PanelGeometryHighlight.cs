@@ -266,38 +266,13 @@ namespace BetterGhPanel.Runtime
             }
             if (fresh && filtered)
             {
+                // The first build and its idle continuation share one admission loop;
+                // only the continuation caps rows per turn.
                 var positions = passFail ? new SequentialPositions(result.Snapshot.Rows.Count) : result.DisplaySet?.AllMembers ?? result.RowPositions;
-                int end = Math.Min(positions.Count, MaxBuildRows);
-                if (positions.Count > end) _partial = true;
-                for (int index = 0; index < end; index++)
-                {
-                    if (_entries.Count >= PreviewLimit) { _partial = true; break; }
-                    if (budget.Remaining <= 0)
-                    { _filteredRecovery.Reset(positions, index, end); break; }
-                    if (SharedRetainedBytes >= MaxRetainedBytes)
-                    {
-                        if (RetiringBytes > 0 || WaitForSharedCapacity(0)) _filteredRecovery.Reset(positions, index, end);
-                        else _partial = true;
-                        break;
-                    }
-                    int position = positions[index];
-                    LastVisitedRows++;
-                    if (_byPosition.ContainsKey(position) || _attempted.Contains(position)) continue;
-                    int visits = budget.Visits;
-                    bool partial = _partial; string? reason = _partialReason;
-                    if (TryGetPreviewOrder(result, position, out int order))
-                        TryAdmit(position, order, budget, false, generation, current);
-                    if (!Current(generation, current)) return;
-                    if (!_byPosition.ContainsKey(position) && !_attempted.Contains(position) && budget.Limited && visits > 0)
-                    {
-                        // Preparation can consume the last node before committing this
-                        // row. Retry the current row as well as the unvisited suffix.
-                        _partial = partial; _partialReason = reason;
-                        _filteredRecovery.Reset(positions, index, end); break;
-                    }
-                    if (_admissionBlockedByRetirement)
-                    { _filteredRecovery.Reset(positions, index, end); break; }
-                }
+                if (positions.Count > MaxBuildRows) _partial = true;
+                _filteredRecovery.Reset(positions, 0, MaxBuildRows);
+                PumpFilteredRecovery(budget, generation, current, int.MaxValue);
+                if (!Current(generation, current)) return;
             }
             LastVisitedNodes = budget.Visits;
             ScheduleRecovery();
@@ -326,9 +301,9 @@ namespace BetterGhPanel.Runtime
             return more || (_recovery.Pending && progressed);
         }
 
-        private bool PumpFilteredRecovery(PanelGeometrySources.OperationBudget budget, long generation, Func<bool> current)
+        private bool PumpFilteredRecovery(PanelGeometrySources.OperationBudget budget, long generation, Func<bool> current, int maxRows)
         {
-            int remaining = MaxUpdateRows - LastVisitedRows;
+            int remaining = maxRows - LastVisitedRows;
             if (remaining <= 0) return _filteredRecovery.Pending;
             bool budgetBlocked = false;
             bool more = _filteredRecovery.Pump(remaining, _ => true,
@@ -352,8 +327,8 @@ namespace BetterGhPanel.Runtime
                     if (!Current(generation, current) || _admissionBlockedByRetirement) return PanelPreviewRecovery.Admission.Blocked;
                     if (!_byPosition.ContainsKey(position) && !_attempted.Contains(position) && budget.Limited && visits > 0)
                     {
-                        // This root may fit a fresh turn even though earlier admissions
-                        // consumed this turn's budget. Retry it once before moving on.
+                        // Preparation can consume the last node before committing this
+                        // row. Retry it with a fresh turn's budget before moving on.
                         _partial = partial; _partialReason = reason; budgetBlocked = true;
                         return PanelPreviewRecovery.Admission.Blocked;
                     }
@@ -396,7 +371,7 @@ namespace BetterGhPanel.Runtime
             // A stalled selected root sleeps until selection/capacity changes;
             // filtered continuation must not keep spending every fresh budget on it.
             _selectionRecoveryReady = more;
-            more |= PumpFilteredRecovery(budget, generation, current);
+            more |= PumpFilteredRecovery(budget, generation, current, MaxUpdateRows);
             if (!Current(generation, current)) return;
             LastVisitedNodes = budget.Visits;
             if (LastVisitedRows > 0 || pending != (_recovery.Pending || _filteredRecovery.Pending)) PreviewChanged?.Invoke();
