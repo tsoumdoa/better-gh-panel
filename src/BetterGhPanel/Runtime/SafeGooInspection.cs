@@ -125,7 +125,7 @@ namespace BetterGhPanel.Runtime
         }
 
         internal static PanelValidity Validity(IGH_Goo? root, InspectionBudget budget, out string reason, out GeometryBase? capturedGeometry,
-            CaptureGraphWitness? graph = null, Action<object>? visitObserver = null, CapturedGeometryLeaf? directLeaf = null)
+            CaptureGraphWitness? graph = null, CapturedGeometryLeaf? directLeaf = null)
         {
             reason = "";
             capturedGeometry = null;
@@ -140,8 +140,7 @@ namespace BetterGhPanel.Runtime
                     capturedGeometry = leaf.Geometry;
                     direct = CapturedGeometryValidity(rootType, leaf.Geometry, leaf.Trusted, leaf.HasReference, leaf.Reference, true, leaf.Readable);
                 }
-                else if (graph?.ManagedCopy(root) is IGH_Goo copy) direct = KnownManagedValidity(copy);
-                else direct = LeafValidity(root, out capturedGeometry, true);
+                else direct = LeafValidity(root);
                 if (direct == PanelValidity.VerifiedInvalid) reason = "The value is invalid.";
                 else if (direct == PanelValidity.Unverified) reason = "Validity could not be safely verified.";
                 return direct;
@@ -167,7 +166,6 @@ namespace BetterGhPanel.Runtime
                     if (frame.Depth >= InspectionLimits.MaxDepth || !budget.Take(ref remaining) || !active.Add(frame.Node))
                     { unknown = true; stack.Pop(); continue; }
                     Type type = frame.Node.GetType();
-                    visitObserver?.Invoke(frame.Node);
                     if (type == typeof(GH_ObjectWrapper) || type == typeof(GH_GeometricGooWrapper))
                     {
                         if (!captured.TryGetValue(frame.Node, out var wrapper) || !wrapper.TryTarget(out object? value))
@@ -194,7 +192,7 @@ namespace BetterGhPanel.Runtime
                             status = CapturedGeometryValidity(type, geometry, leaf.Trusted, leaf.HasReference, leaf.Reference, false, leaf.Readable);
                         }
                     }
-                    else status = LeafValidity(frame.Node, out geometry, false);
+                    else status = LeafValidity(frame.Node);
                     if (ReferenceEquals(root, frame.Node)) capturedGeometry = geometry;
                     if (status == PanelValidity.VerifiedInvalid) invalid = true;
                     if (status == PanelValidity.Unverified) unknown = true;
@@ -219,11 +217,12 @@ namespace BetterGhPanel.Runtime
             return PanelValidity.VerifiedValid;
         }
 
-        internal static PanelValidity KnownManagedValidity(IGH_Goo goo) => LeafValidity(goo, out _, false);
+        internal static PanelValidity KnownManagedValidity(IGH_Goo goo) => LeafValidity(goo);
 
-        private static PanelValidity LeafValidity(object node, out GeometryBase? capturedGeometry, bool standalone)
+        // Culture, matrix and geometry-holder values never reach this: capture
+        // freezes the first two as managed values and the last as captured leaves.
+        private static PanelValidity LeafValidity(object node)
         {
-            capturedGeometry = null;
             try
             {
                 if (node is IGH_Goo goo)
@@ -237,18 +236,7 @@ namespace BetterGhPanel.Runtime
                             transforms[0]?.GetType() != typeof(Grasshopper.Kernel.Types.Transforms.Generic))) return PanelValidity.Unverified;
                         return goo.IsValid ? PanelValidity.VerifiedValid : PanelValidity.VerifiedInvalid;
                     }
-                    Type leafType = node.GetType();
-                    if (leafType == typeof(GH_Culture))
-                    {
-                        var culture = ((GH_Culture)goo).Value;
-                        return culture == null ? PanelValidity.VerifiedInvalid : culture.GetType() == typeof(System.Globalization.CultureInfo) ? PanelValidity.VerifiedValid : PanelValidity.Unverified;
-                    }
-                    if (leafType == typeof(GH_Matrix))
-                    {
-                        var matrix = ((GH_Matrix)goo).Value;
-                        if (matrix != null && (matrix.GetType() != typeof(Matrix) || (long)matrix.RowCount * matrix.ColumnCount > InspectionLimits.MaxNodesPerRoot)) return PanelValidity.Unverified;
-                    }
-                    if (leafType == typeof(GH_StructurePath))
+                    if (node.GetType() == typeof(GH_StructurePath))
                     {
                         var path = ((GH_StructurePath)goo).Value;
                         if (path != null && (path.GetType() != typeof(Grasshopper.Kernel.Data.GH_Path) || path.Length > InspectionLimits.MaxNodesPerRoot)) return PanelValidity.Unverified;
@@ -260,13 +248,6 @@ namespace BetterGhPanel.Runtime
                     // inherited IGH_Goo implementation on Rhino 8.
                     if (node.GetType() == typeof(GH_Arc))
                         return ((GH_Arc)goo).IsValid ? PanelValidity.VerifiedValid : PanelValidity.VerifiedInvalid;
-                    if (IsCapturedGeometryHolder(node.GetType()))
-                    {
-                        bool hasReferenceState = TryGetMeasurementReference(goo, out var reference);
-                        bool trusted = TryGetTrustedGeometry(goo, out GeometryBase? geometry);
-                        capturedGeometry = geometry;
-                        return CapturedGeometryValidity(node.GetType(), geometry, trusted, hasReferenceState, reference, standalone);
-                    }
                     return goo.IsValid ? PanelValidity.VerifiedValid : PanelValidity.VerifiedInvalid;
                 }
                 if (node is Point3d point) return point.IsValid ? PanelValidity.VerifiedValid : PanelValidity.VerifiedInvalid;
@@ -403,13 +384,6 @@ namespace BetterGhPanel.Runtime
             }
             catch (Exception) { /* The context is unavailable, not verified invalid. */ }
             return new CapturedGeometryLeaf(leaf.Geometry, leaf.Trusted, leaf.Readable, false, reference);
-        }
-
-        internal static bool TryCaptureStandaloneGeometry(IGH_Goo goo, out CapturedGeometryLeaf leaf)
-        {
-            if (!TryCaptureStandaloneGeometryRaw(goo, out leaf)) return false;
-            leaf = ResolveCapturedGeometryContext(leaf);
-            return true;
         }
 
         internal static bool IsCurrentMeasurementSource(IGH_Goo? holder, GeometryBase source, MeasurementReferenceState reference)

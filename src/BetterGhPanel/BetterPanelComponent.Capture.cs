@@ -14,30 +14,21 @@ namespace BetterGhPanel
     public sealed partial class BetterPanelComponent
     {
         private PreparedMeasurement<PanelGeometryInfo>? PrepareCapturedGeometry(int position)
-            => PrepareCapturedGeometryCore(position, false);
-
-        private PreparedMeasurement<PanelGeometryInfo>? PrepareCapturedGeometryForRetention(int position)
-            => PrepareCapturedGeometryCore(position, true);
-
-        private PreparedMeasurement<PanelGeometryInfo>? PrepareCapturedGeometryCore(int position, bool proofOnly)
         {
             var snapshot = _measurementSnapshot;
             if (snapshot == null || !ReferenceEquals(_session?.Snapshot, snapshot) || !MeasurementSourceCurrent(snapshot, position)) return null;
-            return PrepareGeometrySource(_sourceItems[position], _measurementSources[position], proofOnly,
+            return PrepareGeometrySource(_sourceItems[position], _measurementSources[position],
                 () => MeasurementSourceCurrent(snapshot, position));
         }
 
         private PreparedMeasurement<PanelGeometryInfo>? PrepareGeometrySource(IGH_Goo? holder,
-            CapturedMeasurementSource? capture, bool proofOnly, Func<bool> current)
+            CapturedMeasurementSource? capture, Func<bool> current)
         {
             if (capture == null || capture.Geometry == null || !capture.Leaf.Trusted || !capture.Leaf.HasReference) return null;
             var source = capture.Geometry;
             try
             {
-                var prepared = proofOnly
-                    ? GeometryHints.PrepareCapturedMeasurement(source, _geometryUnits, (int)_geometryUnitSystem, _geometryTolerance, true)
-                    : GeometryHints.PrepareStandaloneMeasurement(holder!, source, capture.Reference,
-                        _geometryUnits, (int)_geometryUnitSystem, _geometryTolerance, true);
+                var prepared = GeometryHints.PrepareStandaloneMeasurement(holder!, source, capture.Reference, _geometryUnits);
                 if (current()) return prepared;
                 prepared?.Dispose();
                 return null;
@@ -172,7 +163,7 @@ namespace BetterGhPanel
                     var context = ReadGeometryContext(out var unitSystem, out double tolerance, out string units);
                     if (!Current()) return;
                     var snapshot = SnapshotCapture.CaptureForMeasurements(queryTree, out var sources, out var measurementSources, out var graphs,
-                        conversion, units, retainedSources, null, null, queryScalars, inputSeed);
+                        conversion, units, retainedSources, queryScalars, inputSeed);
                     var tableColumns = CaptureTableColumns(da, inputTree, retainedSources, pairedTree, capturedPairedTree, livePairedTree, pairedError, pairedPresent, units);
                     if (!Current()) return;
                     bool hasGeometry = HasGeometry(snapshot) || tableColumns.Exists(column => column.HasGeometry);
@@ -197,16 +188,13 @@ namespace BetterGhPanel
                     _pairedError = pairedError;
                     PairedData = pairedTree;
                     _tableColumns.Clear(); _tableColumns.AddRange(tableColumns);
-                    bool retainContext = _geometryContext.Equals(context);
                     _geometryUnitSystem = unitSystem; _geometryTolerance = tolerance; _geometryUnits = units;
                     _geometryContext = context; _captureHasGeometry = HasGeometry(snapshot);
                     _sourceItems = sources; _measurementSources = measurementSources; _captureGraphs = graphs;
                     _measurementSnapshot = snapshot;
                     _staleMeasurementSnapshot = null;
                     RefreshColumnSort();
-                    if (_retainGeometryMeasurements)
-                        session.AttachConvertedSnapshot(snapshot, _ => retainContext);
-                    else session.AttachSnapshot(snapshot);
+                    session.AttachSnapshot(snapshot);
                     if (!Current() || !ReferenceEquals(session.Snapshot, snapshot) || !ReferenceEquals(_queryTree, queryTree)) return;
                 }
                 var committedTree = _queryTree;
@@ -261,7 +249,7 @@ namespace BetterGhPanel
             _measurementSources = Array.Empty<CapturedMeasurementSource?>();
             _sourceItems = Array.Empty<IGH_Goo?>();
             bool retry = _captureRetries++ == 0 && document != null && !Locked;
-            session.InvalidateInput(false, suspended: !retry);
+            session.InvalidateInput(suspended: !retry);
             if (invalidated != _solveGeneration || !ReferenceEquals(session, _session)) return;
             if (!retry)
             {

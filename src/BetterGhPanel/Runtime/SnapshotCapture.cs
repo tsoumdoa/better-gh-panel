@@ -35,20 +35,20 @@ namespace BetterGhPanel.Runtime
 
         internal static PanelSnapshot CaptureWithSources(GH_Structure<IGH_Goo> tree, out IGH_Goo?[] sourceItems,
             PanelUnitConversion conversion, string geometryUnits, IReadOnlyList<PanelSourceAddress>? sourceAddresses)
-            => CaptureCore(tree, out sourceItems, out _, out _, conversion, geometryUnits, sourceAddresses, null, null, null, null);
+            => CaptureCore(tree, out sourceItems, out _, out _, conversion, geometryUnits, sourceAddresses, null, null);
 
         // The returned inner references belong to this exact capture generation.
         // They are never obtained again to decide which object to reconstruct.
         internal static PanelSnapshot CaptureForMeasurements(GH_Structure<IGH_Goo> tree, out IGH_Goo?[] sourceItems,
             out CapturedMeasurementSource?[] measurementSources, out CaptureGraphWitness[] graphWitnesses,
             PanelUnitConversion conversion, string geometryUnits, IReadOnlyList<PanelSourceAddress>? sourceAddresses,
-            Action<int, IGH_Goo?>? inspectionObserver, Action<object>? graphVisitObserver, CapturedScalar[]? scalars, CapturedInputSeed? seed)
-            => CaptureCore(tree, out sourceItems, out measurementSources, out graphWitnesses, conversion, geometryUnits, sourceAddresses, inspectionObserver, graphVisitObserver, scalars, seed);
+            CapturedScalar[]? scalars, CapturedInputSeed? seed)
+            => CaptureCore(tree, out sourceItems, out measurementSources, out graphWitnesses, conversion, geometryUnits, sourceAddresses, scalars, seed);
 
         private static PanelSnapshot CaptureCore(GH_Structure<IGH_Goo> tree, out IGH_Goo?[] sourceItems,
             out CapturedMeasurementSource?[] measurementSources, out CaptureGraphWitness[] graphWitnesses,
             PanelUnitConversion conversion, string geometryUnits, IReadOnlyList<PanelSourceAddress>? sourceAddresses,
-            Action<int, IGH_Goo?>? inspectionObserver, Action<object>? graphVisitObserver, CapturedScalar[]? scalars, CapturedInputSeed? seed)
+            CapturedScalar[]? scalars, CapturedInputSeed? seed)
         {
             scalars ??= CapturedScalar.Capture(tree);
             if (scalars.Length != tree.DataCount) throw new ArgumentException("Captured scalar count does not match the tree.");
@@ -91,7 +91,6 @@ namespace BetterGhPanel.Runtime
                     PanelGroupSummary? groupSummary = null;
                     PanelSearchCapabilities capabilities;
                     GeometryBase? capturedGeometry = null;
-                    MeasurementReferenceState reference = default;
                     bool hasReference = false;
                     CapturedGeometryLeaf? directLeaf = null;
                     int position = rows.Count;
@@ -103,7 +102,7 @@ namespace BetterGhPanel.Runtime
                         {
                             directLeaf = rawLeaf;
                             var leaf = SafeGooInspection.ResolveCapturedGeometryContext(rawLeaf);
-                            directLeaf = leaf; hasReference = leaf.HasReference; reference = leaf.Reference;
+                            directLeaf = leaf; hasReference = leaf.HasReference;
                         }
                         var identity = SafeGooInspection.ResolveIdentity(item, graph);
                         type = identity.Name;
@@ -126,7 +125,7 @@ namespace BetterGhPanel.Runtime
                         }
                         var scalar = scalars[position];
                         var managed = seed.Managed != null ? seed.Managed[position] : default;
-                        IGH_Goo? inspected = item == null ? null : managed.Available ? managed.Copy : graph?.ManagedCopy(item) ?? item;
+                        IGH_Goo? inspected = managed.Available ? managed.Copy : item;
                         if (scalar.Available)
                         {
                             validity = scalar.Validity;
@@ -156,10 +155,10 @@ namespace BetterGhPanel.Runtime
                             if (validity == PanelValidity.VerifiedInvalid) reason = "The value is invalid.";
                             else if (validity == PanelValidity.Unverified) reason = "Validity could not be safely verified.";
                         }
-                        else validity = graphComplete ? SafeGooInspection.Validity(item, budget, out reason, out capturedGeometry, graph, graphVisitObserver, directLeaf) : PanelValidity.Unverified;
+                        else validity = graphComplete ? SafeGooInspection.Validity(item, budget, out reason, out capturedGeometry, graph, directLeaf) : PanelValidity.Unverified;
                         if (!graphComplete) reason = "Validity could not be safely verified (capture graph limit).";
                         if (!scalar.Available && inspected != null && identity.Group == null && (graphComplete || graph != null))
-                            display = FormatSummary(inspected, type, out number, out stringValue, out numericSummary);
+                            display = FormatSummary(inspected, type, out numericSummary);
 
                         if (inspected != null && validity == PanelValidity.VerifiedValid)
                         {
@@ -202,7 +201,6 @@ namespace BetterGhPanel.Runtime
                             display = geometry?.FormatCompact(PanelUnitConversion.None, PanelUnits.AutomaticDecimals) ?? display;
                         }
                         capabilities = Capabilities(inspected, validity, capturedGeometry) | (components == null ? PanelSearchCapabilities.None : PanelSearchCapabilities.Components);
-                        inspectionObserver?.Invoke(rows.Count, item);
                     }
                     catch (Exception)
                     {
@@ -276,9 +274,8 @@ namespace BetterGhPanel.Runtime
                             item.GetType() != typeof(GH_String) && item.GetType() != typeof(GH_Boolean)) incomplete[position] = true;
                         else
                         {
-                            var shallow = CaptureGraphWitness.CaptureShallowIdentity(item);
                             if (!CaptureGraphWitness.TryCapture(item, ref remaining, out var graph))
-                            { incomplete[position] = true; graph = shallow; }
+                            { incomplete[position] = true; graph = CaptureGraphWitness.CaptureShallowIdentity(item); }
                             if (graph != null) graphs.Add(position, graph);
                         }
                     }
@@ -294,32 +291,19 @@ namespace BetterGhPanel.Runtime
         }
 
         internal static bool GraphSourcesCurrent(CaptureGraphWitness[] witnesses)
-            => GraphSourcesCurrentWithVisits(witnesses, out _);
-
-        internal static bool GraphSourcesCurrentWithVisits(CaptureGraphWitness[] witnesses, out long visits)
         {
-            visits = 0;
             foreach (var witness in witnesses)
-            {
-                bool current = witness.IsCurrent(out int examined);
-                visits += examined;
-                if (!current) return false;
-            }
+                if (!witness.IsCurrent()) return false;
             return true;
         }
 
         // PanelRow already owns immutable scalar values; checking them directly
         // keeps large numeric/text captures linear without duplicate string copies.
         internal static bool ManagedRowsCurrent(PanelSnapshot snapshot, IGH_Goo?[] holders)
-            => ManagedRowsCurrentWithVisits(snapshot, holders, out _);
-
-        internal static bool ManagedRowsCurrentWithVisits(PanelSnapshot snapshot, IGH_Goo?[] holders, out int visits)
         {
-            visits = 0;
             if (snapshot.Rows.Count != holders.Length) return false;
             for (int i = 0; i < holders.Length; i++)
             {
-                visits++;
                 var holder = holders[i]; var row = snapshot.Rows[i];
                 if (holder == null) continue;
                 Type type = holder.GetType();
@@ -333,15 +317,10 @@ namespace BetterGhPanel.Runtime
         }
 
         internal static bool MeasurementSourcesCurrent(IGH_Goo?[] holders, CapturedMeasurementSource?[] sources)
-            => MeasurementSourcesCurrentWithVisits(holders, sources, out _);
-
-        internal static bool MeasurementSourcesCurrentWithVisits(IGH_Goo?[] holders, CapturedMeasurementSource?[] sources, out int visits)
         {
-            visits = 0;
             if (holders.Length != sources.Length) return false;
             for (int i = 0; i < sources.Length; i++)
             {
-                visits++;
                 var source = sources[i];
                 if (source != null && !SafeGooInspection.IsCurrentCapturedGeometry(holders[i], source.Leaf))
                     return false;
@@ -368,31 +347,12 @@ namespace BetterGhPanel.Runtime
             return PanelSearchCapabilities.None;
         }
 
-        private static string FormatSummary(IGH_Goo? goo, string type, out double? numeric, out string? stringValue, out PanelNumericSummary? summary)
+        // Exact numbers, integers, text and Booleans always have captured scalars,
+        // so only other non-null values reach this summary.
+        private static string FormatSummary(IGH_Goo goo, string type, out PanelNumericSummary? summary)
         {
-            numeric = null;
-            stringValue = null;
             summary = null;
-            if (goo == null) return "<null>";
             Type runtime = goo.GetType();
-            if (runtime == typeof(GH_Number))
-            {
-                double value = ((GH_Number)goo).Value;
-                numeric = value;
-                return value.ToString("G12", CultureInfo.InvariantCulture);
-            }
-            if (runtime == typeof(GH_Integer))
-            {
-                int value = ((GH_Integer)goo).Value;
-                numeric = value;
-                return value.ToString(CultureInfo.InvariantCulture);
-            }
-            if (runtime == typeof(GH_String))
-            {
-                stringValue = ((GH_String)goo).Value;
-                return stringValue ?? "<null text>";
-            }
-            if (runtime == typeof(GH_Boolean)) return ((GH_Boolean)goo).Value ? "True" : "False";
             if (runtime == typeof(GH_Point))
             {
                 var value = ((GH_Point)goo).Value;

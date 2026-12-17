@@ -9,9 +9,6 @@ using System.Threading.Tasks;
 // This links the production queue, rather than a model of its state machine.
 public class GeometryQueueTests
 {
-
-
-
     [Fact]
     public void CancellationRegistration()
     {
@@ -64,24 +61,14 @@ public class GeometryQueueTests
     }
 
     [Fact]
-    public void RejectedWorker()
-    {
-        using var fixture = new Fixture { RejectWorker = true };
-        var task = fixture.Measure(CancellationToken.None, 0);
-        fixture.Ui(); fixture.Delay();
-        Assert.True(task.IsCompleted && task.Result && fixture.Resources[0].Disposals == 1 &&
-            fixture.Queue.Has(fixture.Current, 0) && fixture.Queue.Get(fixture.Current, 0) == null,
-            "rejected submission disposes and records an unavailable result");
-    }
-
-    [Fact]
     public void ThrowingWorkerSubmission()
     {
         using var fixture = new Fixture { ThrowSubmit = true };
         var task = fixture.Measure(CancellationToken.None, 0);
         fixture.Ui(); fixture.Delay();
-        Assert.True(task.IsCompleted && task.Result && fixture.Resources[0].Disposals == 1 && fixture.Queue.Has(fixture.Current, 0),
-            "throwing worker submission releases unclaimed work");
+        Assert.True(task.IsCompleted && task.Result && fixture.Resources[0].Disposals == 1 &&
+            fixture.Queue.Has(fixture.Current, 0) && fixture.Queue.Get(fixture.Current, 0) == null,
+            "throwing worker submission disposes and records an unavailable result");
     }
 
     [Fact]
@@ -94,7 +81,7 @@ public class GeometryQueueTests
         fixture.Ui(); fixture.Delay();
         var worker = Task.Run(fixture.Worker);
         Assert.True(fixture.Started.Wait(TimeSpan.FromSeconds(5)), "old worker running");
-        fixture.Attach(new Snapshot(new Source(22)), false);
+        fixture.Attach(new Snapshot(new Source(22)));
         Assert.True(old.IsCompleted && !old.Result && fixture.Resources[0].Disposals == 0, "replacement never disposes a claimed copy");
         var current = fixture.Measure(CancellationToken.None, 0);
         fixture.Ui();
@@ -128,13 +115,11 @@ public class GeometryQueueTests
         fixture.Ui(); fixture.Delay();
         var worker = Task.Run(fixture.Worker);
         Assert.True(fixture.Started.Wait(TimeSpan.FromSeconds(5)), "exception worker running");
-        fixture.Attach(new Snapshot(new Source(8)), false);
+        fixture.Attach(new Snapshot(new Source(8)));
         gate.Set(); Assert.True(worker.Wait(TimeSpan.FromSeconds(5)), "exception worker finished"); fixture.Ui();
         Assert.True(old.IsCompleted && !old.Result && fixture.Resources[0].Disposals == 1 && !fixture.Queue.Has(fixture.Current, 0),
             "stale exception disposes without poisoning replacement");
     }
-
-
 
     private sealed class Source
     {
@@ -168,26 +153,27 @@ public class GeometryQueueTests
         internal readonly ConcurrentQueue<Action> Workers = new ConcurrentQueue<Action>();
         internal readonly List<Resource> Resources = new List<Resource>();
         internal readonly ManualResetEventSlim Started = new ManualResetEventSlim(false);
+        internal readonly GeometryMeasurementScheduler Scheduler;
         internal readonly GeometryMeasurementQueue<Snapshot, Result> Queue;
         internal Snapshot Current = new Snapshot(new Source(1), new Source(2), new Source(3));
         internal ManualResetEventSlim? Gate;
         internal Action? OnValidate;
-        internal bool InlineCancellation, RejectWorker, ThrowSubmit, FailCompute;
+        internal bool InlineCancellation, ThrowSubmit, FailCompute;
         internal int Computations;
 
         internal Fixture()
         {
+            Scheduler = new GeometryMeasurementScheduler(action => _ui.Enqueue(action));
             Queue = new GeometryMeasurementQueue<Snapshot, Result>(
                 action => _ui.Enqueue(action),
                 action => { if (InlineCancellation) action(); else _ui.Enqueue(action); },
                 (delay, action) => Delays.Enqueue((delay, action)),
-                action => { if (ThrowSubmit) throw new InvalidOperationException("submission rejected"); if (RejectWorker) return false; Workers.Enqueue(action); return true; },
-                VerifyUi,
+                action => { if (ThrowSubmit) throw new InvalidOperationException("submission rejected"); Workers.Enqueue(action); },
                 (snapshot, position) => { OnValidate?.Invoke(); return position >= 0 && position < snapshot.Rows.Length; },
                 (snapshot, position) => position >= 0 && position < snapshot.Rows.Length,
                 (snapshot, position) => position >= 0 && position < snapshot.Rows.Length,
-                Prepare, VerifyUi, (_, __) => true);
-            Queue.Attach(Current, false);
+                Prepare, VerifyUi, (_, __) => true, Scheduler);
+            Queue.Attach(Current);
         }
         private void VerifyUi()
         {
@@ -199,7 +185,6 @@ public class GeometryQueueTests
             VerifyUi();
             int copiedValue = Current.Rows[position].Value;
             var resource = new Resource(); Resources.Add(resource);
-            var witness = new MeasurementWitness("curve|mm|0.001|length", BitConverter.GetBytes(copiedValue));
             var gate = Gate; bool fail = FailCompute;
             return new PreparedMeasurement<Result>(() =>
             {
@@ -208,18 +193,19 @@ public class GeometryQueueTests
                 if (gate != null && !gate.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
                 if (fail) throw new InvalidOperationException("measurement failed");
                 return new Result(copiedValue);
-            }, resource, witness);
+            }, resource);
         }
         internal Task<bool> Measure(CancellationToken token, params int[] positions) => Queue.MeasureAsync(Current, positions, token);
-        internal void Attach(Snapshot snapshot, bool retain) { Current = snapshot; Queue.Attach(snapshot, retain); }
+        internal void Attach(Snapshot snapshot) { Current = snapshot; Queue.Attach(snapshot); }
         internal void Ui() { while (_ui.TryDequeue(out var action)) action(); }
-        internal void Delay() { var next = Delays.Dequeue(); next.action(); }
+        // Runs a pending scroll delay, if any, then the scheduler's posted admission.
+        internal void Delay() { if (Delays.Count != 0) Delays.Dequeue().action(); Ui(); }
         internal void Worker()
         {
             if (!Workers.TryDequeue(out var action)) throw new InvalidOperationException("no worker");
             _onWorker.Value = true;
             try { action(); } finally { _onWorker.Value = false; }
         }
-        public void Dispose() { Queue.Dispose(); Started.Dispose(); _onWorker.Dispose(); }
+        public void Dispose() { Queue.Dispose(); Scheduler.Dispose(); Started.Dispose(); _onWorker.Dispose(); }
     }
 }

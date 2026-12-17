@@ -320,28 +320,18 @@ namespace BetterGhPanel.Runtime
             catch (Exception) { return false; }
         }
 
-        internal bool IsCurrent() => IsCurrent(out _);
-
-        internal bool IsCurrent(out int visits)
+        internal bool IsCurrent()
         {
-            visits = 0;
             try
             {
                 if (_managedCopies != null)
                 {
                     if (_managedHolders == null || _managedHolders.Length != _managedCopies.Length) return false;
                     for (int i = 0; i < _managedCopies.Length; i++)
-                    {
-                        visits += Math.Max(1, CapturedCost(_managedCopies[i]));
                         if (!ManagedValueCurrent(_managedHolders[i], _managedCopies[i])) return false;
-                    }
                 }
                 foreach (var node in _nodes)
-                {
-                    bool current = node.IsCurrent(out int examined);
-                    visits += examined;
-                    if (!current) return false;
-                }
+                    if (!node.IsCurrent()) return false;
                 return true;
             }
             catch (Exception) { return false; }
@@ -356,13 +346,6 @@ namespace BetterGhPanel.Runtime
                 nodes[value] = node;
             }
             return nodes;
-        }
-
-        internal IGH_Goo? ManagedCopy(object original)
-        {
-            foreach (var node in _nodes)
-                if (node.TryValue(out var value) && ReferenceEquals(value, original)) return node.ManagedCopy;
-            return null;
         }
 
         internal bool TryGroupSummary(GH_GeometryGroup group, out string name, out int count)
@@ -404,11 +387,10 @@ namespace BetterGhPanel.Runtime
                 if (geometry != null) _target = new WeakReference<object>(geometry);
                 _hasReference = hasReference; _reference = reference;
             }
-            internal bool IsCurrent(out int visits)
+            internal bool IsCurrent()
             {
-                visits = 1;
                 if (!_value.TryGetTarget(out var value)) return false;
-                if (_hasManagedValue) { visits = Math.Max(1, CapturedCost(_managedValue)); return ManagedValueCurrent(value as IGH_Goo, _managedValue); }
+                if (_hasManagedValue) return ManagedValueCurrent(value as IGH_Goo, _managedValue);
                 Type type = value.GetType();
                 if (type == typeof(GH_ObjectWrapper)) return TargetIs(((GH_ObjectWrapper)value).Value);
                 if (type == typeof(GH_GeometricGooWrapper)) return TargetIs(((GH_GeometricGooWrapper)value).InternalGoo);
@@ -420,7 +402,6 @@ namespace BetterGhPanel.Runtime
                     if (_children == null) return true;
                     for (int i = 0; i < _children.Length; i++)
                     {
-                        visits++;
                         if (_children[i] == null) { if (members[i] != null) return false; }
                         else if (!_children[i]!.TryGetTarget(out var child) || !ReferenceEquals(child, members[i])) return false;
                     }
@@ -466,7 +447,6 @@ namespace BetterGhPanel.Runtime
                 catch (Exception) { /* Keep the captured reference unverified. */ }
             }
             internal BetterGhPanel.Core.PanelValidity ManagedValidity => _managedValue.Validity;
-            internal IGH_Goo? ManagedCopy => _managedValue.Copy;
             internal bool TryGroupSummary(out string name, out int count)
             { name = _name ?? ""; count = _groupCount; return _groupCount >= 0; }
             internal bool Trusted => _trusted;
@@ -559,8 +539,6 @@ namespace BetterGhPanel.Runtime
             { var a = ((GH_Circle)value).Value; var b = ((GH_Circle)copy).Value; return Same(a.Plane, b.Plane) && Same(a.Radius, b.Radius); }
             if (type == typeof(GH_Rectangle))
             { var a = ((GH_Rectangle)value).Value; var b = ((GH_Rectangle)copy).Value; return Same(a.Plane, b.Plane) && Same(a.X, b.X) && Same(a.Y, b.Y); }
-            if (type == typeof(GH_Box))
-            { var a = ((GH_Box)value).Value; var b = ((GH_Box)copy).Value; return Same(a.Plane, b.Plane) && Same(a.X, b.X) && Same(a.Y, b.Y) && Same(a.Z, b.Z); }
             if (type == typeof(GH_MeshFace))
             { var a = ((GH_MeshFace)value).Value; var b = ((GH_MeshFace)copy).Value; return a.A == b.A && a.B == b.B && a.C == b.C && a.D == b.D; }
             if (type == typeof(GH_LonLatCoordinate))

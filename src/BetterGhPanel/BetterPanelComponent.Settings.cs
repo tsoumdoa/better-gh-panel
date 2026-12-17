@@ -624,9 +624,7 @@ namespace BetterGhPanel
             RoundUpFactor = factor;
             DecimalPlaces = decimals;
             OnPingDocument()?.Modified();
-            _retainGeometryMeasurements = true;
-            try { if (!_completingInClearData) ExpireSolution(true); }
-            finally { _retainGeometryMeasurements = false; }
+            if (!_completingInClearData) ExpireSolution(true);
             Instances.ActiveCanvas?.Invalidate();
         }
 
@@ -749,7 +747,7 @@ namespace BetterGhPanel
             _measurementSources = Array.Empty<CapturedMeasurementSource?>();
             _measurementSnapshot = null;
             _staleMeasurementSnapshot = null;
-            _session?.InvalidateInput(false, suspended: Locked);
+            _session?.InvalidateInput(suspended: Locked);
             CancelPendingCopy();
             ClearHighlight();
             (Attributes as BetterPanelAttributes)?.ResetViewState();

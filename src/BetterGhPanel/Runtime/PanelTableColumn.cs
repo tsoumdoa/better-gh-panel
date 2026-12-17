@@ -60,7 +60,7 @@ namespace BetterGhPanel.Runtime
         {
             if (Snapshot != null || Pair == null || Tree == null) return;
             Snapshot = SnapshotCapture.CaptureForMeasurements(Tree, out var sources, out var measurements, out var graphs,
-                PanelUnitConversion.None, units, null, null, null, null, null);
+                PanelUnitConversion.None, units, null, null, null);
             Sources = sources; Measurements = measurements; Graphs = graphs;
             HasGeometry = Snapshot.Rows.Any(row => row.GeometryInfo != null || row.Components != null);
             _headerMetric = PanelTableText.CommonGeometryMetric(Snapshot);

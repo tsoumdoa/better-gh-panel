@@ -146,14 +146,14 @@ internal static class StandaloneCompatibilityChecks
         var initial = Snapshot(fixture);
         Check(await Result(Measure(fixture, initial, 0)) && Near(Details(fixture, initial, 0)?.Value, 50), "initial fallback area is measured");
         // Change every host-held copy while preserving each holder. A unit-only
-        // solve must not reuse a witnessless value even if GH reuses a holder.
+        // solve must not reuse the old value even if GH reuses a holder.
         foreach (var holder in fixture.Source.PersistentData.AllData(false).OfType<GH_Brep>()
             .Concat(fixture.Source.VolatileData.AllData(false).OfType<GH_Brep>()).Concat(Sources(fixture).OfType<GH_Brep>()).Distinct())
             holder.Value.Transform(Transform.Scale(Point3d.Origin, 2));
         PanelTestAdapter.Units(fixture.Component, PanelUnitConversion.SquareMillimetersToSquareMeters, -1);
         await fixture.Ready(() => !ReferenceEquals(initial, Snapshot(fixture)));
         var converted = Snapshot(fixture);
-        Check(!Has(fixture, converted, 0), "unit-only snapshot drops the old unwitnessed result even for reused holders");
+        Check(!Has(fixture, converted, 0), "unit-only snapshot drops the old result even for reused holders");
         Check(await Result(Measure(fixture, converted, 0)) && !Near(Details(fixture, converted, 0)?.Value, 50),
             "unit-only request remeasures changed geometry");
 

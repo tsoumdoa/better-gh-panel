@@ -63,13 +63,7 @@ namespace BetterGhPanel.Runtime
 
         internal static bool InputsStillMatch(GH_Structure<IGH_Goo>? source, GH_Structure<IGH_Goo>? converted, PanelUnitConversion conversion, double roundUpFactor = 0, int decimals = PanelUnits.AutomaticDecimals,
             CapturedScalar[]? captured = null, CapturedScalar[]? presented = null, PanelFormula? formula = null)
-            => InputsStillMatchWithVisits(source, converted, conversion, out _, roundUpFactor, decimals, captured, presented, formula);
-
-        internal static bool InputsStillMatchWithVisits(GH_Structure<IGH_Goo>? source, GH_Structure<IGH_Goo>? converted,
-            PanelUnitConversion conversion, out int visits, double roundUpFactor = 0, int decimals = PanelUnits.AutomaticDecimals,
-            CapturedScalar[]? captured = null, CapturedScalar[]? presented = null, PanelFormula? formula = null)
         {
-            visits = 0;
             if (source == null || converted == null || source.PathCount != converted.PathCount) return false;
             captured ??= CapturedScalar.Capture(source);
             presented ??= CapturedScalar.Convert(captured, conversion, roundUpFactor, decimals, formula);
@@ -80,7 +74,6 @@ namespace BetterGhPanel.Runtime
                 if (source.Paths[b].CompareTo(converted.Paths[b]) != 0 || source.Branches[b].Count != converted.Branches[b].Count) return false;
                 for (int i = 0; i < source.Branches[b].Count; i++)
                 {
-                    visits++;
                     var original = source.Branches[b][i]; var result = converted.Branches[b][i];
                     var witness = captured[position]; var shown = presented[position++];
                     // Check the original captured bits as well as the cached result.
