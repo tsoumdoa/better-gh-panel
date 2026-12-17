@@ -94,9 +94,6 @@ namespace BetterGhPanel
                         () => OutputValues == PanelOutputValues.Values, PrepareCapturedGeometry, MeasurementSourceCurrent, CapturedSnapshotCurrent);
                     _session.PreviewMeasurementsChanged += (_, __) => _highlight.InvalidateValues();
                     if (Locked) _session.InvalidateInput(suspended: true);
-                    _savedOptions.DecimalPlaces = DecimalPlaces;
-                    _savedOptions.RoundUpFactor = RoundUpFactor;
-                    _savedOptions.Formula = Formula;
                     ResolveSortInput(_savedOptions);
                     _session.UpdateQuery(_savedOptions);
                     _session.QueryChanged += (_, __) =>

@@ -157,7 +157,9 @@ namespace BetterGhPanel
                     var roundUpFactor = RoundUpFactor;
                     var scalarInputs = CapturedScalar.Capture(preConversionTree);
                     var queryScalars = CapturedScalar.Convert(scalarInputs, conversion, roundUpFactor, DecimalPlaces);
-                    var queryTree = PanelTreeOperations.CopyStructure(PanelUnitOperations.ApplyCaptured(preConversionTree, conversion, scalarInputs, roundUpFactor, DecimalPlaces, queryScalars));
+                    // ApplyCaptured returns its own new tree, or the input when nothing changes.
+                    var appliedTree = PanelUnitOperations.ApplyCaptured(preConversionTree, conversion, scalarInputs, roundUpFactor, DecimalPlaces, queryScalars);
+                    var queryTree = ReferenceEquals(appliedTree, preConversionTree) ? PanelTreeOperations.CopyStructure(appliedTree) : appliedTree;
                     var inputSeed = SnapshotCapture.PrepareInputs(queryTree);
                     CapturePairedInput(da, inputTree, retainedSources, out var pairedTree, out var pairedError,
                         out var livePairedTree, out var capturedPairedTree, out bool pairedPresent);

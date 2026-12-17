@@ -355,7 +355,7 @@ namespace BetterGhPanel
         // Upstream recomputes keep the scroll position when the new tree has the
         // same paths and branch lengths; otherwise the view starts at the top.
         // Selection is re-bound explicitly only after the same structure check.
-        private PanelQueryResult? _selectionRestore;
+        private ViewRestore? _selectionRestore;
         private PanelRowSelection? _savedSelection;
         private (PanelSortMode Mode, Guid Column) _lastSort;
         private const int RevealContextRows = 2;
@@ -382,20 +382,22 @@ namespace BetterGhPanel
             var result = _lastResult;
             // A second expiry before the next result keeps the original stash.
             if (result == null) return;
-            _selectionRestore = result;
-            _savedSelection = PanelOwner.CreateSetTree ? null : PanelOwner.CommittedSelection.CopyForPreview();
-            _viewRestore = _offset == 0 ? null : new ViewRestore(result.Snapshot, _offset, DisplayListLengths);
+            _selectionRestore = new ViewRestore(result.Snapshot, _offset, DisplayListLengths);
+            // A copy holds the old result, so keep one only for selected rows or a Shift-click anchor.
+            var committed = PanelOwner.CommittedSelection;
+            _savedSelection = PanelOwner.CreateSetTree || committed.Count == 0 && committed.Anchor < 0 ? null : committed.CopyForPreview();
+            _viewRestore = _offset == 0 ? null : _selectionRestore;
         }
 
         private void RestoreView(PanelQueryResult result)
         {
             // A cancelled live edit can republish the stashed (old) snapshot; only the
             // replacement input may consume an upstream-recompute stash.
-            if (_selectionRestore != null && ReferenceEquals(result.Snapshot, _selectionRestore.Snapshot)) return;
+            if (_selectionRestore != null && _selectionRestore.Is(result.Snapshot)) return;
             bool? sameStructure = null;
             if (_selectionRestore != null)
             {
-                sameStructure = PanelRowSelection.SameStructure(_selectionRestore.Snapshot, result.Snapshot);
+                sameStructure = _selectionRestore.SameStructure(result.Snapshot);
                 if (sameStructure == true && _savedSelection != null && !PanelOwner.CreateSetTree)
                     _selection.Rebind(_savedSelection, result);
                 _selectionRestore = null;
@@ -405,17 +407,30 @@ namespace BetterGhPanel
             if (restore == null) return;
             _viewRestore = null;
             if (restore.ListLengths != DisplayListLengths ||
-                !(sameStructure ?? PanelRowSelection.SameStructure(restore.Snapshot, result.Snapshot))) return;
+                !(sameStructure ?? restore.SameStructure(result.Snapshot))) return;
             _offset = Math.Max(0, Math.Min(MaximumOffset, restore.Offset));
         }
 
+        // Keeps the branch structure, not the snapshot, so a stash never keeps old rows alive.
         private sealed class ViewRestore
         {
+            private readonly WeakReference<PanelSnapshot> _snapshot;
+            private readonly int _rowCount;
+            private readonly IReadOnlyList<PanelBranch> _branches;
             internal ViewRestore(PanelSnapshot snapshot, int offset, bool listLengths)
             {
-                Snapshot = snapshot; Offset = offset; ListLengths = listLengths;
+                _snapshot = new WeakReference<PanelSnapshot>(snapshot); _rowCount = snapshot.Rows.Count; _branches = snapshot.Branches;
+                Offset = offset; ListLengths = listLengths;
             }
-            internal PanelSnapshot Snapshot { get; }
+            internal bool Is(PanelSnapshot snapshot) => _snapshot.TryGetTarget(out var stashed) && ReferenceEquals(stashed, snapshot);
+            // Same test as PanelRowSelection.SameStructure.
+            internal bool SameStructure(PanelSnapshot after)
+            {
+                if (_rowCount != after.Rows.Count || _branches.Count != after.Branches.Count) return false;
+                for (int i = 0; i < _branches.Count; i++)
+                    if (_branches[i].Path != after.Branches[i].Path || _branches[i].ItemCount != after.Branches[i].ItemCount) return false;
+                return true;
+            }
             internal int Offset { get; }
             internal bool ListLengths { get; }
         }
