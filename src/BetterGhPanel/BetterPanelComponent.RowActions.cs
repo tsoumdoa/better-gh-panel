@@ -132,9 +132,6 @@ namespace BetterGhPanel
                 ReferenceEquals(_owner._sourceItems, _source) && (!_selection.HasValue || _owner._selectionVersion == _selection.Value);
         }
 
-        internal string? FrameRows(PanelSnapshot snapshot, IReadOnlyList<int> positions)
-            => FrameRowsWithCompletion(snapshot, positions, null);
-
         internal string? FrameRowsWithCompletion(PanelSnapshot snapshot, IReadOnlyList<int> positions, Action<string>? completed)
         {
             if (_previewSuspended) return "Activate this Grasshopper document to frame geometry";
@@ -420,9 +417,6 @@ namespace BetterGhPanel
             }));
             return await completion.Task;
         }
-
-        internal bool TryCopyGeometry(PanelSnapshot snapshot, IReadOnlyList<int> positions, out string status)
-            => TryCopyGeometryWithCompletion(snapshot, positions, null, out status);
 
         internal bool TryCopyGeometryWithCompletion(PanelSnapshot snapshot, IReadOnlyList<int> positions,
             Action<string>? completed, out string status)

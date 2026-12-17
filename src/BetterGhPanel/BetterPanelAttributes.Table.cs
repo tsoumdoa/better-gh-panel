@@ -413,7 +413,7 @@ namespace BetterGhPanel
                         var key = result.DisplaySet.Values[position];
                         DrawTableCell(g, renderer, null, key.Text, new RectangleF(cell.X, cell.Y, Math.Max(0, cell.Width - _setCountWidth), cell.Height),
                             font, small, numeric: key.IsNumeric, muted: key.Unavailable);
-                        if (result.TryGetViewIndex(position, out int viewIndex)) DrawSetCount(g, renderer, cell, position, viewIndex + 1, small);
+                        DrawSetCount(g, renderer, cell, position, small);
                     }
                     else if (row == null && result.DisplaySet == null)
                     {
@@ -533,7 +533,13 @@ namespace BetterGhPanel
                 if (empty != null) { _shown++; continue; }
                 if (y + RowHeight > _list.Bottom) break;
                 var bounds = new RectangleF(_list.X, y, _list.Width, RowHeight);
-                if (extra >= 0) { Fill(g, PanelTheme.Background, bounds); DrawTableExtra(g, renderer, result, offset, bounds, font, small); if (bounds.IntersectsWith(visibleRegion)) extras.Add(offset); }
+                if (extra >= 0)
+                {
+                    Fill(g, PanelTheme.Background, bounds);
+                    DrawTableExtra(g, renderer, result, offset, bounds, font, small);
+                    if (TargetPainted(g, bounds) && !_extraHits.Contains(bounds)) _extraHits.Add(bounds);
+                    if (bounds.IntersectsWith(visibleRegion)) extras.Add(offset);
+                }
                 else
                 {
                     int position = result.RowPositions[item];
@@ -545,7 +551,7 @@ namespace BetterGhPanel
                     if (selected) Fill(g, Accent, new RectangleF(bounds.X, y, 2, RowHeight));
                     var frozen = new RectangleF(bounds.X, y, _frozenWidth, RowHeight);
                     var dataClip = g.Save(); g.SetClip(frozen, CombineMode.Intersect);
-                    DrawDataCell(g, renderer, result, position, item + 1, frozen, renderer.GutterWidth,
+                    DrawDataCell(g, renderer, result, position, frozen, renderer.GutterWidth,
                         PanelOwner.CreateSetTree && result.DisplaySet?.IsPaired != true ? _setCountWidth : 0, font, small, mono);
                     g.Restore(dataClip);
                     using (var separator = new Pen(PanelTheme.Rgb(224, 229, 222))) g.DrawLine(separator, frozen.Right - 0.5f, y, frozen.Right - 0.5f, y + RowHeight);

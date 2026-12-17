@@ -221,12 +221,11 @@ namespace BetterGhPanel
             Attributes.ExpireLayout();
         }
 
-        internal void SetFormula(PanelFormula? formula)
+        internal void ClearFormula()
         {
-            formula = PanelFormula.NormalizeSetting(formula);
-            if (Formula?.Text == formula?.Text) return;
+            if (Formula == null) return;
             RecordUndoEvent("Panel+ formula");
-            Formula = formula;
+            Formula = null;
             CancelPendingCopy();
             RefreshFormulaItems();
             var options = Session.Options;
@@ -392,9 +391,6 @@ namespace BetterGhPanel
             OnPingDocument()?.Modified();
             Instances.ActiveCanvas?.Invalidate();
         }
-
-        internal void SetTreeOperations(int trimDepth, bool flatten, bool reverse, bool simplify, bool createSet) =>
-            SetTreeTools(trimDepth, flatten, reverse, simplify, createSet, CleanTree);
 
         internal void SetTreeTools(int trimDepth, bool flatten, bool reverse, bool simplify, bool createSet, bool clean, bool? byPaired = null)
         {

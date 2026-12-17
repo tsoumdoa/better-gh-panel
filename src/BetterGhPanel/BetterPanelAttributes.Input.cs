@@ -55,7 +55,7 @@ namespace BetterGhPanel
         // A forwarded menu click keeps focus only while its router is still visible,
         // so a stale flag cannot claim an unrelated later click.
         bool IPanelInputTarget.ContainsCanvasPoint(PointF point) => _menuClickForwarded && _menuRouter?.Visible == true ||
-            _layout.Panel.Contains(point) || _setDetails.Bounds.Contains(point) || MenuContains(point);
+            _layout.Panel.Contains(point) || MenuContains(point);
 
         // Open menus may extend beyond the panel rectangle.
         private bool MenuContains(PointF point) => _menu.Kind != CanvasMenuKind.None && _menu.Bounds.Contains(point) ||
@@ -167,9 +167,7 @@ namespace BetterGhPanel
                 case Keys.F when control:
                 case Keys.OemQuestion when none:
                 case Keys.Divide when none:
-                    var options = PanelOwner.Session.Options;
-                    if (CanvasMenu.HasValueChoices(options.SearchMode)) EditSearch(canvas);
-                    else EditSearch(canvas, options.SearchMode, options.Search);
+                    EditSearch(canvas);
                     return true;
             }
             return false;

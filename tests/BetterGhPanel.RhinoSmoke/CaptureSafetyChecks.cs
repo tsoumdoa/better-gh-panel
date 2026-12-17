@@ -260,7 +260,7 @@ internal static class CaptureSafetyChecks
             Check(result.RowPositions.SequenceEqual(new[] { i }), "Stock type filter membership: " + names[i]);
             VerifyIdentityOutputs(assembly, tree, snapshot, result, objects[i], i);
             var set = PanelQueryEngine.Execute(snapshot, new PanelQueryOptions { TypeName = names[i], CreateSet = true });
-            Check(set.RowPositions.SequenceEqual(new[] { i }) && set.SetOccurrencesAt(i)!.Locations.Single().ItemIndex == i,
+            Check(set.RowPositions.SequenceEqual(new[] { i }) && set.SetOccurrencesAt(i)!.Count == 1 && snapshot.SourceAddressAt(i).ItemIndex == i,
                 "Stock type filter and set retain the original occurrence: " + names[i]);
             VerifyIdentityOutputs(assembly, tree, snapshot, set, objects[i], i);
         }

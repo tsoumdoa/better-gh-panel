@@ -35,7 +35,7 @@ namespace BetterGhPanel.Core
         public int ItemIndex { get; }
     }
 
-    /// <summary>Immutable provenance for one retained set item, including its first occurrence.</summary>
+    /// <summary>How often one retained set item occurs in the input, including its first occurrence.</summary>
     public sealed class PanelSetOccurrences
     {
         public PanelSetOccurrences(IReadOnlyList<PanelSourceAddress> locations) : this(locations, default) { }
@@ -44,25 +44,22 @@ namespace BetterGhPanel.Core
         {
             if (locations == null) throw new ArgumentNullException(nameof(locations));
             if (locations.Count == 0) throw new ArgumentException("An item must have an input occurrence.", nameof(locations));
-            var copy = new PanelSourceAddress[locations.Count];
             HashSet<string>? branches = null;
             string firstPath = locations[0].Path;
-            for (int i = 0; i < copy.Length; i++)
+            foreach (var location in locations)
             {
-                copy[i] = locations[i];
-                if (!string.Equals(firstPath, copy[i].Path, StringComparison.Ordinal))
+                if (!string.Equals(firstPath, location.Path, StringComparison.Ordinal))
                 {
                     if (branches == null) branches = new HashSet<string>(StringComparer.Ordinal) { firstPath };
-                    branches.Add(copy[i].Path);
+                    branches.Add(location.Path);
                 }
             }
-            Locations = Array.AsReadOnly(copy);
+            Count = locations.Count;
             BranchCount = branches?.Count ?? 1;
             SourceStatuses = sourceStatuses;
         }
 
-        public IReadOnlyList<PanelSourceAddress> Locations { get; }
-        public int Count => Locations.Count;
+        public int Count { get; }
         public int DuplicatesRemoved => Count - 1;
         public int BranchCount { get; }
         public PanelSourceStatusCounts SourceStatuses { get; }
