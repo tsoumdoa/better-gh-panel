@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.0-beta
+
+- **Faster row clicks.** Clicking rows no longer re-solves components wired to **D**, or to **B** and **F** when they follow Results. Only outputs that change are sent again. **Create set** and **Group by F** no longer read the input again.
+- **Faster reading, sorting and colouring.** Large text and True/False inputs are read about 2–3× faster and take about 60% less memory. Sorting, searching and selecting in large trees is faster, and **Colour by value** appears sooner on large scopes.
+- **Double-clicking a row no longer opens a window.** It keeps the row selected. Right-click and choose **View full value** to read a long value.
+- **The drawer under set rows is gone.** The **N×** badge shows the count, with details in its tooltip.
+- **Units, rounding and decimals** briefly show `measuring…` while curves and surfaces are measured again.
+- **Wired panels keep their own selection.** If a panel is wired to another panel's **D**, changing only the first panel's selection no longer resets the second.
+- **Scripts that edit data in place** without triggering a recompute may leave components after **D** unchanged until the input recomputes.
+- **Validation.** `npm run check` passed. This release changes how inputs are read, previews are drawn and outputs are sent, and it **was not run in Rhino**. If something looks wrong, go back with `yak install panel-plus 0.6.9-beta`.
+
 ## 0.6.9-beta
 
 - **Search in D / F opens the search box.** With F connected, clicking **D** or **F** next to **Search in** in the Search mode menu now opens the search box (or the comparison list for value modes), so you can type straight away. Before, the click only switched the column and your typing went to Grasshopper.
