@@ -8,64 +8,72 @@ namespace BetterGhPanel.Core
     /// <summary>A frozen displayed value. Numeric values carry the displayed precision.</summary>
     public sealed class PanelDisplayedValue
     {
-        private readonly PanelText _text, _copyText;
-        internal PanelDisplayedValue(PanelText text, PanelText copyText, double? number, bool numeric, bool unavailable = false,
+        internal PanelDisplayedValue(string text, string copyText, double? number, bool numeric, bool unavailable = false,
             double? sortNumber = null)
-        { _text = text; _copyText = copyText; Number = number; IsNumeric = numeric; Unavailable = unavailable; SortNumber = sortNumber ?? number; }
+        { Text = text; CopyText = copyText; Number = number; IsNumeric = numeric; Unavailable = unavailable; SortNumber = sortNumber ?? number; }
         public bool Unavailable { get; }
         public bool IsNumeric { get; }
-        public string Text => _text.ToString();
-        public string CopyText => _copyText.ToString();
+        public string Text { get; }
+        public string CopyText { get; }
         public double? Number { get; }
         internal double? SortNumber { get; }
-        internal PanelText SemanticText => _text;
 
         internal static PanelDisplayedValue CapturePaired(PanelSnapshot? snapshot, int? item, PanelUnitConversion conversion,
             PanelQueryOptions query, PanelGeometryInfo? measured)
         {
             if (!item.HasValue || snapshot == null)
             {
-                var missing = new PanelText("—");
-                return new PanelDisplayedValue(missing, missing, null, false, true);
+                return new PanelDisplayedValue("—", "—", null, false, true);
             }
             var row = snapshot.Rows[item.Value];
             if (row.IsValid && !row.IsNull && row.NumericValue is double raw)
             {
                 double number = PanelUnits.Transform(raw, conversion, query.RoundUpFactor, query.DecimalPlaces);
-                var text = new PanelText(PanelTableText.Value(row, conversion, query.DecimalPlaces, query.RoundUpFactor));
+                var text = PanelTableText.Value(row, conversion, query.DecimalPlaces, query.RoundUpFactor);
                 if (double.IsNaN(number) || double.IsInfinity(number)) return new PanelDisplayedValue(text, text, null, true, true);
                 return new PanelDisplayedValue(text, text, query.DecimalPlaces < 0 ? PanelNumber.GeneralValue(number, 12) : number, true);
             }
             if (row.GeometryInfo == null)
             {
-                var display = PanelValuePresentation.DisplayText(row, conversion, query.DecimalPlaces, measured, query.RoundUpFactor);
+                var display = PanelValuePresentation.FormatDisplay(row, conversion, query.DecimalPlaces, measured, query.RoundUpFactor);
                 return new PanelDisplayedValue(display, display, null, false, row.IsNull);
             }
             var sample = PanelTableText.ColumnPreviewValue(snapshot, item.Value, measured ?? row.GeometryInfo,
                 snapshot.CommonGeometryMetric?.MetricLabel.Length > 0, false, conversion, query.DecimalPlaces,
                 query.RoundUpFactor, null, "");
-            var shown = new PanelText(sample.ValueText);
-            return new PanelDisplayedValue(shown, shown, null, false, row.IsNull, sortNumber: sample.Number);
+            return new PanelDisplayedValue(sample.ValueText, sample.ValueText, null, false, row.IsNull, sortNumber: sample.Number);
+        }
+
+        // The shown text alone decides set membership, so repeats need nothing else.
+        internal static string SemanticText(PanelSnapshot snapshot, PanelRow row, PanelQueryOptions query,
+            PanelGeometryInfo? measured, out bool unavailable)
+        {
+            unavailable = false;
+            return query.DisplaysDataFilterValue
+                ? PanelFilterValue.Format(snapshot, row, query.SearchMode, query.DecimalPlaces, measured, roundUpFactor: query.RoundUpFactor, formula: query.Formula)
+                : PanelValuePresentation.DisplayText(row, snapshot.UnitConversion, query.DecimalPlaces, out unavailable, measured, query.RoundUpFactor, query.Formula);
         }
 
         internal static PanelDisplayedValue Capture(PanelSnapshot snapshot, PanelRow row, PanelQueryOptions query,
-            PanelGeometryInfo? measured)
+            PanelGeometryInfo? measured) =>
+            Capture(snapshot, row, query, measured, SemanticText(snapshot, row, query, measured, out bool unavailable), unavailable);
+
+        internal static PanelDisplayedValue Capture(PanelSnapshot snapshot, PanelRow row, PanelQueryOptions query,
+            PanelGeometryInfo? measured, string text, bool unavailable)
         {
-            PanelText text, copy;
-            bool numeric, unavailable = false;
+            string copy;
+            bool numeric;
             if (query.DisplaysDataFilterValue)
             {
-                text = new PanelText(PanelFilterValue.Format(snapshot, row, query.SearchMode, query.DecimalPlaces, measured, roundUpFactor: query.RoundUpFactor, formula: query.Formula));
-                copy = new PanelText(PanelFilterValue.Format(snapshot, row, query.SearchMode, query.DecimalPlaces, measured, includeUnits: false, roundUpFactor: query.RoundUpFactor, formula: query.Formula));
+                copy = PanelFilterValue.Format(snapshot, row, query.SearchMode, query.DecimalPlaces, measured, includeUnits: false, roundUpFactor: query.RoundUpFactor, formula: query.Formula);
                 numeric = !PanelProperties.IsProperty(query.SearchMode) || PanelProperties.Kind(query.SearchMode) == PanelPropertyKind.Number;
                 numeric &= PanelFilterValue.OutputValue(snapshot, row, query.SearchMode, measured, -1, 0, null)?.Kind == PanelPropertyKind.Number;
             }
             else
             {
-                text = PanelValuePresentation.DisplayText(row, snapshot.UnitConversion, query.DecimalPlaces, out unavailable, measured, query.RoundUpFactor, query.Formula);
                 numeric = !row.IsNull && row.IsValid && row.NumericValue.HasValue;
-                copy = numeric ? new PanelText(PanelUnits.Format(PanelValuePresentation.PresentedNumber(row, query.DecimalPlaces, query.RoundUpFactor, query.Formula), PanelUnitConversion.None,
-                    query.DecimalPlaces)) : text;
+                copy = numeric ? PanelUnits.Format(PanelValuePresentation.PresentedNumber(row, query.DecimalPlaces, query.RoundUpFactor, query.Formula), PanelUnitConversion.None,
+                    query.DecimalPlaces) : text;
             }
             var presented = query.DisplaysDataFilterValue
                 ? PanelFilterValue.OutputValue(snapshot, row, query.SearchMode, measured, query.DecimalPlaces, query.RoundUpFactor, query.Formula)
@@ -139,8 +147,7 @@ namespace BetterGhPanel.Core
         private readonly PanelSnapshot _snapshot;
         private readonly PanelQueryOptions _query;
         private readonly PanelPairedGroups? _pairedGroups;
-        private readonly PanelTextComparer _textComparer = new PanelTextComparer();
-        private readonly Dictionary<string, Dictionary<PanelText, int>> _seen = new Dictionary<string, Dictionary<PanelText, int>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Dictionary<string, int>> _seen = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
         private readonly Dictionary<int, PanelDisplayedValue> _values = new Dictionary<int, PanelDisplayedValue>();
         private readonly Dictionary<int, List<PanelSourceAddress>> _locations = new Dictionary<int, List<PanelSourceAddress>>();
         private readonly Dictionary<int, List<int>> _members = new Dictionary<int, List<int>>();
@@ -197,19 +204,24 @@ namespace BetterGhPanel.Core
                 return included;
             }
             var group = _pairedGroups?.Add(position);
-            var value = group?.Key ?? PanelDisplayedValue.Capture(_snapshot, row, _query, measured);
+            var value = group?.Key;
             int first, index;
             if (group != null) { first = group.Representative; index = group.Index; }
             else
             {
                 if (!_seen.TryGetValue(row.Path, out var branch))
                 {
-                    branch = new Dictionary<PanelText, int>(_textComparer);
+                    branch = new Dictionary<string, int>(StringComparer.Ordinal);
                     _seen.Add(row.Path, branch);
                 }
                 index = branch.Count;
-                if (!branch.TryGetValue(value.SemanticText, out first))
-                { first = position; branch.Add(value.SemanticText, position); }
+                string text = PanelDisplayedValue.SemanticText(_snapshot, row, _query, measured, out bool unavailable);
+                if (!branch.TryGetValue(text, out first))
+                {
+                    first = position;
+                    branch.Add(text, position);
+                    value = PanelDisplayedValue.Capture(_snapshot, row, _query, measured, text, unavailable);
+                }
             }
             var address = _snapshot.SourceAddressAt(position);
             _allMembers.Add(position);
@@ -222,7 +234,7 @@ namespace BetterGhPanel.Core
                 return false;
             }
             _memberIndices.Add(position, index);
-            _values.Add(position, value);
+            _values.Add(position, value!);
             _members.Add(position, new List<int> { position });
             _locations.Add(position, new List<PanelSourceAddress> { address });
             _statuses.Add(position, default(PanelSourceStatusCounts).Add(row.Validity));

@@ -60,14 +60,12 @@ namespace BetterGhPanel.Core
             // tree before the first opportunity to yield.
             var rowPositions = new List<int>();
             var outputValues = !query.BranchStats && query.OutputValues && query.DisplaysDataFilterValue && set == null ? new Dictionary<int, PanelPropertyValue?>() : null;
-            bool useSetKey = set != null && (!set.IsPaired || query.SortPairedKey);
-            bool sortData = !query.BranchStats && query.SortMode != PanelSortMode.SourceOrder && !useSetKey && query.ColumnSortKeys == null;
-            var propertySortValues = sortData && query.DisplaysDataFilterValue && ShowsMetric(query.SearchMode)
-                ? new Dictionary<int, PanelDisplayedValue>() : null;
-            var sortText = sortData && propertySortValues == null
-                ? new Dictionary<int, RowSortKey>() : null;
-            var columnSortRows = !query.BranchStats && !query.SortPairedKey && query.ColumnSortKeys != null && query.SortMode != PanelSortMode.SourceOrder
-                ? new Dictionary<int, PanelRow?>() : null;
+            bool sorting = !query.BranchStats && query.SortMode != PanelSortMode.SourceOrder && set?.IsBranchSet != true;
+            // Column keys win over set keys, which win over the data's own values.
+            var columnKeys = sorting && !query.SortPairedKey ? query.ColumnSortKeys : null;
+            bool useSetKey = sorting && columnKeys == null && set != null && (!set.IsPaired || query.SortPairedKey);
+            bool metricKeys = query.DisplaysDataFilterValue && ShowsMetric(query.SearchMode);
+            var dataKeys = sorting && columnKeys == null && !useSetKey ? new List<SortKey>() : null;
             var branches = new HashSet<string>(StringComparer.Ordinal);
             var typeCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             var branchCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -150,12 +148,10 @@ namespace BetterGhPanel.Core
                     stats.Add(snapshot, row, i, query, measured);
                 }
                 rowPositions.Add(i);
-                if (columnSortRows != null && (set == null || set.IsPaired)) columnSortRows.Add(i, query.ColumnSortKeys!.RowAt(i));
                 outputValues?.Add(i, PanelFilterValue.OutputValue(snapshot, row, query.SearchMode, measured,
                     query.DecimalPlaces, query.RoundUpFactor, query.Formula));
-                if (propertySortValues != null) propertySortValues.Add(i, PanelDisplayedValue.Capture(snapshot, row, query, measured));
-                if (sortText != null && !row.IsNull)
-                    sortText.Add(i, new RowSortKey(row, measured, snapshot.UnitConversion, query, set?.IsPaired == true));
+                dataKeys?.Add(metricKeys ? SortKey.Displayed(PanelDisplayedValue.Capture(snapshot, row, query, measured), i)
+                    : SortKey.Row(row, measured, snapshot.UnitConversion, query, set?.IsPaired == true, i));
                 branches.Add(row.Path);
                 Increment(branchCounts, row.Path);
                 if (set?.IsBranchSet == true) continue;
@@ -166,13 +162,22 @@ namespace BetterGhPanel.Core
             if (work.ShouldYield()) yield return null;
             cancellationToken.ThrowIfCancellationRequested();
             var positions = rowPositions.ToArray();
-            if (columnSortRows != null && set != null && !set.IsBranchSet && !set.IsPaired)
-                foreach (int position in positions)
+            if (sorting)
+            {
+                // Data keys were taken during the scan; set and column keys are taken here.
+                var keys = dataKeys?.ToArray() ?? new SortKey[positions.Length];
+                for (int index = dataKeys == null ? 0 : keys.Length; index < keys.Length; index++)
                 {
+                    if (work.ShouldYield()) yield return null;
+                    CheckCancellation(index, cancellationToken);
+                    int position = positions[index];
+                    if (columnKeys == null) { keys[index] = SortKey.Displayed(set!.Values[position], position); continue; }
+                    if (set == null || set.IsPaired) { keys[index] = SortKey.Column(columnKeys.RowAt(position), position); continue; }
+                    // A set row sorts by the same bounded member summary its cell shows.
                     var preview = new List<string>(4);
                     int count = 0, visits = 0;
                     bool hasPartner = false;
-                    foreach (var row in query.ColumnSortKeys!.GroupRows(snapshot, set.MembersAt(position)))
+                    foreach (var row in columnKeys.GroupRows(snapshot, set.MembersAt(position)))
                     {
                         if (work.ShouldYield()) yield return null;
                         CheckCancellation(visits++, cancellationToken);
@@ -180,14 +185,11 @@ namespace BetterGhPanel.Core
                         count++;
                         if (preview.Count < 4) preview.Add(row?.DisplayValue ?? "—");
                     }
-                    columnSortRows.Add(position, !hasPartner ? null : new PanelRow(snapshot.Rows[position].OriginalIndex,
-                        snapshot.Rows[position].Path, "Text", PanelTableText.Summary(preview, count), null));
+                    keys[index] = SortKey.Column(hasPartner ? PanelTableText.Summary(preview, count) : null, position);
                 }
-            var columnKeys = columnSortRows == null ? null : new PanelColumnSortKeys(columnSortRows);
-            if (!query.BranchStats && query.SortMode != PanelSortMode.SourceOrder && set?.IsBranchSet != true)
-                foreach (var step in SortBranches(positions, snapshot, branchCounts, sortText!,
-                    query.SortMode == PanelSortMode.ValueDescending, cancellationToken, work, useSetKey ? set!.Values : propertySortValues, columnKeys))
+                foreach (var step in SortBranches(positions, keys, snapshot.Rows, query.SortMode == PanelSortMode.ValueDescending, cancellationToken, work))
                     yield return step;
+            }
             // Build the scroll index as part of the cooperative query, not in a
             // paint or gesture. The first row of the next retained non-empty
             // branch anchors each empty path without changing item numbering.
@@ -200,36 +202,25 @@ namespace BetterGhPanel.Core
                 if (!firstRows.ContainsKey(path)) firstRows.Add(path, index);
             }
             var orderedBranches = new List<string>();
-            for (int index = 0; index < snapshot.Branches.Count; index++)
-            {
-                if (work.ShouldYield()) yield return null;
-                CheckCancellation(index, cancellationToken);
-                string path = snapshot.Branches[index].Path;
-                if (branches.Contains(path)) orderedBranches.Add(path);
-            }
-            var reverseEmptyPaths = new List<string>();
-            var reverseEmptyOffsets = new List<int>();
-            int nextRow = positions.Length;
-            for (int index = orderedBranches.Count - 1; index >= 0; index--)
-            {
-                if (work.ShouldYield()) yield return null;
-                CheckCancellation(index, cancellationToken);
-                string path = orderedBranches[index];
-                if (firstRows.TryGetValue(path, out int first)) nextRow = first;
-                else { reverseEmptyPaths.Add(path); reverseEmptyOffsets.Add(nextRow); }
-            }
             var emptyPaths = new List<string>();
             var emptyOffsets = new List<int>();
             int previousOffset = 0;
-            for (int index = reverseEmptyPaths.Count - 1; index >= 0; index--)
+            for (int index = 0; index <= snapshot.Branches.Count; index++)
             {
                 if (work.ShouldYield()) yield return null;
                 CheckCancellation(index, cancellationToken);
-                // Actual tree rows are branch-ordered. Preserve item order even
+                int first = positions.Length;
+                if (index < snapshot.Branches.Count)
+                {
+                    string path = snapshot.Branches[index].Path;
+                    if (!branches.Contains(path)) continue;
+                    orderedBranches.Add(path);
+                    if (!firstRows.TryGetValue(path, out first)) { emptyPaths.Add(path); continue; }
+                }
+                // Actual tree rows are branch-ordered. Offsets never decrease, even
                 // for a synthetic snapshot with interleaved branch records.
-                previousOffset = Math.Max(previousOffset, reverseEmptyOffsets[index]);
-                emptyPaths.Add(reverseEmptyPaths[index]);
-                emptyOffsets.Add(previousOffset);
+                if (emptyOffsets.Count < emptyPaths.Count) previousOffset = Math.Max(previousOffset, first);
+                while (emptyOffsets.Count < emptyPaths.Count) emptyOffsets.Add(previousOffset);
             }
             var viewIndex = new PanelViewIndex(positions.Length, emptyOffsets, emptyPaths);
             if (set?.IsBranchSet == true)
@@ -255,12 +246,13 @@ namespace BetterGhPanel.Core
                     else displaySet = step;
             if (work.ShouldYield()) yield return null;
             cancellationToken.ThrowIfCancellationRequested();
-            var viewIndices = new PanelResultPositionIndex(snapshot.Rows.Count, positions.Length);
+            // Each source position holds its view index + 1; zero means outside the result.
+            var viewIndices = new int[snapshot.Rows.Count];
             for (int index = 0; index < positions.Length; index++)
             {
                 if (work.ShouldYield()) yield return null;
                 CheckCancellation(index, cancellationToken);
-                viewIndices.Add(positions[index], index);
+                viewIndices[positions[index]] = index + 1;
             }
             cancellationToken.ThrowIfCancellationRequested();
             var result = new PanelQueryResult(snapshot, positions, viewIndices, statistics, orderedBranches, branches, viewIndex, displaySet, outputValues, warnings, hasFormulaValues);
@@ -416,25 +408,64 @@ namespace BetterGhPanel.Core
         private static bool ShowsMetric(PanelSearchMode mode) => PanelProperties.IsProperty(mode) ||
             mode >= PanelSearchMode.Length && mode <= PanelSearchMode.Volume || mode >= PanelSearchMode.X && mode <= PanelSearchMode.Z;
 
-        // Non-scalar rows sort by their measurement when they have one, so 9 precedes 10.
-        private readonly struct RowSortKey
+        // One dense key per result row. Keys compare by Rank, Type and Kind, then by the
+        // value (Text or Number, then Value), then by position. Only the value comparison
+        // reverses for descending order, and the position makes the order total.
+        private readonly struct SortKey
         {
-            internal RowSortKey(PanelRow row, PanelGeometryInfo? measured, PanelUnitConversion conversion, PanelQueryOptions query, bool shownPrecision)
+            private SortKey(int id, int rank, double number = 0, string? text = null, string? type = null, int kind = 0, double value = 0)
+            { Id = id; Rank = rank; Number = number; Text = text; Type = type; Kind = kind; Value = value; }
+            internal int Id { get; }
+            internal int Rank { get; }
+            internal double Number { get; }
+            internal string? Text { get; }
+            internal string? Type { get; }
+            internal int Kind { get; }
+            internal double Value { get; }
+
+            // Numbers first, then other rows by type; those with a measurement sort by it, so 9 precedes 10. Nulls last.
+            internal static SortKey Row(PanelRow row, PanelGeometryInfo? measured, PanelUnitConversion conversion, PanelQueryOptions query, bool shownPrecision, int id)
             {
-                var geometry = row.IsValid ? measured ?? row.GeometryInfo : null;
+                if (row.IsNull) return new SortKey(id, 2);
                 double scalar = row.IsValid && row.NumericValue.HasValue ? PanelValuePresentation.PresentedNumber(row, query.DecimalPlaces, query.RoundUpFactor, query.Formula) : double.NaN;
                 bool compact = shownPrecision && query.DecimalPlaces == PanelUnits.AutomaticDecimals;
-                if (compact && !double.IsNaN(scalar) && !double.IsInfinity(scalar)) scalar = PanelNumber.GeneralValue(scalar, 12);
-                Number = !double.IsNaN(scalar) && !double.IsInfinity(scalar) ? scalar : (double?)null;
-                Text = Number.HasValue ? default : PanelValuePresentation.DisplayText(row, conversion, query.DecimalPlaces, measured, query.RoundUpFactor, query.Formula);
+                if (!double.IsNaN(scalar) && !double.IsInfinity(scalar)) return new SortKey(id, 0, compact ? PanelNumber.GeneralValue(scalar, 12) : scalar);
+                var geometry = row.IsValid ? measured ?? row.GeometryInfo : null;
                 double value = geometry?.Value is double raw && raw >= 0 ? PanelUnits.Transform(PanelUnits.ConvertGeometry(raw, geometry.Power, geometry.Units, conversion), PanelUnitConversion.None, query.RoundUpFactor, query.DecimalPlaces, query.Formula) : double.NaN;
-                Metric = !double.IsNaN(value) && !double.IsInfinity(value) ? geometry!.MetricName : null;
-                Value = compact && Metric != null ? PanelNumber.GeneralValue(value, 6) : value;
+                if (double.IsNaN(value) || double.IsInfinity(value))
+                    return new SortKey(id, 1, text: PanelValuePresentation.FormatDisplay(row, conversion, query.DecimalPlaces, measured, query.RoundUpFactor, query.Formula), type: row.TypeName, kind: 1);
+                return new SortKey(id, 1, text: geometry!.MetricName, type: row.TypeName, value: compact ? PanelNumber.GeneralValue(value, 6) : value);
             }
-            internal PanelText Text { get; }
-            internal double? Number { get; }
-            internal string? Metric { get; }
-            internal double Value { get; }
+
+            // Available before unavailable; within each, numbers before text.
+            internal static SortKey Displayed(PanelDisplayedValue value, int id) => new SortKey(id,
+                (value.Unavailable ? 2 : 0) + (value.SortNumber.HasValue ? 0 : 1), value.SortNumber ?? 0, value.SortNumber.HasValue ? null : value.Text);
+
+            // Finite numbers first, then text; rows without a partner cell last.
+            internal static SortKey Column(PanelRow? row, int id) => row == null || row.IsNull ? new SortKey(id, 2) :
+                row.IsValid && row.NumericValue is double number && !double.IsNaN(number) && !double.IsInfinity(number)
+                    ? new SortKey(id, 0, number) : new SortKey(id, 1, text: row.DisplayValue);
+            internal static SortKey Column(string? summary, int id) => summary == null ? new SortKey(id, 2) : new SortKey(id, 1, text: summary);
+        }
+
+        private sealed class SortKeyComparer : IComparer<SortKey>
+        {
+            private readonly bool _descending;
+            private readonly CancellationToken _token;
+            private int _comparisons;
+            internal SortKeyComparer(bool descending, CancellationToken token) { _descending = descending; _token = token; }
+            public int Compare(SortKey left, SortKey right)
+            {
+                if ((_comparisons++ & 1023) == 0) _token.ThrowIfCancellationRequested();
+                int order = left.Rank.CompareTo(right.Rank);
+                if (order == 0) order = StringComparer.OrdinalIgnoreCase.Compare(left.Type, right.Type);
+                if (order == 0) order = left.Kind.CompareTo(right.Kind);
+                if (order != 0) return order;
+                order = left.Text != null ? StringComparer.OrdinalIgnoreCase.Compare(left.Text, right.Text) : left.Number.CompareTo(right.Number);
+                if (order == 0) order = left.Value.CompareTo(right.Value);
+                if (order != 0) return _descending ? -order : order;
+                return left.Id.CompareTo(right.Id);
+            }
         }
 
         private static void CheckCancellation(int index, CancellationToken token)
@@ -442,158 +473,28 @@ namespace BetterGhPanel.Core
             if ((index & 255) == 0) token.ThrowIfCancellationRequested();
         }
 
-        private sealed class BranchSortRange
-        {
-            internal BranchSortRange(int start, int count) { Start = start; Count = count; Next = start; }
-            internal int Start { get; }
-            internal int Count { get; }
-            internal int Next { get; set; }
-        }
+        // A run this long can take longer than a UI budget to sort, and a sort cannot pause.
+        private const int LongSortRun = 65536;
 
-        // Group stably in transformed-tree order, even if snapshot rows are interleaved.
-        // Only values in the same branch compete; path text never determines branch order.
-        private static IEnumerable<PanelQueryResult?> SortBranches(int[] ids, PanelSnapshot snapshot,
-            IReadOnlyDictionary<string, int> branchCounts, IReadOnlyDictionary<int, RowSortKey> sortText,
-            bool descending, CancellationToken token, PanelQueryWork work, IReadOnlyDictionary<int, PanelDisplayedValue>? displayedValues = null, PanelColumnSortKeys? columnKeys = null)
+        // Captured rows are contiguous per branch, so each run of one path sorts on its own and
+        // branch order is kept; a synthetic snapshot with interleaved paths sorts within each run.
+        // Array.Sort is unstable, but the keys' order is total.
+        private static IEnumerable<PanelQueryResult?> SortBranches(int[] positions, SortKey[] keys, IReadOnlyList<PanelRow> rows,
+            bool descending, CancellationToken token, PanelQueryWork work)
         {
-            if (ids.Length < 2) yield break;
-            var byPath = new Dictionary<string, BranchSortRange>(StringComparer.Ordinal);
-            var ranges = new List<BranchSortRange>();
-            var offset = 0;
-            for (var index = 0; index < snapshot.Branches.Count; index++)
+            var comparer = new SortKeyComparer(descending, token);
+            for (int start = 0, end; start < positions.Length; start = end)
             {
-                if (work.ShouldYield()) yield return null;
-                CheckCancellation(index, token);
-                var path = snapshot.Branches[index].Path;
-                if (!branchCounts.TryGetValue(path, out var count) || count == 0 || byPath.ContainsKey(path)) continue;
-                var range = new BranchSortRange(offset, count);
-                byPath.Add(path, range);
-                ranges.Add(range);
-                offset += count;
-            }
-            // Snapshots permit rows without matching branch metadata. Retain these
-            // paths after declared branches, in order of their first matching row.
-            for (var index = 0; index < ids.Length; index++)
-            {
-                if (work.ShouldYield()) yield return null;
-                CheckCancellation(index, token);
-                var path = snapshot.Rows[ids[index]].Path;
-                if (byPath.ContainsKey(path)) continue;
-                var range = new BranchSortRange(offset, branchCounts[path]);
-                byPath.Add(path, range);
-                ranges.Add(range);
-                offset += range.Count;
-            }
-            if (work.ShouldYield()) yield return null;
-            token.ThrowIfCancellationRequested();
-            var grouped = new int[ids.Length];
-            for (var index = 0; index < ids.Length; index++)
-            {
-                if (work.ShouldYield()) yield return null;
-                CheckCancellation(index, token);
-                var range = byPath[snapshot.Rows[ids[index]].Path];
-                grouped[range.Next++] = ids[index];
-            }
-            for (var index = 0; index < ranges.Count; index++)
-            {
-                if (work.ShouldYield()) yield return null;
-                CheckCancellation(index, token);
-                var range = ranges[index];
-                // The original positions are no longer needed, so reuse that array
-                // as merge workspace instead of allocating once for every branch.
-                foreach (var step in StableSort(grouped, ids, range.Start, range.Count,
-                    snapshot.Rows, sortText, descending, token, work, displayedValues, columnKeys)) yield return step;
-            }
-            for (var index = 0; index < ids.Length; index++)
-            {
-                if (work.ShouldYield()) yield return null;
-                CheckCancellation(index, token);
-                ids[index] = grouped[index];
-            }
-            token.ThrowIfCancellationRequested();
-        }
-
-        // Own merge sort keeps cancellation exceptions unwrapped and never mutates snapshot data.
-        private static IEnumerable<PanelQueryResult?> StableSort(int[] ids, int[] buffer, int offset, int count,
-            IReadOnlyList<PanelRow> rows,
-            IReadOnlyDictionary<int, RowSortKey> sortText, bool descending,
-            CancellationToken token, PanelQueryWork work, IReadOnlyDictionary<int, PanelDisplayedValue>? displayedValues, PanelColumnSortKeys? columnKeys)
-        {
-            if (count < 2) yield break;
-            var limit = offset + count;
-            var source = ids;
-            var destination = buffer;
-            for (var width = 1; width < count; width = width > count / 2 ? count : width * 2)
-            {
+                string path = rows[positions[start]].Path;
+                for (end = start + 1; end < positions.Length && rows[positions[end]].Path == path; end++) { }
+                if (end - start < 2) continue;
+                if (end - start >= LongSortRun ? work.ShouldYieldBeforeLongStep() : work.ShouldYield(beforeSlowStep: true)) yield return null;
                 token.ThrowIfCancellationRequested();
-                for (var start = offset; start < limit;)
-                {
-                    var middle = (int)Math.Min((long)start + width, limit);
-                    var end = (int)Math.Min((long)middle + width, limit);
-                    var left = start;
-                    var right = middle;
-                    for (var output = start; output < end; output++)
-                    {
-                        if (work.ShouldYield()) yield return null;
-                        CheckCancellation(output, token);
-                        destination[output] = left < middle && (right >= end ||
-                            Compare(source[left], source[right], rows, sortText, descending, displayedValues, columnKeys) <= 0)
-                            ? source[left++] : source[right++];
-                    }
-                    start = end;
-                }
-                var temporary = source;
-                source = destination;
-                destination = temporary;
+                try { Array.Sort(keys, positions, start, end - start, comparer); }
+                catch (InvalidOperationException error) when (error.InnerException is OperationCanceledException)
+                { throw new OperationCanceledException(token); }
             }
-            if (work.ShouldYield()) yield return null;
             token.ThrowIfCancellationRequested();
-            if (!ReferenceEquals(source, ids))
-            {
-                for (var index = offset; index < limit; index++)
-                {
-                    if (work.ShouldYield()) yield return null;
-                    CheckCancellation(index, token);
-                    ids[index] = source[index];
-                }
-            }
-        }
-
-        private static int Compare(int leftId, int rightId, IReadOnlyList<PanelRow> rows,
-            IReadOnlyDictionary<int, RowSortKey> sortText, bool descending, IReadOnlyDictionary<int, PanelDisplayedValue>? displayedValues, PanelColumnSortKeys? columnKeys)
-        {
-            if (columnKeys != null) return columnKeys.Compare(leftId, rightId, descending);
-            if (displayedValues != null)
-            {
-                var leftValue = displayedValues[leftId];
-                var rightValue = displayedValues[rightId];
-                if (leftValue.Unavailable != rightValue.Unavailable) return leftValue.Unavailable ? 1 : -1;
-                if (leftValue.SortNumber.HasValue != rightValue.SortNumber.HasValue) return leftValue.SortNumber.HasValue ? -1 : 1;
-                int order = leftValue.SortNumber.HasValue ? leftValue.SortNumber.Value.CompareTo(rightValue.SortNumber!.Value) :
-                    leftValue.SemanticText.Compare(rightValue.SemanticText, StringComparison.OrdinalIgnoreCase);
-                return order == 0 ? leftId.CompareTo(rightId) : descending ? -order : order;
-            }
-            var left = rows[leftId];
-            var right = rows[rightId];
-            if (left.IsNull != right.IsNull) return left.IsNull ? 1 : -1;
-            if (left.IsNull) return leftId.CompareTo(rightId);
-            RowSortKey leftKey = sortText[leftId], rightKey = sortText[rightId];
-            var leftNumeric = leftKey.Number.HasValue;
-            var rightNumeric = rightKey.Number.HasValue;
-            if (leftNumeric != rightNumeric) return leftNumeric ? -1 : 1;
-            int comparison;
-            if (leftNumeric) comparison = leftKey.Number!.Value.CompareTo(rightKey.Number!.Value);
-            else
-            {
-                comparison = StringComparer.OrdinalIgnoreCase.Compare(left.TypeName, right.TypeName);
-                if (comparison != 0) return comparison;
-                if ((leftKey.Metric == null) != (rightKey.Metric == null)) return leftKey.Metric != null ? -1 : 1;
-                comparison = leftKey.Metric == null ? leftKey.Text.Compare(rightKey.Text, StringComparison.OrdinalIgnoreCase)
-                    : StringComparer.OrdinalIgnoreCase.Compare(leftKey.Metric, rightKey.Metric);
-                if (comparison == 0 && leftKey.Metric != null) comparison = leftKey.Value.CompareTo(rightKey.Value);
-            }
-            if (comparison != 0) return descending ? -comparison : comparison;
-            return leftId.CompareTo(rightId);
         }
     }
 }

@@ -26,6 +26,16 @@ namespace BetterGhPanel.Core
             itemIndex = -1;
             emptyPath = null;
             if (offset < 0 || offset >= Count) return false;
+            int empties = EmptiesThrough(offset), last = empties - 1;
+            if (last >= 0 && _emptyItemOffsets[last] + last == offset)
+                emptyPath = _emptyPaths[last];
+            else itemIndex = offset - empties;
+            return true;
+        }
+
+        // Number of empty branches at or before a scroll coordinate.
+        private int EmptiesThrough(int offset)
+        {
             int low = 0, high = _emptyPaths.Count;
             while (low < high)
             {
@@ -33,11 +43,7 @@ namespace BetterGhPanel.Core
                 if (_emptyItemOffsets[middle] + middle <= offset) low = middle + 1;
                 else high = middle;
             }
-            int last = low - 1;
-            if (last >= 0 && _emptyItemOffsets[last] + last == offset)
-                emptyPath = _emptyPaths[last];
-            else itemIndex = offset - low;
-            return true;
+            return low;
         }
 
         /// <summary>Locate an item by its zero-based position, ignoring empty branches.</summary>
@@ -59,16 +65,9 @@ namespace BetterGhPanel.Core
         {
             if (offset >= Count) return ItemCount;
             if (offset < 0) return 0;
-            TryGet(offset, out int item, out _);
-            if (item >= 0) return item;
-            int low = 0, high = ItemCount;
-            while (low < high)
-            {
-                int middle = low + (high - low) / 2;
-                if (OffsetOfItem(middle) < offset) low = middle + 1;
-                else high = middle;
-            }
-            return low;
+            // An empty branch is anchored at the item that follows it.
+            int empties = EmptiesThrough(offset), last = empties - 1;
+            return last >= 0 && _emptyItemOffsets[last] + last == offset ? _emptyItemOffsets[last] : offset - empties;
         }
     }
 }

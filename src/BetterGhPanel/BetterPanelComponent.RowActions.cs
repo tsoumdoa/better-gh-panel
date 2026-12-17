@@ -368,7 +368,7 @@ namespace BetterGhPanel
                         (!(includeColumns || tableColumn != null) || SummariesCurrent(result)) &&
                         (path != null || columnBranch != null || action == PanelRowAction.CopyPaths || branchSet || listLengthCopy || statsTable
                             ? RowSelection.Version == selectionVersion && (path == null || result.ContainsBranchPath(path)) && (columnBranch == null || result.ContainsBranchPath(columnBranch))
-                            : PanelActionPositions.IsCurrent(result, source.Length, RowSelection, ordered, selectionVersion));
+                            : RowSelection.Version == selectionVersion);
                     if (!measured || !SelectionCurrent()) Finish(PanelCommitOutcome.Stale);
                     else
                     {

@@ -9,8 +9,8 @@ namespace BetterGhPanel.Core
         private readonly PanelSnapshot _data;
         private readonly PanelQueryOptions _query;
         private enum KeyKind { Number, Text, Other }
-        private readonly Dictionary<string, Dictionary<(PanelText Text, KeyKind Kind, bool NullKey), Group>> _branches =
-            new Dictionary<string, Dictionary<(PanelText, KeyKind, bool), Group>>(StringComparer.Ordinal);
+        private readonly Dictionary<string, Dictionary<(string Text, KeyKind Kind, bool NullKey), Group>> _branches =
+            new Dictionary<string, Dictionary<(string, KeyKind, bool), Group>>(StringComparer.Ordinal);
 
         internal PanelPairedGroups(PanelSnapshot data, PanelQueryOptions query)
         { _data = data; _query = query; }
@@ -23,10 +23,10 @@ namespace BetterGhPanel.Core
             var row = item is int indexOfKey ? source!.Snapshot.Rows[indexOfKey] : null;
             var key = PanelDisplayedValue.CapturePaired(source?.Snapshot, item, _data.UnitConversion, _query, source?.GeometryAt(position));
             if (!_branches.TryGetValue(path, out var groups))
-                _branches.Add(path, groups = new Dictionary<(PanelText, KeyKind, bool), Group>());
+                _branches.Add(path, groups = new Dictionary<(string, KeyKind, bool), Group>());
             var kind = row?.NumericValue.HasValue == true ? KeyKind.Number
                 : row?.StringValue != null || row?.TypeName == "Text" ? KeyKind.Text : KeyKind.Other;
-            var identity = (key.SemanticText, kind, row == null || row.IsNull);
+            var identity = (key.Text, kind, row == null || row.IsNull);
             if (!groups.TryGetValue(identity, out var group))
             {
                 int index = groups.Count;

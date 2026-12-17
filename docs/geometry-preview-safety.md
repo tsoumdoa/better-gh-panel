@@ -266,13 +266,13 @@ than their Surface view, which omits caps and inner profiles. These fixtures
 are required in the full candidate-package run. No native post-flush lifetime
 guarantee follows from the managed checks alone.
 
-The result-local compressed selection index preserves immutable ordered lists
-and updates a single toggle in logarithmic index work. Preview membership uses
-the matching selection revision to update only that position, including after a
-dense or select-all gesture. Bulk changes, arbitrary external position lists,
-output reconstruction and viewport drawing may still perform proportional work.
-Managed visit-count tests and host fixtures cover the single-row gestures in
-both preview modes with labels on and off.
+A single toggle changes one selection membership entry; the ordered list is
+rebuilt as a new immutable array on its first read after a change, so earlier
+lists stay stable. Preview membership uses the matching selection revision to
+update only that position, including after a dense or select-all gesture. Bulk
+changes, the ordered-list rebuild, arbitrary external position lists, output
+reconstruction and viewport drawing perform proportional work. Host fixtures
+cover the single-row gestures in both preview modes with labels on and off.
 
 Exact `GH_PointCloud` and `GH_Extrusion` terminals, including those reached
 through bounded group/wrapper traversal, use owned native duplicates after

@@ -170,10 +170,9 @@ internal static class CaptureSafetyChecks
         for (int i = 0; i < 1100; i++) longNames.Append(Group(i + new string('y', 1024), 0), new GH_Path(0));
         var longSnapshot = capture(longNames, out _);
         string last = longSnapshot.Rows[1099].DisplayValue;
-        Check(longSnapshot.RetainedGroupSummaryBytes <= 1024 * 1024 && longSnapshot.CachedGroupSummaryCount <= 16384 &&
-            last.StartsWith("Empty Group (1099", StringComparison.Ordinal) &&
+        Check(last.StartsWith("Empty Group (1099", StringComparison.Ordinal) &&
             ReferenceEquals(last, longSnapshot.Rows[1099].DisplayValue),
-            "Long distinct names preserve full summaries with only weak reuse outside the retained budget");
+            "Long distinct names preserve full summaries");
     }
 
     private static void VerifyStockIdentities(Assembly assembly, CaptureTree capture)

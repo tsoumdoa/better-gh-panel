@@ -65,12 +65,10 @@ namespace BetterGhPanel.Runtime
             var geometrySources = new List<CapturedMeasurementSource?>(tree.DataCount);
             var graphs = new List<(int position, CaptureGraphWitness witness)>();
             var budget = new SafeGooInspection.InspectionBudget();
-            // A summary is immutable for this capture generation and may be shared
-            // across references; no ancestor-dependent validity is memoized.
+            // A summary is immutable for this capture generation and is shared by every
+            // reference to its group, so a repeated group holds one formatted text.
+            // No ancestor-dependent validity is memoized.
             var groupSummaries = new Dictionary<GH_GeometryGroup, (string name, int count, PanelGroupSummary summary)>();
-            const long maxRetainedSummaryBytes = 1024 * 1024;
-            const int maxCachedGroupSummaries = 16384;
-            long retainedSummaryBytes = 0;
             for (var b = 0; b < tree.PathCount; b++)
             {
                 var path = tree.Paths[b].ToString();
@@ -114,15 +112,7 @@ namespace BetterGhPanel.Runtime
                                 throw new InvalidOperationException("Captured group summary unavailable.");
                             if (groupSummaries.TryGetValue(identity.Group, out var cached) && cached.name == name && cached.count == count)
                                 groupSummary = cached.summary;
-                            else
-                            {
-                                long estimatedBytes = ((long)name.Length + 64) * sizeof(char);
-                                bool retain = estimatedBytes <= maxRetainedSummaryBytes - retainedSummaryBytes;
-                                groupSummary = new PanelGroupSummary(name, count, retain);
-                                if (retain) retainedSummaryBytes += estimatedBytes;
-                                if (groupSummaries.ContainsKey(identity.Group) || groupSummaries.Count < maxCachedGroupSummaries)
-                                    groupSummaries[identity.Group] = (name, count, groupSummary);
-                            }
+                            else groupSummaries[identity.Group] = (name, count, groupSummary = new PanelGroupSummary(name, count));
                         }
                         var scalar = scalars[position];
                         var managed = seed.Managed != null ? seed.Managed[position] : default;
@@ -250,8 +240,7 @@ namespace BetterGhPanel.Runtime
             graphWitnesses = new CaptureGraphWitness[graphs.Count + (seed.Managed == null ? 0 : 1)];
             for (int i = 0; i < graphs.Count; i++) graphWitnesses[i] = graphs[i].witness;
             if (seed.Managed != null) graphWitnesses[graphs.Count] = CaptureGraphWitness.ForManagedValues(sourceItems, seed.Managed);
-            return new PanelSnapshot(rows, branches, conversion, sourceAddresses, budget.Visits,
-                (int)retainedSummaryBytes, groupSummaries.Count);
+            return new PanelSnapshot(rows, branches, conversion, sourceAddresses, budget.Visits);
         }
 
         internal static CapturedInputSeed PrepareInputs(GH_Structure<IGH_Goo> tree)
