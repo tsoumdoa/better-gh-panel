@@ -208,7 +208,7 @@ namespace BetterGhPanel
             _keptScope = null;
             if (!_keepUnchangedOutputs)
             {
-                _keptOutputsCurrent = false;
+                KeepOutputs(false);
                 base.ExpireDownStreamObjects();
                 return;
             }
