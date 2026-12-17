@@ -142,6 +142,8 @@ namespace BetterGhPanel.Runtime
         private object _scopeToken = new object();
         private int _meshFailures;
         private long _bytes;
+        // Admitted leaves that build display meshes or SubD wires; none means nothing to prepare.
+        private int _meshLeaves;
         private long _retiredBytes;
         private long _stagedBytes;
         private int _activeDraws;
@@ -511,7 +513,7 @@ namespace BetterGhPanel.Runtime
                     return;
                 }
                 var entry = new Entry(position, order, bounds, estimate, leaves);
-                _entries.Add(order, entry); _byPosition.Add(position, entry);
+                _entries.Add(order, entry); _byPosition.Add(position, entry); _meshLeaves += entry.MeshLeaves;
                 _bytes += estimate; _stagedBytes -= estimate; reserved = false; admitted = true;
                 _bounds.Union(bounds);
                 if (_membership.Contains(position)) RequestMeshPriority();
@@ -597,6 +599,7 @@ namespace BetterGhPanel.Runtime
         private void Remove(Entry entry, bool dispose = true)
         {
             _entries.Remove(entry.Order); _byPosition.Remove(entry.Position); _unselected.Remove(entry.Order);
+            _meshLeaves -= entry.MeshLeaves;
             _orderLabels.Remove(entry.Order);
             _orderLabels.PreviewRemoved(entry.Position);
             _bytes -= entry.Bytes; _boundsStale = true;
@@ -860,7 +863,7 @@ namespace BetterGhPanel.Runtime
             var old = new List<Entry>(_entries.Values);
             CancelRecovery();
             _scopeToken = new object();
-            _entries.Clear(); _byPosition.Clear(); _unselected.Clear(); _attempted.Clear(); _unavailablePositions.Clear(); _attemptOrder.Clear(); _membership.Clear();
+            _entries.Clear(); _byPosition.Clear(); _meshLeaves = 0; _unselected.Clear(); _attempted.Clear(); _unavailablePositions.Clear(); _attemptOrder.Clear(); _membership.Clear();
             _orderLabels.ClearPreviewAdmissions();
             _bounds = BoundingBox.Empty; _boundsStale = false; _orderLabels.ClearEntries(); _meshFailures = 0; _bytes = 0; _partial = false; _partialReason = null;
             _source = null; _result = null; _meshPriorityDirty = false;
@@ -871,6 +874,7 @@ namespace BetterGhPanel.Runtime
 
         private void PrepareSelectedMeshes(IGH_PreviewArgs args, long generation)
         {
+            if (_meshLeaves == 0) return;
             MeshingParameters? parameters = null;
             foreach (var entry in _entries.Values)
             {
@@ -905,7 +909,7 @@ namespace BetterGhPanel.Runtime
                 // GH can request wires first. Reserve selected shading first when shading is on.
                 if (shaded) PrepareSelectedMeshes(args, generation);
                 if (!Current()) return;
-                for (int pass = 0; pass < 2; pass++)
+                for (int pass = 0; pass < 2 && _meshLeaves > 0; pass++)
                     foreach (var entry in _entries.Values)
                     {
                         if (_membership.Contains(entry.Position) != (pass == 0)) continue;
@@ -1148,8 +1152,8 @@ namespace BetterGhPanel.Runtime
         private sealed class Entry
         {
             internal Entry(int position, int order, BoundingBox bounds, long bytes, List<PanelPreviewLeaf> leaves)
-            { Position = position; Order = order; Bounds = bounds; Bytes = bytes; Leaves = leaves; }
-            internal readonly int Position, Order;
+            { Position = position; Order = order; Bounds = bounds; Bytes = bytes; Leaves = leaves; MeshLeaves = leaves.Count(leaf => leaf.UsesGeneratedMeshes); }
+            internal readonly int Position, Order, MeshLeaves;
             internal readonly BoundingBox Bounds;
             internal readonly long Bytes;
             internal readonly List<PanelPreviewLeaf> Leaves;
