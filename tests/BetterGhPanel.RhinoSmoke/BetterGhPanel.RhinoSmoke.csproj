@@ -10,9 +10,6 @@
     <GrasshopperPath Condition="'$(GrasshopperPath)' == ''">C:/Program Files/Rhino 8/Plug-ins/Grasshopper</GrasshopperPath>
   </PropertyGroup>
   <ItemGroup>
-    <None Update="fixtures.json" CopyToOutputDirectory="PreserveNewest" />
-  </ItemGroup>
-  <ItemGroup>
     <ProjectReference Include="../../src/BetterGhPanel.Core/BetterGhPanel.Core.csproj" Private="false" />
     <Reference Include="RhinoCommon" HintPath="$(RhinoSystemPath)/RhinoCommon.dll" Private="false" />
     <Reference Include="Grasshopper" HintPath="$(GrasshopperPath)/Grasshopper.dll" Private="false" />

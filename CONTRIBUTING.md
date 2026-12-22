@@ -26,7 +26,7 @@ Do not keep tests that only pinned a bug fix, a layout, a menu, a label or a per
 
 ## Validation
 
-Core.Tests runs without Rhino on net8.0 and, on Windows, net48. The native inventory in `tests/BetterGhPanel.RhinoSmoke/fixtures.json` has three fixtures, one Rhino process each: `capture-safety` (managed and native capture on hostile, grouped and cyclic input), `preview-safety` (preview mutation, budgets, actions, native resources and drawing, on a private inactive desktop) and `standalone-compatibility` (real Grasshopper solves through capture, measurement and outputs). Native Mac runtime validation remains a coverage gap.
+Core.Tests runs without Rhino on net8.0 and, on Windows, net48. `tests/BetterGhPanel.RhinoSmoke` has three native fixtures, one windowless Rhino process each: `capture-safety` (managed and native capture on hostile, grouped and cyclic input), `preview-safety` (preview mutation, budgets, actions, native resources and drawing) and `standalone-compatibility` (real Grasshopper solves through capture, measurement and outputs). Native Mac runtime validation remains a coverage gap.
 
 ```powershell
 # Build the current plugin before testing it; run.ps1 builds only the test host and Core.
@@ -38,9 +38,11 @@ tests/BetterGhPanel.RhinoSmoke/run.ps1 -Fixture preview-safety
 tests/BetterGhPanel.RhinoSmoke/run.ps1 -PluginPath <extracted-plugin-path>
 ```
 
-Each fixture writes a result and log under `bin/Release/net7.0-windows/runs`. The coordinator rejects incomplete, failed, stale, mismatched or empty reports and abnormal exits; a host startup failure stops further launches. `-TimeoutSeconds` changes the per-process timeout. `--tree-only <plugin-path>` on the host executable runs the managed capture safety and group-cycle checks without starting Rhino.
+Each fixture must exit cleanly and end with its `PASSED` line within `-TimeoutSeconds` (default 60). Logs are under `bin/Release/net7.0-windows/runs`. `--tree-only <plugin-path>` on the host executable runs the managed capture safety and group-cycle checks without starting Rhino.
 
-Run only one native inventory at a time: the Windows clipboard and Rhino startup are shared across worktrees. Fixtures time out at host startup while the Windows session is disconnected (`query session` shows `Disc`). If a host fails in `host-startup`, check for a startup dialog or Windows Application Error, then rerun just that fixture. Do not change installed runtimes, plug-ins or user settings solely because startup failed.
+Rhino starts without a window, so a licence notice cannot block it. The host raises Rhino's idle event itself and draws through `ViewCapture`, because a windowless Rhino does neither the usual way. Check window, mouse and menu behaviour by hand in a normal Rhino.
+
+Run the native fixtures from one worktree at a time: they share the Windows clipboard. If Rhino does not start, check for a startup dialog or Windows Application Error, then rerun. Do not change installed runtimes, plug-ins or user settings solely because startup failed.
 
 ## Release
 

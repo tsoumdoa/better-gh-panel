@@ -317,7 +317,10 @@ delivered the named fixture group without its name, so the captured searchable
 summary was `Group with 3 objects`; the test compares against the value actually
 delivered rather than inventing the lost name.
 
-## Current host validation
+## Host validation record
+
+The harness described in this section was replaced by a windowless Rhino host in
+December 2026. See [CONTRIBUTING.md](../CONTRIBUTING.md#validation).
 
 The inactive-desktop harness runs `RhinoCore.Run()` rather than forwarding
 WinForms idle. It requests `RhinoApp.Exit(false)` before posting `WM_QUIT` and
