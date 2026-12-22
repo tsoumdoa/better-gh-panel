@@ -54,6 +54,7 @@ namespace BetterGhPanel
                 Rhino.RhinoDoc.ActiveDoc?.Views.Redraw();
             };
             UpdateOutputDescriptions();
+            Params.ParameterSourcesChanged += InputSourcesChanged;
             RowSelection.Changed += (_, __) =>
             {
                 ++_selectionVersion;
@@ -341,7 +342,7 @@ namespace BetterGhPanel
                 var size = i;
                 Menu_AppendItem(sizeMenu.DropDown, names[i], (_, __) =>
                 {
-                    ChangeCanvasSize("size preset", CanvasSize, (CanvasPanelSize.PresetWidth(size), CanvasPanelSize.PresetHeight(size)));
+                    ChangeCanvasSize("size preset", CanvasSize, ChosenSize(CanvasSize, CanvasPanelSize.PresetWidth(size), CanvasPanelSize.PresetHeight(size)));
                 }, true, PreviewSize == size);
             }
             Menu_AppendItem(sizeMenu.DropDown, "Custom", (_, __) => { }, false, PreviewSize < 0);

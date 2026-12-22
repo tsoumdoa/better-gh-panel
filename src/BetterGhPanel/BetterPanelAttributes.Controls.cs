@@ -164,7 +164,6 @@ namespace BetterGhPanel
         private GH_ObjectResponse? ClickResize(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             var point = e.CanvasLocation;
-            PanelOwner.PauseTableFit();
             _sizeBeforeDrag = PanelOwner.CanvasSize;
             _resizing = true; _dragStart = point; _startWidth = _layout.Panel.Width; _startHeight = _layout.Panel.Height;
             return GH_ObjectResponse.Capture;

@@ -42,7 +42,7 @@ namespace BetterGhPanel
                 Access = GH_ParamAccess.tree, Optional = true, MutableNickName = true };
             Params.RegisterInputParam(input);
             _headerInputId = input.InstanceGuid; _headerInputIndex = Params.Input.IndexOf(input);
-            HeaderInputsChanged();
+            InputsChanged();
             ExpireSolution(true);
         }
         internal void RemoveHeaderInput()
@@ -54,10 +54,10 @@ namespace BetterGhPanel
             try { Params.UnregisterInputParameter(input, true); }
             finally { _removingHeaderInput = null; }
             _headerInputId = Guid.Empty; _headerInputIndex = -1;
-            HeaderInputsChanged();
+            InputsChanged();
             ExpireSolution(true);
         }
-        private void HeaderInputsChanged()
+        private void InputsChanged()
         {
             VariableParameterMaintenance();
             Params.OnParametersChanged();

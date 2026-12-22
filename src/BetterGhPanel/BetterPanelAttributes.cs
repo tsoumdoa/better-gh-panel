@@ -78,7 +78,7 @@ namespace BetterGhPanel
         private readonly CanvasMenu _menu = new CanvasMenu();
         private bool _resizing, _scrolling;
         private PointF _dragStart;
-        private (float Width, float Height) _sizeBeforeDrag;
+        private (float Width, float Height, bool AutoTable) _sizeBeforeDrag;
         private float _startWidth, _startHeight, _thumbGrab;
         private BetterPanelComponent PanelOwner => (BetterPanelComponent)Owner;
         private PanelQueryResult DisplayResult => PanelOwner.Session.IsBusy && _lastResult?.BranchStats != null ? _lastResult : PanelOwner.Session.Result;
@@ -1535,8 +1535,14 @@ namespace BetterGhPanel
                 // for that so the visible corner follows the cursor exactly.
                 float height = _startHeight + (e.CanvasY - _dragStart.Y) /
                     (PanelOwner.CanvasDisplay == CanvasPanelDisplay.Half ? 1.5f : 1);
-                PanelOwner.SetCanvasSize((_startWidth + e.CanvasX - _dragStart.X) / (PanelOwner.PanelSplit ? PanelOwner.TableWidthScale : 1),
-                    PanelOwner.CanvasDisplay == CanvasPanelDisplay.Half ? height * 2 : height);
+                if (PanelOwner.CanvasDisplay == CanvasPanelDisplay.Half) height *= 2;
+                // Many inputs can need more height than was chosen. While the drag shows no new height,
+                // the chosen one stays and so do the grips.
+                int inputs = Owner.Params.Input.Count;
+                if (CanvasPanelSize.FullHeightForInputs(height, inputs) == CanvasPanelSize.FullHeightForInputs(_sizeBeforeDrag.Height, inputs))
+                    height = _sizeBeforeDrag.Height;
+                PanelOwner.SetCanvasSize(PanelOwner.ChosenSize(_sizeBeforeDrag,
+                    (_startWidth + e.CanvasX - _dragStart.X) / (PanelOwner.PanelSplit ? PanelOwner.TableWidthScale : 1), height));
                 PerformLayout();
                 sender.Invalidate();
                 return GH_ObjectResponse.Capture;
