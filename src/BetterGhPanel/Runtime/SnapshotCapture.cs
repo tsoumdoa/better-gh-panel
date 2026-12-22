@@ -233,7 +233,7 @@ namespace BetterGhPanel.Runtime
             graphWitnesses = new CaptureGraphWitness[graphs.Count + (seed.Managed == null ? 0 : 1)];
             for (int i = 0; i < graphs.Count; i++) graphWitnesses[i] = graphs[i].witness;
             if (seed.Managed != null) graphWitnesses[graphs.Count] = CaptureGraphWitness.ForManagedValues(sourceItems, seed.Managed);
-            return new PanelSnapshot(rows, branches, conversion, sourceAddresses, budget.Visits);
+            return new PanelSnapshot(rows, branches, conversion, sourceAddresses);
         }
 
         internal static CapturedInputSeed PrepareInputs(GH_Structure<IGH_Goo> tree)

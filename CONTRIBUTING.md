@@ -26,7 +26,7 @@ Do not keep tests that only pinned a bug fix, a layout, a menu, a label or a per
 
 ## Validation
 
-Core.Tests runs without Rhino on net8.0 and, on Windows, net48. `tests/BetterGhPanel.RhinoSmoke` has three native fixtures, one windowless Rhino process each: `capture-safety` (managed and native capture on hostile, grouped and cyclic input), `preview-safety` (preview mutation, budgets, actions, native resources and drawing) and `standalone-compatibility` (real Grasshopper solves through capture, measurement and outputs). Native Mac runtime validation remains a coverage gap.
+Core.Tests runs without Rhino on net8.0 and, on Windows, net48. `tests/BetterGhPanel.RhinoSmoke` has three native fixtures, one windowless Rhino process each: `capture-safety` (managed and native capture on hostile, grouped and cyclic input, and saved settings), `preview-safety` (preview mutation, budgets, actions, native resources and drawing) and `standalone-compatibility` (real Grasshopper solves through capture, measurement and outputs). Native Mac runtime validation remains a coverage gap.
 
 ```powershell
 tests/BetterGhPanel.RhinoSmoke/run.ps1                      # build the plugin, then run all fixtures

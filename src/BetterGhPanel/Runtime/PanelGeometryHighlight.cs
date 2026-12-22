@@ -30,10 +30,7 @@ namespace BetterGhPanel.Runtime
         internal const int MaxBuildRows = 20000;
         internal const int MaxUpdateRows = 128;
         // One budget shared by every Panel+ preview in the Rhino session.
-        internal const long DefaultMaxRetainedBytes = 4L * 1024 * 1024 * 1024;
-        // Test seam: native safety fixtures exercise the accounting at a small limit.
-        internal static long MaxRetainedBytes { get; set; } = DefaultMaxRetainedBytes;
-        internal static bool ShareRetainedBytes { get; set; } = true;
+        internal const long MaxRetainedBytes = 4L * 1024 * 1024 * 1024;
         private static readonly List<WeakReference<PanelGeometryHighlight>> s_previews = new List<WeakReference<PanelGeometryHighlight>>();
         private const int MinSelectionThickening = 2;
         private readonly SortedDictionary<int, Entry> _entries = new SortedDictionary<int, Entry>();
@@ -133,7 +130,6 @@ namespace BetterGhPanel.Runtime
         // next ClippingBox read recomputes it once rather than on every eviction.
         private BoundingBox _bounds = BoundingBox.Empty;
         private bool _boundsStale;
-        private Action<int, object>? _admissionObserver;
         private IReadOnlyList<IGH_Goo?>? _source;
         private PanelQueryResult? _result, _orderResult;
         private bool _filtered, _passFail, _partial;
@@ -156,11 +152,8 @@ namespace BetterGhPanel.Runtime
         internal Action? PreviewChanged { get; set; }
         internal Action<PanelQueryResult, IReadOnlyList<int>>? PendingMeasurements { get; set; }
 
-        internal PanelGeometryHighlight() : this(null) { }
-        // A fixture can inject a reentrant callback at the exact ownership seam.
-        internal PanelGeometryHighlight(Action<int, object>? admissionObserver)
+        internal PanelGeometryHighlight()
         {
-            _admissionObserver = admissionObserver;
             _displayMemory = new PanelPreviewMemory(MaxRetainedBytes, () => SourceAndMaterialBytes + OtherPreviewBytes());
             lock (s_previews)
             {
@@ -183,7 +176,6 @@ namespace BetterGhPanel.Runtime
         private long OtherPreviewBytes()
         {
             long bytes = 0;
-            if (!ShareRetainedBytes) return bytes;
             lock (s_previews)
                 foreach (var reference in s_previews)
                     if (reference.TryGetTarget(out var other) && !ReferenceEquals(other, this) && other.SharesBudget) bytes += other.RetainedBytes;
@@ -197,7 +189,6 @@ namespace BetterGhPanel.Runtime
         // session. Neither may starve the panels that are drawing.
         private bool SharesBudget => !_displayFlushFailed && (Drawable?.Invoke() ?? true);
         internal int LastVisitedRows { get; private set; }
-        internal int LastVisitedNodes { get; private set; }
         internal BoundingBox ClippingBox
         {
             get
@@ -241,7 +232,7 @@ namespace BetterGhPanel.Runtime
             }
             _result = result;
             if (!filtered) { _partial = false; _partialReason = null; }
-            LastVisitedRows = LastVisitedNodes = 0;
+            LastVisitedRows = 0;
             var update = UpdateMembership(selectedPositions, result, selection);
             if (!Current(generation, current)) return;
             YieldUnselectedResources(generation, current);
@@ -276,7 +267,6 @@ namespace BetterGhPanel.Runtime
                 PumpFilteredRecovery(budget, generation, current, int.MaxValue);
                 if (!Current(generation, current)) return;
             }
-            LastVisitedNodes = budget.Visits;
             ScheduleRecovery();
         }
 
@@ -366,7 +356,7 @@ namespace BetterGhPanel.Runtime
             _recoveryGeneration = generation;
             if (!_filtered) { _partial = false; _partialReason = null; }
             var budget = new PanelGeometrySources.OperationBudget();
-            LastVisitedRows = LastVisitedNodes = 0;
+            LastVisitedRows = 0;
             bool pending = _recovery.Pending || _filteredRecovery.Pending;
             bool more = _selectionRecoveryReady && PumpRecovery(budget, generation, current);
             if (!Current(generation, current)) return;
@@ -375,7 +365,6 @@ namespace BetterGhPanel.Runtime
             _selectionRecoveryReady = more;
             more |= PumpFilteredRecovery(budget, generation, current, MaxUpdateRows);
             if (!Current(generation, current)) return;
-            LastVisitedNodes = budget.Visits;
             if (LastVisitedRows > 0 || pending != (_recovery.Pending || _filteredRecovery.Pending)) PreviewChanged?.Invoke();
             if (Current(generation, current) && more) ScheduleRecovery();
         }
@@ -426,7 +415,7 @@ namespace BetterGhPanel.Runtime
             if (_source == null || position < 0 || position >= _source.Count || _byPosition.ContainsKey(position)) return;
             var source = _source;
             var root = source[position];
-            if (source is IGH_Goo?[] array && root?.GetType() == typeof(GH_Point) && ((GH_Point)root).ReferenceID == Guid.Empty && _admissionObserver == null &&
+            if (source is IGH_Goo?[] array && root?.GetType() == typeof(GH_Point) && ((GH_Point)root).ReferenceID == Guid.Empty &&
                 TryAdmitPoint(array, position, order, budget, mayEvict, generation, current)) return;
             root = source[position];
             var scopeToken = _scopeToken;
@@ -493,8 +482,6 @@ namespace BetterGhPanel.Runtime
                     }
                     leaves.Add(copy);
                     if (!Current(generation, current)) return;
-                    _admissionObserver?.Invoke(i, copy);
-                    if (!Current(generation, current)) return;
                     bounds.Union(copy.Bounds);
                 }
                 if (_orderResult != null && leaves.Count == 1)
@@ -548,7 +535,7 @@ namespace BetterGhPanel.Runtime
         // A direct exact GH_Point needs only managed value-field work after its
         // single graph inspection. Evict first, because releasing an old entry
         // can reenter; then capture, construct and attach without a callback in
-        // between. Wrappers, groups, observer-injected tests and native geometry
+        // between. Wrappers, groups and native geometry
         // still use the full post-preparation graph reinspection above.
         private bool TryAdmitPoint(IGH_Goo?[] source, int position, int order, PanelGeometrySources.OperationBudget budget,
             bool mayEvict, long generation, Func<bool> current)

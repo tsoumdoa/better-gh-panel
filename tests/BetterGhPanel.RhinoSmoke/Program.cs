@@ -21,9 +21,9 @@ internal static class Program
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Dictionary<string, Func<Assembly, Task>> Fixtures() => new(StringComparer.Ordinal)
     {
-        ["capture-safety"] = assembly => { FixtureUserData.EnsureRegistered(); CaptureSafetyChecks.VerifyManaged(assembly); CaptureSafetyChecks.VerifyNativeCapabilities(assembly); CaptureSafetyChecks.VerifyNativeUserData(assembly); return Task.CompletedTask; },
+        ["capture-safety"] = assembly => { CaptureSafetyChecks.VerifyManaged(assembly); CaptureSafetyChecks.VerifyNative(assembly); return Task.CompletedTask; },
         ["preview-safety"] = PreviewSafetyChecks.Run,
-        ["standalone-compatibility"] = assembly => { FixtureUserData.EnsureRegistered(); return StandaloneCompatibilityChecks.Run(assembly); },
+        ["standalone-compatibility"] = StandaloneCompatibilityChecks.Run,
     };
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
@@ -50,7 +50,6 @@ internal static class Program
         if (fixture == null)
         {
             CaptureSafetyChecks.VerifyManaged(assembly);
-            NativeGroupFixture.VerifyCycles(assembly);
             Console.WriteLine("PASS: Managed capture safety checks completed (Rhino host not started).");
             return 0;
         }
@@ -98,7 +97,7 @@ internal static class Program
                     new Rectangle(0, 0, 640, 480), false);
                 GH_Document.EnableSolutions = true;
                 await UiThread.Verify();
-                PreviewLimits.UseLegacy(assembly);
+                FixtureUserData.Register();
                 await fixture(assembly);
                 // run.ps1 needs this line as well as exit code 0, so an early native exit cannot pass.
                 Console.WriteLine($"PASSED {name}: {SmokeAssertions.Count} checks");

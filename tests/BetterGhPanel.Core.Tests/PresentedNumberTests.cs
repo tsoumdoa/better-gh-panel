@@ -31,7 +31,7 @@ public sealed class PresentedNumberTests
         Assert.Equal(expected, PanelUnits.Transform(value, PanelUnitConversion.None, factor, places));
 
     [Fact]
-    public void PresentedMetricsAgreeWithOutputStatisticsAndFormatting()
+    public void PresentedMetricsAgreeAcrossOutputTextAndComparisons()
     {
         var rows = new[] {
             new PanelRow(0, "{0}", "Curve", "Curve", null, geometryInfo: new PanelGeometryInfo("Curve", 4.4999999, units: "mm")),
@@ -39,21 +39,8 @@ public sealed class PresentedNumberTests
         };
         var snapshot = new PanelSnapshot(rows, new[] { new PanelBranch("{0}", 2) });
         var options = new PanelQueryOptions { SearchMode = PanelSearchMode.Length, DisplayFilterValue = true, OutputValues = true, DecimalPlaces = 2 };
-        var result = PanelQueryEngine.Execute(snapshot, options);
-        Assert.Equal(4.5, result.OutputValues![0]!.Number);
-
+        Assert.Equal(4.5, PanelQueryEngine.Execute(snapshot, options).OutputValues![0]!.Number);
         Assert.Equal("4.50 mm", PanelFilterValue.Format(snapshot, rows[0], options.SearchMode, 2));
-    }
-
-    [Fact]
-    public void MetricComparisonsUsePresentedRoundingAndRoundUpFactors()
-    {
-        var rows = new[] {
-            new PanelRow(0, "{0}", "Curve", "Curve", null, geometryInfo: new PanelGeometryInfo("Curve", 4.4999999, units: "mm")),
-            new PanelRow(1, "{0}", "Curve", "Curve", null, geometryInfo: new PanelGeometryInfo("Curve", 4.501, units: "mm"))
-        };
-        var snapshot = new PanelSnapshot(rows, new[] { new PanelBranch("{0}", 2) });
-        var options = new PanelQueryOptions { SearchMode = PanelSearchMode.Length, DisplayFilterValue = true, OutputValues = true, DecimalPlaces = 2 };
         options.DisplayFilterValue = false; options.Search = "= 4.5";
         Assert.Equal(new[] { 0, 1 }, PanelQueryEngine.Execute(snapshot, options).RowPositions);
         options.RoundUpFactor = 5;

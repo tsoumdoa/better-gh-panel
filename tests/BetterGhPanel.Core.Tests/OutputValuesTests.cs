@@ -27,6 +27,15 @@ public sealed class OutputValuesTests
     }
 
     [Fact]
+    public void SetsKeepKnownInvalidValuesApart()
+    {
+        PanelRow Row(PanelValidity validity) => new PanelRow(0, "{0}", "Group", "Facade", null, validity);
+        var snapshot = new PanelSnapshot(new[] { Row(PanelValidity.VerifiedValid), Row(PanelValidity.Unverified), Row(PanelValidity.VerifiedInvalid) },
+            new[] { new PanelBranch("{0}", 3) });
+        Assert.Equal(new[] { 0, 2 }, PanelQueryEngine.Execute(snapshot, new PanelQueryOptions { CreateSet = true }).RowPositions);
+    }
+
+    [Fact]
     public void ValuesFreezePresentedNumbersTypesAndUnavailableSlots()
     {
         var date = new DateTime(2026, 1, 2, 3, 4, 5);
