@@ -133,7 +133,8 @@ namespace BetterGhPanel.Core
         // acquire Framework's older double formatter's extra rounding errors.
         internal static string General(double value, int precision)
         {
-            if (value == 0) return "0";
+            // Every Int32 fits in ten digits.
+            if (value == 0 || precision >= 10 && value == (int)value) return ((int)value).ToString(CultureInfo.InvariantCulture);
             var coefficient = GeneralCoefficient(value, precision, out int exponent);
             string digits = coefficient.ToString(CultureInfo.InvariantCulture);
             if (digits.Length > precision) { exponent++; digits = digits.Substring(0, precision); }

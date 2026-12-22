@@ -137,7 +137,7 @@ namespace BetterGhPanel.Runtime
             if (_disposed || _awaitingSnapshot || !ReferenceEquals(Snapshot, snapshot)) return;
             // A query that reads every row's text gets it here, before its inline budget starts.
             if (PanelQueryEngine.UsesDisplayedText(_options) || _options.CreateSet)
-                foreach (var row in Snapshot.Rows.Concat(_pairedColumn?.Snapshot?.Rows ?? Array.Empty<PanelRow>()))
+                foreach (var row in Snapshot.Rows)
                     if (row.GeometryInfo == null) _ = row.DisplayValue;
             QueueQuery();
         }

@@ -105,9 +105,11 @@ namespace BetterGhPanel.Core
             }
 
             var hasFormulaValues = false;
+            // One regex match can take 100 ms, so the clock is read before each.
+            bool slowRows = search.HasFilter && query.SearchMode == PanelSearchMode.Regex;
             for (var i = 0; i < snapshot.Rows.Count; i++)
             {
-                if (work.ShouldYield()) yield return null;
+                if (work.ShouldYield(slowRows)) yield return null;
                 CheckCancellation(i, cancellationToken);
                 var row = snapshot.Rows[i];
                 if (row.IsNull) warnings.NullCount++;
