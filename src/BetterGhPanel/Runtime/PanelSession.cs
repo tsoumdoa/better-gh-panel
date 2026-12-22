@@ -135,10 +135,12 @@ namespace BetterGhPanel.Runtime
             _inputSuspended = false;
             _geometry.Attach(Snapshot);
             if (_disposed || _awaitingSnapshot || !ReferenceEquals(Snapshot, snapshot)) return;
-            // A query that reads the text of every row on D gets it here, before its inline budget starts.
-            if (_options.CreateSet || !_options.SearchPaired && PanelQueryEngine.UsesDisplayedText(_options))
-                foreach (var row in Snapshot.Rows)
-                    if (row.GeometryInfo == null) _ = row.DisplayValue;
+            // A query that reads every row's text gets it here, before its inline budget starts.
+            // Searches on F format its numbers themselves.
+            bool pairedText = _options.SearchPaired && !_options.CreateSet;
+            if (_options.CreateSet || PanelQueryEngine.UsesDisplayedText(_options))
+                foreach (var row in (pairedText ? _pairedColumn?.Snapshot : Snapshot)?.Rows ?? Array.Empty<PanelRow>())
+                    if (row.GeometryInfo == null && !(pairedText && row.NumericValue.HasValue)) _ = row.DisplayValue;
             QueueQuery();
         }
 
