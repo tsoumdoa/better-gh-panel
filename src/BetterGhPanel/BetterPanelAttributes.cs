@@ -1134,6 +1134,18 @@ namespace BetterGhPanel
             return ((modifiers & Keys.Control) != 0, (modifiers & Keys.Shift) != 0, (modifiers & Keys.Alt) != 0);
         }
 
+        private void FocusAtClick(GH_Canvas canvas, PointF point)
+        {
+            _keyboardCursor = -1;
+            if (MenuContains(point)) FocusPanel(canvas);
+            else if (_layout.Panel.Contains(point))
+            {
+                // The move grip and 12-unit wire strips stay ordinary component gestures.
+                if (_layout.Move.Contains(point)) ReleaseKeyboardFocus();
+                else if (point.X > _layout.Panel.Left + 12 && point.X < _layout.Panel.Right - 12) FocusPanel(canvas);
+            }
+        }
+
         public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             if (e.Button == MouseButtons.Left && (_layout.Panel.Contains(e.CanvasLocation) || MenuContains(e.CanvasLocation)))
@@ -1142,7 +1154,6 @@ namespace BetterGhPanel
                 CanvasTextInput.CompletePending();
                 CancelQueryEditor();
             }
-            if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) _keyboardCursor = -1;
             if (_paintedCanvas != null && !ReferenceEquals(_paintedCanvas, sender)) InvalidatePaintedHits();
             if (PanelOwner.PanelMinimized)
             {
@@ -1151,20 +1162,12 @@ namespace BetterGhPanel
                 return base.RespondToMouseDown(sender, e);
             }
             if (sender.Viewport.Zoom < 0.5f) return base.RespondToMouseDown(sender, e);
-            // Clicking into the panel focuses it; the move grip and header stay
-            // ordinary component gestures, so Ctrl+C there copies the component.
-            // The 12-unit edge strips belong to wire grips, which stay wire gestures.
-            if ((e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) &&
-                (_layout.Panel.Contains(e.CanvasLocation) || MenuContains(e.CanvasLocation)))
-            {
-                if (_layout.Move.Contains(e.CanvasLocation) && !MenuContains(e.CanvasLocation)) ReleaseKeyboardFocus();
-                else if (MenuContains(e.CanvasLocation) ||
-                    e.CanvasLocation.X > _layout.Panel.Left + 12 && e.CanvasLocation.X < _layout.Panel.Right - 12) FocusPanel(sender);
-            }
+            if (e.Button == MouseButtons.Left) FocusAtClick(sender, e.CanvasLocation);
             // Leave right-down to Grasshopper for panning, except on the open menu itself.
             if (e.Button == MouseButtons.Right)
             {
                 if (!MenuContains(e.CanvasLocation)) return GH_ObjectResponse.Ignore;
+                FocusPanel(sender);
                 _menu.Close();
                 InvalidatePaintedHits();
                 sender.Invalidate();
@@ -1546,9 +1549,12 @@ namespace BetterGhPanel
 
         public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
+            if (e.Button == MouseButtons.Right && (_resizing || _scrolling || _horizontalDragging || _resizingColumn.HasValue))
+                return GH_ObjectResponse.Capture;
             // GH consumes mouse-up after a pan and forwards it here for a click.
             if (e.Button == MouseButtons.Right && !PanelOwner.PanelMinimized && sender.Viewport.Zoom >= 0.5f)
             {
+                FocusAtClick(sender, e.CanvasLocation);
                 if (StaleRowsAt(e.CanvasLocation)) { sender.Invalidate(); return GH_ObjectResponse.Handled; }
                 if (HeaderContext(sender, e)) return GH_ObjectResponse.Handled;
                 _activeTableColumn = CellColumnAt(e.CanvasLocation);

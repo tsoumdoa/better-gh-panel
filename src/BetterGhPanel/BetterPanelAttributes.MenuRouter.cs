@@ -102,6 +102,7 @@ namespace BetterGhPanel
             public override string Description => string.Empty;
             public override Bitmap Icon_24x24 => null!;
             public override void Render(GH_Canvas canvas) { }
+            public override void AppendToMenu(ToolStripDropDownMenu menu) { }
             // A visible widget that contains the point also suppresses the right-click
             // context menu and empty-canvas selection. Before the first paint of a menu
             // only its own rectangle counts, so a double-click there cannot fall through.

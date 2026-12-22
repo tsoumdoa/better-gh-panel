@@ -208,7 +208,7 @@ namespace BetterGhPanel
         private GH_ObjectResponse? ClickSelectAll(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             var result = PanelOwner.Session.Result;
-            if (!RowsAreCurrent(result)) return GH_ObjectResponse.Handled;
+            if (e.Clicks > 1 || !RowsAreCurrent(result)) return GH_ObjectResponse.Handled;
             if (AllRowsSelected(result)) ClearRowSelection(sender);
             else SelectAllRows(sender, result);
             return GH_ObjectResponse.Handled;
@@ -535,18 +535,13 @@ namespace BetterGhPanel
                 e.Description = PanelOwner.Session.Error + "\n\nEdit the filter or use Clear filters (right-click menu).";
                 return;
             }
-            if (PanelOwner.PreviewHiddenReason is { } hidden)
-            {
-                e.Title = "Geometry preview";
-                e.Description = hidden.Help;
-                return;
-            }
             e.Title = "Row selection and copy";
             e.Text = _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus : System.FormattableString.Invariant($"{_selection.Count:N0} selected");
             // The footer may drop its range for the Clear filters chip; the tooltip keeps it.
             if (PanelOwner.Session.HasCurrentResult)
                 e.Text += " · " + FooterSummary(PanelOwner.Session.Result) + " · showing " + FooterRange(PanelOwner.Session.Result, singleLine: false);
             e.Description = "Click to select; Ctrl/Cmd toggles, Shift extends, Alt/Option picks the same index in every branch. Right-click a row to copy, frame or view the full value, or a branch heading for branch actions. Double-click empty list space to clear the selection.\n\n" + KeyboardHint;
+            if (PanelOwner.PreviewHiddenReason is { } hidden) e.Description += "\n\n" + hidden.Help;
         }
 
         private GH_ObjectResponse? ClickRestore(GH_Canvas sender, GH_CanvasMouseEvent e)

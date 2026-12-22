@@ -22,7 +22,7 @@ namespace BetterGhPanel
         // GH_Document.PreviewDrawObjects skips unselected components in selected-only mode.
         private void DrawSelectedPreview(object? sender, DrawEventArgs e)
         {
-            if (!_watchingSelectedPreview || Attributes.Selected || Hidden || Locked || !_highlight.HasVisiblePreview) return;
+            if (!_watchingSelectedPreview || Attributes.Selected || !_highlight.HasVisiblePreview) return;
             var document = OnPingDocument();
             if (document == null || document.PreviewFilter != GH_PreviewFilter.Selected || document.PreviewMode == GH_PreviewMode.Disabled ||
                 !document.Enabled || document != Instances.ActiveCanvas?.Document || !Equals(e.RhinoDoc, document.RhinoDocument) ||

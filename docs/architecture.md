@@ -14,6 +14,7 @@ Extension rules: keep pure behaviour in Core, typed transforms in Runtime, owned
 | `.Settings.cs` | Settings, undo, archive migration |
 | `.Capture.cs` | Capture, freshness, publication fences |
 | `.RowActions.cs` | Copy, framing, action lifetime |
+| `.SelectedPreview.cs` | Row preview when Grasshopper shows selected components only |
 | `.Outputs.cs` | D/S/B/F reconstruction, scope, caches |
 | `.Table.cs` | Column capture coordination and table text |
 | `.Headers.cs` | Optional H identity, fixed-slot title presentation and normal solves |

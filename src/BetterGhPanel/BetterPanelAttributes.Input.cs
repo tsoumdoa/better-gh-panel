@@ -22,7 +22,7 @@ namespace BetterGhPanel
         private const int WheelUnitsPerRow = 40; // 120 per notch → three rows.
         private const string KeyboardHint = "Click into the panel to focus it (green ring). While focused: ↑/↓ move the selection (Shift extends). " +
             "PgUp/PgDn/Home/End scroll. Ctrl/Cmd+C copies selected values. Ctrl/Cmd+A selects all. Ctrl/Cmd+F or / searches. Ctrl/Cmd+G jumps to a row. " +
-            "The wheel scrolls rows (hold any modifier to zoom). Esc clears the selection, then releases focus. Everything else stays with Grasshopper.";
+            "The wheel scrolls rows (hold any modifier to zoom). Esc clears the selection, then releases focus. Delete works only when Panel+ is selected.";
         private RectangleF _hoverBounds;
         private bool _hoverIsControl;
         private GH_Canvas? _hoverCanvas;
@@ -300,6 +300,11 @@ namespace BetterGhPanel
         // Returns true while the pointer is over a clickable control.
         private bool UpdateHover(GH_Canvas canvas, PointF point)
         {
+            if (_copiedUntil != default && DateTime.UtcNow >= _copiedUntil)
+            {
+                _copiedUntil = default;
+                canvas.Invalidate();
+            }
             var bounds = HoverTargetAt(point, out bool control);
             if (bounds != _hoverBounds)
             {
