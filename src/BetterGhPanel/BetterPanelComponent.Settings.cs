@@ -28,7 +28,6 @@ namespace BetterGhPanel
         internal float CanvasHeight { get; private set; } = CanvasPanelSize.DefaultHeight;
         internal CanvasPanelDisplay CanvasDisplay { get; private set; }
         internal bool PanelMinimized { get; private set; }
-        internal bool PanelSplit { get; private set; }
         internal PanelPreviewMode PreviewMode { get; private set; }
         internal PanelNoMatchStyle NoMatchStyle { get; private set; } = PanelNoMatchStyle.Grey;
         internal bool ShowItemOrder { get; private set; }
@@ -144,42 +143,20 @@ namespace BetterGhPanel
         internal float DisplayHeight => CanvasDisplay == CanvasPanelDisplay.Half ? EffectiveCanvasHeight / 2 : EffectiveCanvasHeight;
         internal float TableWidthScale { get; private set; } = 2;
         internal float DisplayWidth => CanvasWidth * (PanelSplit ? TableWidthScale : 1);
-        private sealed class TableViewState
-        {
-            internal readonly bool Split;
-            internal float Scale;
-            internal bool Fit;
-            internal TableViewState(bool split, float scale, bool fit = false) { Split = split; Scale = scale; Fit = fit; }
-        }
-        // The table view still waiting for its one-time width fit, and whether the next
-        // paint may run it. Pressing the resize grip only pauses the fit; a real resize
-        // cancels it, also for redo.
-        private TableViewState? _fittingTableState;
-        private bool _tableWidthFitted;
-        internal bool TableFitPending { get; private set; }
-        internal void PauseTableFit() => TableFitPending = false;
+        private bool _tableOn;
+        // Table shows columns, so with nothing wired beside D the plain panel shows whatever the setting.
+        internal bool PanelSplit => _tableOn && TableInputPresent;
+        // The Table's width follows its columns until the user chooses a width.
+        private bool _autoTableWidth = true;
+        // Wiring changed or the Table opened since the last fit. A panel read from a file starts without it and keeps its saved width.
+        private bool _tableFitPending;
+        internal bool TableFitPending => _autoTableWidth && _tableFitPending;
         internal void FitTableWidth(float desired)
         {
+            _tableFitPending = false;
             TableWidthScale = Math.Max(1, Math.Min(2, desired / CanvasWidth));
-            _tableWidthFitted = true;
-            if (_fittingTableState != null) _fittingTableState.Scale = TableWidthScale;
-            CancelTableFit();
             Attributes.ExpireLayout();
             OnPingDocument()?.Modified();
-        }
-        private void CancelTableFit()
-        {
-            if (_fittingTableState != null) _fittingTableState.Fit = false;
-            _fittingTableState = null;
-            TableFitPending = false;
-        }
-        private void RestoreTableView(TableViewState state)
-        {
-            _fittingTableState = null;
-            TableFitPending = false;
-            TableWidthScale = state.Scale;
-            ApplyPanelSplit(state.Split);
-            if (state.Split && state.Fit) { _fittingTableState = state; TableFitPending = true; }
         }
         internal int TrimDepth { get; private set; }
         internal bool FlattenTree { get; private set; }
@@ -376,17 +353,22 @@ namespace BetterGhPanel
             return settingsChanged;
         }
 
-        internal (float Width, float Height) CanvasSize => (CanvasWidth, CanvasHeight);
+        internal (float Width, float Height, bool AutoTable) CanvasSize => (CanvasWidth, CanvasHeight, _autoTableWidth);
 
-        internal void ChangeCanvasSize(string name, (float Width, float Height) before, (float Width, float Height) after) =>
-            ChangeSetting(name, before, after, (component, size) => component.SetCanvasSize(size.Width, size.Height));
+        // A width chosen while the Table shows ends its automatic fit.
+        internal (float Width, float Height, bool AutoTable) ChosenSize((float Width, float Height, bool AutoTable) before, float width, float height)
+        {
+            bool sameWidth = Math.Abs(width - before.Width) < 0.5f;
+            return (sameWidth ? before.Width : CanvasPanelSize.Width(width), CanvasPanelSize.Height(height), before.AutoTable && (sameWidth || !PanelSplit));
+        }
 
-        internal void SetCanvasSize(float width, float height)
+        internal void ChangeCanvasSize(string name, (float Width, float Height, bool AutoTable) before, (float Width, float Height, bool AutoTable) after) =>
+            ChangeSetting(name, before, after, (component, size) => component.SetCanvasSize(size));
+
+        internal void SetCanvasSize((float Width, float Height, bool AutoTable) size)
         {
             (Attributes as BetterPanelAttributes)?.InvalidatePaintedHits();
-            CancelTableFit();
-            CanvasWidth = CanvasPanelSize.Width(width);
-            CanvasHeight = CanvasPanelSize.Height(height);
+            (CanvasWidth, CanvasHeight, _autoTableWidth) = size;
             LayoutChanged();
         }
 
@@ -481,12 +463,13 @@ namespace BetterGhPanel
             RecordUndoEvent("Panel+ Add column");
             int index = HeaderInput is { } header ? Params.Input.IndexOf(header) : Params.Input.Count;
             Params.RegisterInputParam(CreateParameter(GH_ParameterSide.Input, index), index);
-            ColumnsChanged();
+            InputsChanged(); // Nothing to show or send until it is wired.
         }
         internal void RemoveColumn(IGH_Param input)
         {
             if (Params.Input.IndexOf(input) < 2 || IsHeaderInput(input)) return;
             RecordUndoEvent("Panel+ Remove column");
+            bool present = InputPresent(input);
             bool sorted = Session.Options.SortColumn == input.InstanceGuid;
             ColumnWidths.Remove(input.InstanceGuid); _columnInputIndices.Clear();
             if (sorted)
@@ -497,13 +480,9 @@ namespace BetterGhPanel
             }
             else if (_sortInputIndex > Params.Input.IndexOf(input)) _sortInputIndex--;
             Params.UnregisterInputParameter(input, true);
-            ColumnsChanged();
-        }
-        private void ColumnsChanged()
-        {
-            Params.OnParametersChanged();
-            VariableParameterMaintenance();
-            Attributes.ExpireLayout();
+            InputsChanged();
+            if (!present) return;
+            _tableFitPending = true;
             ExpireSolution(true);
         }
         private readonly Dictionary<Guid, int> _columnInputIndices = new Dictionary<Guid, int>();
@@ -566,21 +545,21 @@ namespace BetterGhPanel
 
         internal void SetPanelSplit(bool split)
         {
-            if (PanelSplit == split || split && !CanSplit) return;
-            var before = new TableViewState(PanelSplit, TableWidthScale);
-            var after = new TableViewState(split, TableWidthScale, split && !_tableWidthFitted && TableWidthScale == 2); // fit once; later toggles keep the chosen width
-            ChangeSetting("Table view", before, after, (component, state) => component.RestoreTableView(state));
+            if (split && !CanSplit) return;
+            ChangeSetting("Table view", _tableOn, split, (component, value) => component.ApplyPanelSplit(value));
         }
 
         private void ApplyPanelSplit(bool split)
         {
             CanvasTextInput.CloseActive(this);
             (Attributes as BetterPanelAttributes)?.ClosePresentationControls();
-            PanelSplit = split;
-            if (!split)
+            _tableOn = split;
+            if (split)
             {
-                (Attributes as BetterPanelAttributes)?.ClearTableWidths();
+                _tableFitPending = true;
+                if (_autoTableWidth) TableWidthScale = 1; // The plain width until there is a result to fit.
             }
+            else (Attributes as BetterPanelAttributes)?.ClearTableWidths();
             foreach (var column in _tableColumns)
             {
                 if (split || Session.Options.SortColumn == column.Input.InstanceGuid || column == PairedColumn && KeepPairedPresentation(Session.Options)) column.Capture(_geometryUnits);
@@ -603,6 +582,7 @@ namespace BetterGhPanel
         {
             CanvasTextInput.CloseActive(this);
             (Attributes as BetterPanelAttributes)?.ClosePresentationControls();
+            (Attributes as BetterPanelAttributes)?.LeavePanel();
             PanelMinimized = minimized;
             if (PanelSplit) RefreshTableSource();
             LayoutChanged();
@@ -658,10 +638,12 @@ namespace BetterGhPanel
             writer.SetInt32("PanelSize", PreviewSize < 0 ? 1 : PreviewSize);
             writer.SetSingle("PanelWidth", CanvasWidth);
             if (TableWidthScale != 2) writer.SetSingle("PanelTableWidthScale", TableWidthScale);
+            // Older files have no flag: a Table that was on, or already had a width, keeps it.
+            if (_autoTableWidth != UnsizedTable) writer.SetBoolean("PanelTableAutoWidth", _autoTableWidth);
             writer.SetSingle("PanelHeight", CanvasHeight);
             writer.SetInt32("PanelDisplay", (int)CanvasDisplay);
             writer.SetBoolean("PanelMinimized", PanelMinimized);
-            writer.SetBoolean("PanelSplit", PanelSplit);
+            writer.SetBoolean("PanelSplit", _tableOn);
             writer.SetInt32("PanelPreviewMode", (int)PreviewMode);
             writer.SetInt32("PanelNoMatchStyle", (int)NoMatchStyle);
             writer.SetBoolean("PanelShowItemOrder", ShowItemOrder);
@@ -702,6 +684,8 @@ namespace BetterGhPanel
                 success &= Params.Output[i].Write(writer.CreateChunk("param_output", i));
             return success;
         }
+
+        private bool UnsizedTable => !_tableOn && TableWidthScale == 2;
 
         private static bool ReadBool(GH_IReader reader, string key, bool value = false)
         {
@@ -768,11 +752,10 @@ namespace BetterGhPanel
             float tableScale = 2;
             reader.TryGetSingle("PanelTableWidthScale", ref tableScale);
             TableWidthScale = float.IsNaN(tableScale) || float.IsInfinity(tableScale) ? 2 : Math.Max(1, Math.Min(2, tableScale));
-            _fittingTableState = null;
-            TableFitPending = false;
             CanvasDisplay = ReadEnum(reader, "PanelDisplay", CanvasPanelDisplay.Full);
             PanelMinimized = ReadBool(reader, "PanelMinimized");
-            PanelSplit = ReadBool(reader, "PanelSplit");
+            _tableOn = ReadBool(reader, "PanelSplit");
+            _autoTableWidth = ReadBool(reader, "PanelTableAutoWidth", UnsizedTable);
             PreviewMode = ReadEnum(reader, "PanelPreviewMode", PanelPreviewMode.Selected);
             int noMatchStyle = 0;
             NoMatchStyle = PanelPreviewValues.RestoreNoMatchStyle(reader.TryGetInt32("PanelNoMatchStyle", ref noMatchStyle) ? (int?)noMatchStyle : null);
@@ -836,7 +819,10 @@ namespace BetterGhPanel
                     { reader.AddMessage("Output parameter chunk is missing. Archive is corrupt.", GH_Message_Type.error); return false; }
                 parameters = UpgradeFixedParameterArchive(parameters);
             }
+            // Reading reconnects the wires, which is no reason to fit a saved width.
+            bool fitPending = _tableFitPending;
             var success = base.Read(parameters);
+            _tableFitPending = fitPending;
             VariableParameterMaintenance();
             ColumnWidths.Clear(); _columnInputIndices.Clear();
             var widths = reader.FindChunk("PanelColumnWidths");

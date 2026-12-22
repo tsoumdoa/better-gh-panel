@@ -163,7 +163,7 @@ namespace BetterGhPanel
                     _rowMenuPath = null;
                     _rowMenuColumnPath = heading.Path;
                     ShowRowMenu(canvas, result, new[] {
-                        new CanvasRowAction(PanelRowAction.CopyValues, "Copy value", "Copy this cell's summary."),
+                        new CanvasRowAction(PanelRowAction.CopyValues, "Copy value · " + PanelOwner.TableHeaderTitle(_activeTableColumn + 1), "Copy this cell's summary."),
                         new CanvasRowAction(PanelRowAction.ViewFullValue, "View full value", "View all values represented by this cell.")
                     }, e.CanvasLocation);
                     canvas.Invalidate();
@@ -194,10 +194,12 @@ namespace BetterGhPanel
                 bool filtered = options.Search.Length > 0 || options.TypeName != null || options.OnlyInvalid || options.BranchPath != null;
                 _rowMenuPath = null;
                 _rowMenuSourcePosition = hit.SourcePosition;
-                ShowRowMenu(canvas, result, CanvasRowActions.Create(_selection.Count, _selection.Indices(result), filtered,
+                var actions = CanvasRowActions.Create(_selection.Count, _selection.Indices(result), filtered,
                     PanelOwner.SelectionHasGeometry(_selection.OrderedPositions(result)), !Rhino.Runtime.HostUtils.RunningOnOSX,
-                    result.DisplaySet != null && !result.DisplaySet.IsBranchSet && PanelOwner.OutputValues == PanelOutputValues.Items),
-                    e.CanvasLocation);
+                    result.DisplaySet != null && !result.DisplaySet.IsBranchSet && PanelOwner.OutputValues == PanelOutputValues.Items,
+                    EffectiveTableVisible && _activeTableColumn != NoColumn ? PanelOwner.TableHeaderTitle(_activeTableColumn + 1) : null);
+                if (_activeTableColumn == NoColumn) actions = actions.Where(action => action.Action is not (PanelRowAction.CopyValues or PanelRowAction.ViewFullValue)).ToArray();
+                ShowRowMenu(canvas, result, actions, e.CanvasLocation);
                 canvas.Invalidate();
                 return GH_ObjectResponse.Handled;
             }

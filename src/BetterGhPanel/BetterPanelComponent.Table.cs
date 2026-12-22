@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using BetterGhPanel.Core;
 using BetterGhPanel.Runtime;
+using Grasshopper;
+using Grasshopper.GUI.Canvas.Interaction;
 using Grasshopper.Kernel;
 using Grasshopper.Kernel.Data;
 using Grasshopper.Kernel.Parameters;
@@ -78,9 +80,34 @@ namespace BetterGhPanel
             }
             return column.Cell(result, position, UnitConversion, DecimalPlaces, RoundUpFactor);
         }
-        internal bool TableInputPresent => Params.Input.Skip(1).Where(IsTableDataInput).Any(InputPresent);
+        private IEnumerable<IGH_Param> PresentTableInputs => Params.Input.Skip(1).Where(input => IsTableDataInput(input) && InputPresent(input));
+        internal bool TableInputPresent => PresentTableInputs.Any();
         private static bool InputPresent(IGH_Param input) => input.SourceCount != 0 ||
             input is not Param_GenericObject generic || generic.PersistentData.PathCount != 0;
+        internal bool HasAddedInputs => Params.Input.Skip(2).Any(IsTableDataInput);
+        private int AddedInputWires => Params.Input.Skip(2).Where(IsTableDataInput).Sum(input => input.SourceCount);
+
+        // Whether an added input had a wire at the latest solve or since.
+        private bool _addedInputWired;
+        // The first wire a user draws into an added input opens the Table. Files, paste, undo
+        // and scripts change sources without a wire gesture and leave Table as it was.
+        private void InputChanged(object sender, GH_ParamServerEventArgs e)
+        {
+            if (e.OriginalArguments.Type is not (GH_ObjectEventType.Sources or GH_ObjectEventType.PersistentData)) return;
+            _tableFitPending = true;
+            Attributes?.ExpireLayout();
+            if (Params.Input.IndexOf(e.Parameter) < 2 || IsHeaderInput(e.Parameter)) return;
+            bool wiring = Instances.ActiveCanvas?.ActiveInteraction is GH_WireInteraction or GH_RewireInteraction;
+            bool opens = wiring && !_addedInputWired && AddedInputWires == 1 && !_tableOn;
+            // Replacing a wire removes the old one first; the new one is not a first wire.
+            _addedInputWired = wiring || AddedInputWires > 0;
+            if (!opens) return;
+            // Grasshopper records the wire just before drawing it; one undo then takes back both.
+            var undo = OnPingDocument()?.UndoServer;
+            bool recorded = undo?.FirstUndoName is "New wire" or "Add wire" or "Rewire";
+            ChangeSetting("Table view", false, true, (component, value) => component.ApplyPanelSplit(value));
+            if (recorded) undo!.MergeRecords(2);
+        }
 
         private List<PanelTableColumn> CaptureTableColumns(IGH_DataAccess da, GH_Structure<IGH_Goo> inputTree,
             IReadOnlyList<PanelSourceAddress> sources, PanelPairedData? paired, GH_Structure<IGH_Goo>? pairedTree,
@@ -89,37 +116,25 @@ namespace BetterGhPanel
             var columns = new List<PanelTableColumn>();
             if (pairedPresent)
             {
-                var column = new PanelTableColumn(Params.Input[1], paired, pairedTree, pairedError, true, livePairedTree);
+                var column = new PanelTableColumn(Params.Input[1], paired, pairedTree, pairedError, livePairedTree);
                 if (PanelSplit || Session.Options.SortColumn == column.Input.InstanceGuid || KeepPairedPresentation(Session.Options)) column.Capture(units);
                 columns.Add(column);
             }
             for (int index = 2; index < Params.Input.Count; index++)
             {
-                if (IsHeaderInput(Params.Input[index])) continue;
-                bool present = InputPresent(Params.Input[index]);
-                PanelPairedData? map = null;
-                GH_Structure<IGH_Goo>? tree = null, liveTree = null;
-                string? error = null;
-                if (present)
-                {
-                    if (!da.GetDataTree(index, out GH_Structure<IGH_Goo> live)) live = new GH_Structure<IGH_Goo>();
-                    liveTree = live;
-                    tree = PanelTreeOperations.CopyStructure(live);
-                    map = PanelOutputOperations.Pair(inputTree, tree, sources, TrimDepth, SimplifyTree, FlattenTree, ReverseTree, out error, CleanTree);
-                }
-                var column = new PanelTableColumn(Params.Input[index], map, tree, error, present, liveTree);
+                // An unwired input is no column, as for F.
+                if (IsHeaderInput(Params.Input[index]) || !InputPresent(Params.Input[index])) continue;
+                if (!da.GetDataTree(index, out GH_Structure<IGH_Goo> live)) live = new GH_Structure<IGH_Goo>();
+                var tree = PanelTreeOperations.CopyStructure(live);
+                var map = PanelOutputOperations.Pair(inputTree, tree, sources, TrimDepth, SimplifyTree, FlattenTree, ReverseTree, out var error, CleanTree);
+                var column = new PanelTableColumn(Params.Input[index], map, tree, error, live);
                 if (PanelSplit || Session.Options.SortColumn == column.Input.InstanceGuid) column.Capture(units);
                 columns.Add(column);
             }
             return columns;
         }
-        private bool ColumnsCurrent(IReadOnlyList<PanelTableColumn> columns)
-        {
-            if (columns.Any(column => column.Input == Params.Input[1]) != PairedInputPresent()) return false;
-            foreach (var column in columns)
-                if (!Params.Input.Contains(column.Input) || InputPresent(column.Input) != column.Present || !column.Current()) return false;
-            return true;
-        }
+        private bool ColumnsCurrent(IReadOnlyList<PanelTableColumn> columns) =>
+            PresentTableInputs.SequenceEqual(columns.Select(column => column.Input)) && columns.All(column => column.Current());
         internal bool EffectiveTableVisible => (Attributes as BetterPanelAttributes)?.EffectiveTableVisible == true;
         internal bool TableSummariesCurrent => !PanelSplit || SummariesCurrent(Session.Result);
         private bool SummariesCurrent(PanelQueryResult result) => result.BranchStats != null

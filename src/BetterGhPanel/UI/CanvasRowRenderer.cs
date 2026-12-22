@@ -22,6 +22,7 @@ namespace BetterGhPanel.UI
         };
         private readonly float _indexWidth;
         internal float GutterWidth { get; }
+        internal float SortedGutterWidth { get; }
 
         internal static Font MonospaceFont(float size) => new Font(MonospaceName, size, FontStyle.Regular, GraphicsUnit.Pixel);
 
@@ -41,8 +42,9 @@ namespace BetterGhPanel.UI
             int digits = Math.Max(1, totalItems).ToString(CultureInfo.InvariantCulture).Length;
             string capacity = new string('0', digits);
             float numberWidth = (float)Math.Ceiling(graphics.MeasureString(capacity, _number, PointF.Empty, _format).Width);
-            _indexWidth = sorted ? (float)Math.Ceiling(graphics.MeasureString("[" + capacity + "]", _index, PointF.Empty, _format).Width) : 0;
-            GutterWidth = sorted ? Math.Max(54, 18 + numberWidth + _indexWidth) : Math.Max(24, 12 + numberWidth);
+            _indexWidth = (float)Math.Ceiling(graphics.MeasureString("[" + capacity + "]", _index, PointF.Empty, _format).Width);
+            SortedGutterWidth = Math.Max(54, 18 + numberWidth + _indexWidth);
+            GutterWidth = sorted ? SortedGutterWidth : Math.Max(24, 12 + numberWidth);
         }
 
         internal void DrawAddress(Graphics graphics, RectangleF row, int viewNumber, int originalIndex, bool sorted, bool selected)

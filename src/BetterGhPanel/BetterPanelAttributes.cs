@@ -78,7 +78,7 @@ namespace BetterGhPanel
         private readonly CanvasMenu _menu = new CanvasMenu();
         private bool _resizing, _scrolling;
         private PointF _dragStart;
-        private (float Width, float Height) _sizeBeforeDrag;
+        private (float Width, float Height, bool AutoTable) _sizeBeforeDrag;
         private float _startWidth, _startHeight, _thumbGrab;
         private BetterPanelComponent PanelOwner => (BetterPanelComponent)Owner;
         private PanelQueryResult DisplayResult => PanelOwner.Session.IsBusy && _lastResult?.BranchStats != null ? _lastResult : PanelOwner.Session.Result;
@@ -126,7 +126,6 @@ namespace BetterGhPanel
 
         internal void ResetViewState(bool keepViewRestore = false)
         {
-            ClearTableWidths();
             // An unconfirmed live search never survives a reset or a new input.
             EndQueryPreview(_previewOwner);
             if (!keepViewRestore) { _viewRestore = null; _selectionRestore = null; _savedSelection = null; }
@@ -225,7 +224,6 @@ namespace BetterGhPanel
 
         internal void OnQueryStarted()
         {
-            ClearTableWidths();
             InvalidatePaintedHits();
         }
 
@@ -310,8 +308,7 @@ namespace BetterGhPanel
         private void LayoutBounds()
         {
             m_innerBounds = _layout.Panel;
-            float left = PanelOwner.Params.Input.Any(input => input.NickName != "D" && input.NickName != "F") ? 80 : 22;
-            Bounds = new RectangleF(m_innerBounds.X - left, m_innerBounds.Y, m_innerBounds.Width + left + 22, m_innerBounds.Height);
+            Bounds = new RectangleF(m_innerBounds.X - 22, m_innerBounds.Y, m_innerBounds.Width + 44, m_innerBounds.Height);
         }
 
         private void PositionPorts(IList<IGH_Param> parameters, bool input)
@@ -323,15 +320,19 @@ namespace BetterGhPanel
                 {
                     port = new PanelPortAttributes(parameters[i], this, input);
                     parameters[i].Attributes = port;
+                    // Undo reads new inputs, and the document may have cached their previous attributes.
+                    PanelOwner.OnPingDocument()?.DestroyAttributeCache();
                 }
                 // Canonical Full/Half grips all fit inside the Half rectangle.
                 // A capsule has enough height for four distinct output targets.
-                float top = PanelOwner.PanelMinimized ? _layout.Panel.Top + 12 : Pivot.Y + PanelOwner.EffectiveCanvasHeight / 4 + 12;
-                float span = PanelOwner.PanelMinimized ? _layout.Panel.Height - 24 : PanelOwner.EffectiveCanvasHeight / 2 - 48;
+                float top = PanelOwner.PanelMinimized ? _layout.Panel.Top + 12 : Pivot.Y + PanelOwner.CanvasHeight / 4 + 12;
+                float span = PanelOwner.PanelMinimized ? _layout.Panel.Height - 24 : PanelOwner.CanvasHeight / 2 - 48;
                 // Native wire picking searches within 12 canvas units in reverse
                 // parameter order. Keep neighbours beyond that radius even at
                 // the vertical edge of a grip's target; reserve the resize corner.
-                float offset = parameters.Count == 1 ? span / 2 : span * i / (parameters.Count - 1);
+                // Added inputs go below, so the grips and wires above them stay where they are.
+                float offset = input && !PanelOwner.PanelMinimized && PanelOwner.HasAddedInputs ? CanvasPanelSize.MinimumPortSpacing * i :
+                    parameters.Count == 1 ? span / 2 : span * i / (parameters.Count - 1);
                 var point = new PointF(input ? _layout.Panel.Left : _layout.Panel.Right, top + offset);
                 port.Place(point);
             }
@@ -364,8 +365,9 @@ namespace BetterGhPanel
             var visibleRegion = canvas.Viewport.VisibleRegion;
             _renderVisibleRegion = visibleRegion;
             // Grasshopper also renders components outside the canvas viewport.
-            // A menu extending beyond an offscreen panel may still be visible.
-            if (!Bounds.IntersectsWith(visibleRegion) && !(_menu.Kind != CanvasMenuKind.None && _menu.Bounds.IntersectsWith(visibleRegion)) &&
+            // A menu or an input's name tag extending beyond an offscreen panel may still be visible.
+            var reach = new RectangleF(Bounds.X - MaximumTagWidth, Bounds.Y, Bounds.Width + MaximumTagWidth, Bounds.Height);
+            if (!reach.IntersectsWith(visibleRegion) && !(_menu.Kind != CanvasMenuKind.None && _menu.Bounds.IntersectsWith(visibleRegion)) &&
                 !(_rowMenuResult != null && _rowMenuBounds.IntersectsWith(visibleRegion)))
             {
                 _rowHits.Clear(); _branchHits.Clear(); _shown = 0; _menu.Close(); CloseRowMenu();
@@ -390,7 +392,7 @@ namespace BetterGhPanel
                     session.RequestGeometryMeasurements(session.Snapshot, Array.Empty<int>());
                     return;
                 }
-                FitTableOnPaint(graphics, result, font);
+                FitTableOnPaint(canvas, graphics, result, font);
                 // Chip and Units widths follow their labels, so measure them before laying out.
                 float searchChipWidth = (float)Math.Ceiling(TightWidth(graphics, SearchChip(session.Options), small)) + 19;
                 float unitsWidth = (float)Math.Ceiling(graphics.MeasureString(UnitsLabel(), small, PointF.Empty, trim).Width) + 18;
@@ -475,7 +477,7 @@ namespace BetterGhPanel
                 if (KeyboardFocused)
                     using (var ring = new Pen(PanelTheme.Rgb(110, 160, 128), 2))
                         graphics.DrawRectangle(ring, _layout.Panel.X - 3, _layout.Panel.Y - 3, _layout.Panel.Width + 6, _layout.Panel.Height + 6);
-                RenderPorts(graphics, canvas, small, trim);
+                RenderPorts(graphics, canvas, small);
             }
         }
 
@@ -519,35 +521,55 @@ namespace BetterGhPanel
                 g.DrawRectangle(pen, x, y, 12, 10);
                 g.DrawLine(pen, x, y + 2.5f, x + 12, y + 2.5f);
             }
-            RenderPorts(g, canvas, small, trim);
+            RenderPorts(g, canvas, small);
         }
 
-        private void RenderPorts(Graphics g, GH_Canvas canvas, Font font, StringFormat trim)
+        private const float MaximumTagWidth = 65;
+
+        // "+" sits one grip spacing below the last input, clear of that grip's wire picking.
+        // It shows while the pointer is over the panel or the panel is selected.
+        private RectangleF AddBounds
         {
+            get
+            {
+                if (PanelOwner.PanelMinimized || !_panelHovered && !Selected) return RectangleF.Empty;
+                var last = Owner.Params.Input[Owner.Params.Input.Count - 1].Attributes.InputGrip;
+                return new RectangleF(last.X - 6, last.Y + CanvasPanelSize.MinimumPortSpacing - 6, 12, 12);
+            }
+        }
+
+        private void RenderPorts(Graphics g, GH_Canvas canvas, Font font)
+        {
+            bool names = canvas.Viewport.Zoom >= 0.5f;
+            var smoothing = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
             foreach (var parameter in Owner.Params.Input)
             {
-                var grip = parameter.Attributes.InputGrip;
-                GH_CapsuleRenderEngine.RenderInputGrip(g, canvas.Viewport.Zoom, grip, false);
-                if (canvas.Viewport.Zoom >= 0.5f)
-                {
-                    if (parameter.NickName == "D" || parameter.NickName == "F")
-                        Text(g, parameter.NickName, font, Muted, new RectangleF(grip.X - 20, grip.Y - 8, 12, 16), trim);
-                    else
-                    {
-                        using var right = (StringFormat)trim.Clone();
-                        right.Alignment = StringAlignment.Far;
-                        Text(g, parameter.NickName, font, Muted, new RectangleF(grip.X - 72, grip.Y - 8, 64, 16), right);
-                    }
-                }
+                var port = (PanelPortAttributes)parameter.Attributes;
+                GH_CapsuleRenderEngine.RenderInputGrip(g, canvas.Viewport.Zoom, port.InputGrip, false);
+                string name = BetterPanelComponent.InputName(parameter);
+                port.SizeTag(names ? Math.Min(MaximumTagWidth, (float)Math.Ceiling(TightWidth(g, name, font)) + 1) : 0);
+                if (names) Text(g, name, font, Muted, port.Tag, Tight);
             }
             foreach (var parameter in Owner.Params.Output)
             {
                 var grip = parameter.Attributes.OutputGrip;
                 GH_CapsuleRenderEngine.RenderOutputGrip(g, canvas.Viewport.Zoom, grip, false);
-                if (canvas.Viewport.Zoom >= 0.5f)
-                    Text(g, parameter.NickName, font, Muted,
-                        new RectangleF(grip.X + 8, grip.Y - 8, 12, 16), trim);
+                if (names) Text(g, parameter.NickName, font, Muted, ((PanelPortAttributes)parameter.Attributes).Tag, Tight);
             }
+            var add = AddBounds;
+            if (names && !add.IsEmpty)
+            {
+                g.FillEllipse(CanvasPaint.Brush(PanelTheme.Background), add);
+                if (_hoverBounds == add) g.FillEllipse(CanvasPaint.Brush(PanelTheme.Hover), add);
+                using var border = new Pen(PanelTheme.Rgb(164, 171, 164));
+                g.DrawEllipse(border, add);
+                using var plus = new Pen(Accent, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                float x = add.X + 6, y = add.Y + 6;
+                g.DrawLine(plus, x - 2.75f, y, x + 2.75f, y);
+                g.DrawLine(plus, x, y - 2.75f, x, y + 2.75f);
+            }
+            g.SmoothingMode = smoothing;
         }
 
         private void RenderRows(Graphics g, PanelQueryResult result, RectangleF visibleRegion, Font font, Font small, Font mono, StringFormat trim)
@@ -696,9 +718,10 @@ namespace BetterGhPanel
         private string EmptyTreeMessage() => PanelOwner.CleanedEmptyBranches > 0
             ? $"All {PanelOwner.CleanedEmptyBranches} branches are empty" : "Connect a tree to start exploring.";
 
-        private static bool ShowDataTypes(PanelQueryResult result, PanelQueryOptions options) => options.DisplaysDataFilterValue ||
+        // Table keeps D's types while a filter narrows them, so its columns hold still.
+        private bool ShowDataTypes(PanelQueryResult result, PanelQueryOptions options) => options.DisplaysDataFilterValue ||
             result.DisplaySet != null ||
-            result.Statistics.TypeCounts.Count > 1 || options.OnlyInvalid;
+            (TableVisible ? result.Snapshot.TypeCounts.Count > 1 : result.Statistics.TypeCounts.Count > 1 || options.OnlyInvalid);
 
         private void DrawDataCell(Graphics g, CanvasRowRenderer renderer, PanelQueryResult result, PanelQueryOptions options, int position,
             RectangleF bounds, float valueStart, float setWidth, Font font, Font small, Font mono, bool grouped = true, float pathWidth = 0,
@@ -1256,7 +1279,7 @@ namespace BetterGhPanel
             {
                 var thumb = HorizontalThumb();
                 if (thumb.Contains(point)) { _horizontalDragging = true; _horizontalGrab = point.X - thumb.X; return GH_ObjectResponse.Capture; }
-                ScrollHorizontal(sender, _horizontalOffset + (point.X < thumb.X ? -1 : 1) * _horizontalTrack.Width);
+                ScrollColumns(sender, point.X < thumb.X ? -1 : 1);
                 return GH_ObjectResponse.Handled;
             }
             if (_trackHit.Contains(point) && Count > _shown)
@@ -1527,8 +1550,14 @@ namespace BetterGhPanel
                 // for that so the visible corner follows the cursor exactly.
                 float height = _startHeight + (e.CanvasY - _dragStart.Y) /
                     (PanelOwner.CanvasDisplay == CanvasPanelDisplay.Half ? 1.5f : 1);
-                PanelOwner.SetCanvasSize((_startWidth + e.CanvasX - _dragStart.X) / (PanelOwner.PanelSplit ? PanelOwner.TableWidthScale : 1),
-                    PanelOwner.CanvasDisplay == CanvasPanelDisplay.Half ? height * 2 : height);
+                if (PanelOwner.CanvasDisplay == CanvasPanelDisplay.Half) height *= 2;
+                // Many inputs can need more height than was chosen. While the drag shows no new height,
+                // the chosen one stays and so do the grips.
+                int inputs = Owner.Params.Input.Count;
+                if (CanvasPanelSize.FullHeightForInputs(height, inputs) == CanvasPanelSize.FullHeightForInputs(_sizeBeforeDrag.Height, inputs))
+                    height = _sizeBeforeDrag.Height;
+                PanelOwner.SetCanvasSize(PanelOwner.ChosenSize(_sizeBeforeDrag,
+                    (_startWidth + e.CanvasX - _dragStart.X) / (PanelOwner.PanelSplit ? PanelOwner.TableWidthScale : 1), height));
                 PerformLayout();
                 sender.Invalidate();
                 return GH_ObjectResponse.Capture;
@@ -1581,7 +1610,7 @@ namespace BetterGhPanel
             if (sender.Viewport.Zoom < 0.5f) return base.RespondToMouseDoubleClick(sender, e);
             int border = HeaderColumnAt(e.CanvasLocation, true);
             if (border >= 0 && !HeaderTargetPainted(sender, border, true)) return GH_ObjectResponse.Handled;
-            if (border >= 0) { _resizingColumn = null; PanelOwner.SetColumnWidth(ColumnId(border), null); _autoWidths.Remove(ColumnId(border)); sender.Invalidate(); return GH_ObjectResponse.Handled; }
+            if (border >= 0) { _resizingColumn = null; PanelOwner.SetColumnWidth(ColumnId(border), null); sender.Invalidate(); return GH_ObjectResponse.Handled; }
             if (_tableHeader.Contains(e.CanvasLocation)) return GH_ObjectResponse.Handled;
             if (_rowMenuResult != null || _menu.Kind != CanvasMenuKind.None) return GH_ObjectResponse.Handled;
             if (StaleRowsAt(e.CanvasLocation)) return GH_ObjectResponse.Handled;
@@ -1860,9 +1889,30 @@ namespace BetterGhPanel
         {
             private PointF _grip;
             private readonly bool _input;
+            // The name's width, measured when it is painted; 0 when zoomed too far out to show it.
+            private float _tagWidth = 17;
+            // Level with the grip, or just above its wire once connected, so the name needs no background.
+            internal RectangleF Tag
+            {
+                get
+                {
+                    float y = _grip.Y - ((_input ? Owner.SourceCount : Owner.Recipients.Count) > 0 ? 17 : 7);
+                    return _input ? new RectangleF(_grip.X - 9 - _tagWidth, y, _tagWidth, 14) : new RectangleF(_grip.X + 9, y, 12, 14);
+                }
+            }
             internal PanelPortAttributes(IGH_Param owner, IGH_Attributes parent, bool input) : base(owner, parent) { _input = input; }
             internal void Place(PointF grip) { _grip = grip; Pivot = grip; Layout(); }
-            protected override void Layout() => Bounds = new RectangleF(_grip.X - (_input ? 22 : 6), _grip.Y - 7, 28, 14);
+            internal void SizeTag(float width) { if (width != _tagWidth) { _tagWidth = width; Layout(); } }
+            protected override void Layout() => Bounds = _input ? new RectangleF(_grip.X - 9 - _tagWidth, _grip.Y - 17, _tagWidth + 15, 24) :
+                new RectangleF(_grip.X - 6, _grip.Y - 17, 28, 24);
+            // The name and the grip, but not the gap between them and the grip above:
+            // Grasshopper asks the lower one first, and that gap is within reach of the upper one's wire.
+            public override bool IsPickRegion(PointF point)
+            {
+                var name = Tag;
+                return new RectangleF(name.X, name.Y + 1, name.Width, name.Height - 1).Contains(point) ||
+                    new RectangleF(Bounds.X, _grip.Y - 7, Bounds.Width, 14).Contains(point);
+            }
             public override PointF InputGrip => _input ? _grip : base.InputGrip;
             public override PointF OutputGrip => !_input ? _grip : base.OutputGrip;
         }

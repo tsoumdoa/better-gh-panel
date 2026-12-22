@@ -58,6 +58,7 @@ namespace BetterGhPanel
         // Resize precedes Move for cursor picking, independently of hover fill.
         private ControlEntry[] CreateControlHits() => new[]
         {
+            new ControlEntry(_ => AddBounds, ClickAdd, TooltipAdd, click: ControlStep.Header, hover: ControlStep.Header, tooltip: ControlStep.Main),
             new ControlEntry(_ => _tableHeader, ClickTableHeader, TooltipTableHeader, click: ControlStep.BeforeTrack, hover: ControlStep.Main, tooltip: ControlStep.Main,
                 visible: _ => TableVisible && PanelOwner.Session.HasCurrentResult, hoverRects: HeaderHoverRects),
             new ControlEntry(layout => layout.Close, ClickClose, TooltipClose, click: ControlStep.Header, hover: ControlStep.Header, tooltip: ControlStep.Main),
@@ -121,6 +122,18 @@ namespace BetterGhPanel
             return true;
         }
 
+        private GH_ObjectResponse? ClickAdd(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            // The new input's grip lands under the pointer.
+            SuppressTrailingDoubleClick();
+            ClearHover();
+            PanelOwner.AddColumn();
+            PerformLayout();
+            CanvasDoubleClickGuard.Start(sender, e);
+            sender.Invalidate();
+            return GH_ObjectResponse.Handled;
+        }
+
         private GH_ObjectResponse? ClickMove(GH_Canvas sender, GH_CanvasMouseEvent e) => base.RespondToMouseDown(sender, e);
 
         private GH_ObjectResponse? ClickWarnings(GH_Canvas sender, GH_CanvasMouseEvent e) =>
@@ -164,7 +177,6 @@ namespace BetterGhPanel
         private GH_ObjectResponse? ClickResize(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             var point = e.CanvasLocation;
-            PanelOwner.PauseTableFit();
             _sizeBeforeDrag = PanelOwner.CanvasSize;
             _resizing = true; _dragStart = point; _startWidth = _layout.Panel.Width; _startHeight = _layout.Panel.Height;
             return GH_ObjectResponse.Capture;
@@ -312,6 +324,12 @@ namespace BetterGhPanel
             }, valid: text => int.TryParse(text.Trim(), out _));
         }
 
+        private void TooltipAdd(PointF point, GH_TooltipDisplayEventArgs e)
+        {
+            e.Title = "Add column";
+            e.Description = "Add an input to show as a table column.";
+        }
+
         private void TooltipClose(PointF point, GH_TooltipDisplayEventArgs e)
         {
             e.Title = "Minimize to capsule";
@@ -443,7 +461,7 @@ namespace BetterGhPanel
         private void TooltipReset(PointF point, GH_TooltipDisplayEventArgs e)
         {
             e.Title = "Reset all";
-            e.Description = "Clears filters, sorting and selection. Turns off tree tools and units. Sets Out to Items and B + F to Results. Keeps Preview, item order, D|F and size.";
+            e.Description = "Clears filters, sorting, selection, tree tools, units and formula, and returns Out to Items and B + F to Results. Keeps Preview, item order, Table and size.";
         }
 
         private void TooltipWarnings(PointF point, GH_TooltipDisplayEventArgs e)

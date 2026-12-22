@@ -15,7 +15,6 @@ namespace BetterGhPanel.Runtime
         internal readonly PanelPairedData? Pair;
         internal readonly GH_Structure<IGH_Goo>? Tree, LiveTree;
         internal readonly string? Error;
-        internal readonly bool Present;
         internal PanelSnapshot? Snapshot { get; private set; }
         internal IGH_Goo?[] Sources { get; private set; } = Array.Empty<IGH_Goo?>();
         internal CapturedMeasurementSource?[] Measurements { get; private set; } = Array.Empty<CapturedMeasurementSource?>();
@@ -53,8 +52,8 @@ namespace BetterGhPanel.Runtime
                 ? cell.Preview.Where(item => item >= 0) : Enumerable.Empty<int>();
         internal bool ShowCellTypes => PanelTableText.ShowCellTypes(Snapshot);
         internal bool Numeric => PanelTableText.NumericColumn(Snapshot);
-        internal PanelTableColumn(IGH_Param input, PanelPairedData? pair, GH_Structure<IGH_Goo>? tree, string? error, bool present, GH_Structure<IGH_Goo>? liveTree)
-        { Input = input; Pair = tree?.DataCount == 0 ? null : pair; Tree = tree; LiveTree = liveTree; Error = error; Present = present; }
+        internal PanelTableColumn(IGH_Param input, PanelPairedData? pair, GH_Structure<IGH_Goo>? tree, string? error, GH_Structure<IGH_Goo>? liveTree)
+        { Input = input; Pair = tree?.DataCount == 0 ? null : pair; Tree = tree; LiveTree = liveTree; Error = error; }
         internal PanelRow? Row(int position) => Pair?.ItemAt(position) is int item ? Snapshot?.Rows[item] : null;
         internal void Capture(string units)
         {
@@ -76,7 +75,6 @@ namespace BetterGhPanel.Runtime
         }
         internal bool Current()
         {
-            if (!Present) return true;
             if (!PanelTreeOperations.StructureStillMatches(LiveTree, Tree)) return false;
             var snapshot = Snapshot;
             if (snapshot == null) return true;

@@ -24,11 +24,11 @@ namespace BetterGhPanel.Core
         internal const string GeometryCopyUnsupported = "Copying geometry is not supported on Mac yet.";
 
         internal static CanvasRowAction[] Create(int selectedCount, int[] indices, bool filtered, bool hasGeometry = true, bool canCopyGeometry = true,
-            bool setItems = false) => new[]
+            bool setItems = false, string? column = null) => new[]
         {
             new CanvasRowAction(PanelRowAction.FrameSelection, "Frame selection in Rhino",
                 "Zoom Rhino's active viewport to the selected geometry.", hasGeometry ? null : NoGeometry),
-            new CanvasRowAction(PanelRowAction.CopyValues, "Copy value" + (selectedCount == 1 ? "" : "s"),
+            new CanvasRowAction(PanelRowAction.CopyValues, "Copy value" + (selectedCount == 1 ? "" : "s") + (column == null ? "" : " · " + column),
                 "One value per line, in displayed order and formatting. Measurements copy as plain numbers."),
             new CanvasRowAction(PanelRowAction.CopyAddresses, (setItems ? "Copy D branch address" : "Copy address") + (selectedCount == 1 ? "" : "es"),
                 setItems ? "Copy the D output branch {path;k} (or {k} with Flatten), one address per selected set row." : "Copy {path}(index), one address per selected row."),

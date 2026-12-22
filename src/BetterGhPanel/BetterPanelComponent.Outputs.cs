@@ -27,7 +27,7 @@ namespace BetterGhPanel
         internal string? PairedUnavailableReason => PairedData != null ? null :
             !PairedInputPresent() ? "F is not wired." : PairedError is string error
                 ? error + " Pairing uses the input branch counts before Clean." : "F is waiting for paired data.";
-        internal bool CanSplit => TableColumns.Any(column => column.Present && column.Pair != null) && Session.HasCurrentResult;
+        internal bool CanSplit => TableColumns.Any(column => column.Pair != null) && Session.HasCurrentResult;
         private long _selectionVersion, _publishedSelectionVersion;
         private PanelOutputScope _publishedScope;
         private PanelOutputValues _publishedValues;

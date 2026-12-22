@@ -19,12 +19,12 @@ namespace BetterGhPanel
     // to Grasshopper, exactly as for any other component.
     internal sealed partial class BetterPanelAttributes : IPanelInputTarget
     {
-        private const int WheelUnitsPerRow = 40; // 120 per notch → three rows.
+        private const int WheelUnitsPerRow = 40, WheelUnitsPerColumn = 120; // 120 per notch → three rows or one column.
         private const string KeyboardHint = "Click into the panel to focus it (green ring). While focused: ↑/↓ move the selection (Shift extends). " +
-            "PgUp/PgDn/Home/End scroll. Ctrl/Cmd+C copies selected values. Ctrl/Cmd+A selects all. Ctrl/Cmd+F or / searches. Ctrl/Cmd+G jumps to a row. " +
+            "PgUp/PgDn/Home/End scroll. ←/→ or Shift+wheel move one Table column. Ctrl/Cmd+C copies selected values. Ctrl/Cmd+A selects all. Ctrl/Cmd+F or / searches. Ctrl/Cmd+G jumps to a row. " +
             "The wheel scrolls rows (hold any modifier to zoom). Esc clears the selection, then releases focus. Delete works only when Panel+ is selected.";
         private RectangleF _hoverBounds;
-        private bool _hoverIsControl;
+        private bool _hoverIsControl, _panelHovered;
         private GH_Canvas? _hoverCanvas;
         private int _wheelRemainder;
         private int _keyboardCursor = -1;
@@ -68,19 +68,19 @@ namespace BetterGhPanel
             {
                 if (TableVisible && System.Windows.Forms.Control.ModifierKeys == Keys.Shift && _horizontalMaximum > 0 &&
                     (_list.Contains(point) || _horizontalTrackHit.Contains(point)))
-                { ScrollHorizontal(canvas, _horizontalOffset - delta / 3f); return true; }
+                { ScrollColumns(canvas, -WheelSteps(delta, WheelUnitsPerColumn)); return true; }
                 return false;
             }
             if (_menu.Kind != CanvasMenuKind.None && _menu.Bounds.Contains(point))
             {
-                if (_menu.Scroll(-WheelRows(delta))) canvas.Invalidate();
+                if (_menu.Scroll(-WheelSteps(delta))) canvas.Invalidate();
                 return true;
             }
             if (_rowMenuResult != null && _rowMenuBounds.Contains(point))
             {
                 // A row menu taller than the viewport moves under the wheel, so every action stays reachable.
                 var viewport = canvas.Viewport.VisibleRegion;
-                float top = CanvasRowActions.ScrollMenu(_rowMenuBounds.Y, WheelRows(delta) * CanvasRowActions.RowHeight,
+                float top = CanvasRowActions.ScrollMenu(_rowMenuBounds.Y, WheelSteps(delta) * CanvasRowActions.RowHeight,
                     _rowMenuBounds.Height, viewport.Top, viewport.Bottom);
                 if (top != _rowMenuBounds.Y)
                 {
@@ -98,17 +98,17 @@ namespace BetterGhPanel
                 _wheelRemainder = 0;
                 return false;
             }
-            int rows = WheelRows(delta);
+            int rows = WheelSteps(delta);
             if (rows != 0) SetPaneOffset(canvas, _offset - rows);
             return true;
         }
 
-        private int WheelRows(int delta)
+        private int WheelSteps(int delta, int unitsPerStep = WheelUnitsPerRow)
         {
             _wheelRemainder += delta;
-            int rows = _wheelRemainder / WheelUnitsPerRow;
-            _wheelRemainder -= rows * WheelUnitsPerRow;
-            return rows;
+            int steps = _wheelRemainder / unitsPerStep;
+            _wheelRemainder -= steps * unitsPerStep;
+            return steps;
         }
 
         bool IPanelInputTarget.HandleKey(GH_Canvas canvas, Keys keyData)
@@ -137,6 +137,10 @@ namespace BetterGhPanel
                 case Keys.Up when none || shift:
                 case Keys.Down when none || shift:
                     if (current) MoveKeyboardCursor(canvas, result, key == Keys.Up ? -1 : 1, shift);
+                    return true;
+                case Keys.Left when none && TableVisible:
+                case Keys.Right when none && TableVisible:
+                    ScrollColumns(canvas, key == Keys.Left ? -1 : 1);
                     return true;
                 case Keys.PageUp when none:
                 case Keys.PageDown when none:
@@ -305,12 +309,13 @@ namespace BetterGhPanel
                 _copiedUntil = default;
                 canvas.Invalidate();
             }
+            TrackHoverCanvas(canvas);
+            if (!_panelHovered) { _panelHovered = true; InvalidateHover(canvas, AddBounds); }
             var bounds = HoverTargetAt(point, out bool control);
             if (bounds != _hoverBounds)
             {
                 InvalidateHover(canvas, _hoverBounds);
                 _hoverBounds = bounds;
-                if (!bounds.IsEmpty) TrackHoverCanvas(canvas);
                 InvalidateHover(canvas, bounds);
             }
             _hoverIsControl = control && !bounds.IsEmpty;
@@ -330,7 +335,7 @@ namespace BetterGhPanel
 
         private void RenderHover(Graphics g)
         {
-            if (_hoverBounds.IsEmpty || _menu.Kind != CanvasMenuKind.None || _rowMenuResult != null) return;
+            if (_hoverBounds.IsEmpty || _hoverBounds == AddBounds || _menu.Kind != CanvasMenuKind.None || _rowMenuResult != null) return;
             if (!_hoverIsControl && !RowsAreCurrent(PanelOwner.Session.Result)) return;
             Fill(g, PanelTheme.Hover, _hoverBounds);
         }
@@ -355,18 +360,27 @@ namespace BetterGhPanel
         // The host stops reporting moves once the pointer leaves this component.
         private void HoverCanvasMouseMove(object? sender, MouseEventArgs e)
         {
-            if (sender is GH_Canvas canvas && _hoverBounds.Contains(canvas.Viewport.UnprojectPoint(e.Location))) return;
-            ClearHover();
+            if (sender is not GH_Canvas canvas) return;
+            var point = canvas.Viewport.UnprojectPoint(e.Location);
+            if (!Bounds.Contains(point)) LeavePanel();
+            else if (!_hoverBounds.Contains(point)) ClearHover();
         }
 
-        private void HoverCanvasMouseLeave(object? sender, EventArgs e) => ClearHover();
+        private void HoverCanvasMouseLeave(object? sender, EventArgs e) => LeavePanel();
+
+        internal void LeavePanel()
+        {
+            ClearHover();
+            if (_hoverCanvas != null) InvalidateHover(_hoverCanvas, AddBounds);
+            _panelHovered = false;
+            DetachHoverCanvas();
+        }
 
         internal void ClearHover()
         {
             if (_hoverCanvas != null) InvalidateHover(_hoverCanvas, _hoverBounds);
             _hoverBounds = RectangleF.Empty;
             _hoverIsControl = false;
-            DetachHoverCanvas();
         }
 
         // Upstream recomputes keep the scroll position when the new tree has the

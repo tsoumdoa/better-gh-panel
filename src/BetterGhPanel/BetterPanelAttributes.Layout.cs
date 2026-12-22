@@ -36,7 +36,7 @@ namespace BetterGhPanel
             }
             var l = new PanelLayout();
             l.Panel = new RectangleF(Pivot.X,
-                Pivot.Y + (PanelOwner.EffectiveCanvasHeight - PanelOwner.DisplayHeight) / 2,
+                Pivot.Y + (PanelOwner.CanvasDisplay == CanvasPanelDisplay.Half ? PanelOwner.CanvasHeight / 4 : 0),
                 PanelOwner.DisplayWidth, PanelOwner.DisplayHeight);
             float x = l.Panel.X + 4;
             // Narrow panels give up type and path width before the search field
@@ -57,7 +57,7 @@ namespace BetterGhPanel
             l.Display = new RectangleF(l.Close.Left - 22, l.Close.Y, 20, 18);
             // Wide enough for "Preview: Selection" at the default font without trimming.
             l.Preview = new RectangleF(l.Display.Left - 122, l.Close.Y, 118, 18);
-            l.Split = PanelOwner.PanelSplit || PanelOwner.TableInputPresent ? new RectangleF(l.Preview.Left - 42, l.Preview.Y, 38, 18) : RectangleF.Empty;
+            l.Split = PanelOwner.TableInputPresent ? new RectangleF(l.Preview.Left - 42, l.Preview.Y, 38, 18) : RectangleF.Empty;
             l.Move = new RectangleF(l.Panel.X + 14, l.Panel.Y + 1, (l.Split.IsEmpty ? l.Preview.Left : l.Split.Left) - l.Panel.X - 18, 23);
             // Reserve the corner for resizing rather than overlaying footer controls.
             // Wide panels fit status, selection, tools and Units on one line.

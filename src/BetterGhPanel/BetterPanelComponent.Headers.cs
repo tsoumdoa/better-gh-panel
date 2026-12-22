@@ -42,7 +42,7 @@ namespace BetterGhPanel
                 Access = GH_ParamAccess.tree, Optional = true, MutableNickName = true };
             Params.RegisterInputParam(input);
             _headerInputId = input.InstanceGuid; _headerInputIndex = Params.Input.IndexOf(input);
-            HeaderInputsChanged();
+            InputsChanged();
             ExpireSolution(true);
         }
         internal void RemoveHeaderInput()
@@ -54,10 +54,10 @@ namespace BetterGhPanel
             try { Params.UnregisterInputParameter(input, true); }
             finally { _removingHeaderInput = null; }
             _headerInputId = Guid.Empty; _headerInputIndex = -1;
-            HeaderInputsChanged();
+            InputsChanged();
             ExpireSolution(true);
         }
-        private void HeaderInputsChanged()
+        private void InputsChanged()
         {
             VariableParameterMaintenance();
             Params.OnParametersChanged();
@@ -81,12 +81,13 @@ namespace BetterGhPanel
         internal string TableHeaderTitle(int index)
         {
             var input = index == 0 ? Params.Input[0] : TableColumns[index - 1].Input;
-            return HeaderTitleForInput(input, input.NickName);
+            return HeaderTitleForInput(input);
         }
+        internal static string InputName(IGH_Param input) => string.IsNullOrWhiteSpace(input.NickName) ? input.Name : input.NickName;
 
         private int HeaderSlot(IGH_Param input) => Params.Input.TakeWhile(value => !ReferenceEquals(value, input)).Count(IsTableDataInput);
         internal string HeaderTitleForInput(IGH_Param input, string? fallback = null) =>
-            PanelTableText.HeaderTitle(_headerTitles, HeaderSlot(input), fallback ?? input.NickName);
+            PanelTableText.HeaderTitle(_headerTitles, HeaderSlot(input), fallback ?? InputName(input));
         internal bool HasHeaderTitle(int index)
         {
             var input = index == 0 ? Params.Input[0] : TableColumns[index - 1].Input;
@@ -114,7 +115,6 @@ namespace BetterGhPanel
             _headerTitles = values;
             CancelPendingCopy();
             var attributes = Attributes as BetterPanelAttributes;
-            attributes?.ClearTableWidths();
             attributes?.InvalidatePaintedHits();
             Instances.ActiveCanvas?.Invalidate();
         }
