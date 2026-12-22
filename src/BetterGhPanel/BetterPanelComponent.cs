@@ -65,12 +65,6 @@ namespace BetterGhPanel
         protected override Bitmap Icon => PanelIcon.Create();
         public override GH_Exposure Exposure => GH_Exposure.primary;
 
-        public override bool Locked
-        {
-            get => base.Locked;
-            set { base.Locked = value; if (value) ClearHighlight(); }
-        }
-
         public override bool IsPreviewCapable => _highlight.PreviewCount > 0 || base.IsPreviewCapable;
 
         public override Rhino.Geometry.BoundingBox ClippingBox =>
@@ -255,6 +249,7 @@ namespace BetterGhPanel
                 _staleMeasurementSnapshot = null;
                 _reuseQuery = false;
                 CancelPendingCopy();
+                // A disconnected input may never receive a replacement solution while the solver is off.
                 ClearHighlightCore(keepValues: InputPresent(Params.Input[0]));
                 // An upstream recompute keeps the scroll position when the new tree
                 // has exactly the same paths and lengths. Selection is explicitly re-bound after checking the replacement structure.

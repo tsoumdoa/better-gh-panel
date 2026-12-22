@@ -154,6 +154,7 @@ namespace BetterGhPanel
             _selectionRestore = null;
             _savedSelection = null;
             _selection.Clear();
+            // Reset can discard a retained selection while the solver is off.
             PanelOwner.WatchSelectedPreview(false);
             DetachSelectionCanvas();
             InvalidateCopyStatus();

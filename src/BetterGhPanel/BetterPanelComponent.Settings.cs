@@ -133,10 +133,10 @@ namespace BetterGhPanel
                 if (PreviewMode == PanelPreviewMode.Off || !_highlight.HasVisiblePreview) return null;
                 var document = OnPingDocument();
                 if (document?.PreviewMode == GH_PreviewMode.Disabled)
-                    return ("Grasshopper preview is off", "Choose Wireframe or Shaded in Grasshopper.");
-                if (Hidden) return ("Panel preview is off", "Enable Preview in this component's context menu.");
+                    return ("GH preview off", "Grasshopper preview is off. Choose Wireframe or Shaded in Grasshopper.");
+                if (Hidden) return ("Panel preview off", "This panel's preview is off. Enable Preview in its context menu.");
                 if (document?.PreviewFilter == GH_PreviewFilter.Selected && !Attributes.Selected && !_watchingSelectedPreview)
-                    return ("Grasshopper shows selected only", "Select a row or this component, or turn off Grasshopper's selected-only preview.");
+                    return ("GH: selected only", "Grasshopper previews selected components only. Select a row or this component, or turn that setting off.");
                 return null;
             }
         }

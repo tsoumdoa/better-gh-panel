@@ -113,7 +113,7 @@ namespace BetterGhPanel
 
         bool IPanelInputTarget.HandleKey(GH_Canvas canvas, Keys keyData)
         {
-            if (keyData == Keys.Delete || keyData == Keys.Back) return !Selected;
+            if (keyData == Keys.Delete) return !Selected;
             var key = keyData & Keys.KeyCode;
             var modifiers = keyData & Keys.Modifiers;
             bool none = modifiers == Keys.None, shift = modifiers == Keys.Shift, control = modifiers == Keys.Control;

@@ -378,7 +378,7 @@ namespace BetterGhPanel
                 (PanelOwner.ShowItemOrder ? "on" : "off") + ".";
             if (PanelOwner.PreviewMode == PanelPreviewMode.Selected && _selection.Count == 0)
                 e.Description += "\n\nNothing is selected. Select rows, or choose Results to draw every item.";
-            if (PanelOwner.PreviewHiddenReason is { } hidden) e.Description += "\n\n" + hidden.Message + ". " + hidden.Help;
+            if (PanelOwner.PreviewHiddenReason is { } hidden) e.Description += "\n\n" + hidden.Help;
             else if (!string.IsNullOrEmpty(PanelOwner.PreviewStatus)) e.Description += "\n\n" + PanelOwner.PreviewStatus +
                 "\nOversized geometry, unsupported nested types, custom UserData or mesh limits can prevent part of the preview.";
         }
@@ -538,7 +538,7 @@ namespace BetterGhPanel
             if (PanelOwner.PreviewHiddenReason is { } hidden)
             {
                 e.Title = "Geometry preview";
-                e.Description = hidden.Message + ". " + hidden.Help;
+                e.Description = hidden.Help;
                 return;
             }
             e.Title = "Row selection and copy";
