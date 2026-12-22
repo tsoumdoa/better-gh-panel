@@ -1,15 +1,34 @@
+# Runs each native fixture in its own windowless Rhino, one at a time.
 param(
-    [string]$PluginPath,
-    [ValidateRange(1, 3600)][int]$TimeoutSeconds = 180,
-    [string[]]$Fixture = @()
+    [string]$PluginPath, # Default: build and test the current source.
+    [ValidateRange(1, 3600)][int]$TimeoutSeconds = 60,
+    [ValidateSet('capture-safety', 'preview-safety', 'standalone-compatibility')]
+    [string[]]$Fixture = @('capture-safety', 'preview-safety', 'standalone-compatibility')
 )
 $ErrorActionPreference = 'Stop'
-$taskRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-if (!$PluginPath) { $PluginPath = Join-Path $taskRoot 'src/BetterGhPanel/bin/Release/net7.0/BetterGhPanel.gha' }
-$PluginPath = [System.IO.Path]::GetFullPath($PluginPath)
-& dotnet build (Join-Path $PSScriptRoot 'BetterGhPanel.RhinoSmoke.csproj') -c Release --nologo
+if (!$PluginPath) {
+    & dotnet build "$PSScriptRoot/../../src/BetterGhPanel/BetterGhPanel.csproj" -c Release -f net7.0 --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $PluginPath = "$PSScriptRoot/../../src/BetterGhPanel/bin/Release/net7.0/BetterGhPanel.gha"
+}
+$PluginPath = (Resolve-Path $PluginPath).Path
+& dotnet build "$PSScriptRoot/BetterGhPanel.RhinoSmoke.csproj" -c Release --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-$taskArgs = @((Join-Path $PSScriptRoot 'coordinator.mjs'), '--plugin', $PluginPath, '--timeout-ms', ($TimeoutSeconds * 1000).ToString())
-foreach ($taskFixture in $Fixture) { $taskArgs += @('--fixture', $taskFixture) }
-& node @taskArgs
-exit $LASTEXITCODE
+$output = "$PSScriptRoot/bin/Release/net7.0-windows"
+$logs = (New-Item -ItemType Directory -Force "$output/runs/$(Get-Date -Format yyyyMMdd-HHmmss)").FullName
+$failed = 0
+foreach ($name in $Fixture) {
+    $log = "$logs/$name.log"
+    $process = Start-Process "$output/BetterGhPanel.RhinoSmoke.exe" -ArgumentList '--fixture', $name, "`"$PluginPath`"" `
+        -RedirectStandardOutput $log -RedirectStandardError "$logs/$name.err.log" -WindowStyle Hidden -PassThru
+    $null = $process.Handle # Keeps ExitCode readable after the process ends.
+    $finished = $process.WaitForExit($TimeoutSeconds * 1000)
+    if (!$finished) { $process.Kill($true); $process.WaitForExit() }
+    $passed = Select-String -Path $log -Pattern "^PASSED $name`: \d+ checks$"
+    if ($finished -and $process.ExitCode -eq 0 -and $passed) { $passed.Line; continue }
+    $failed++
+    "FAILED ${name}: $(if ($finished) { "exit code $($process.ExitCode)" } else { "stopped after $TimeoutSeconds s" }). Log: $log"
+    Get-Content "$logs/$name.err.log" -TotalCount 5
+    if (!(Select-String -Path $log -Pattern '^Rhino initialized' -Quiet)) { 'Rhino did not start, so the remaining fixtures were not run.'; break }
+}
+exit [Math]::Min($failed, 1)

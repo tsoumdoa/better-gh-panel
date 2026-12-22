@@ -144,13 +144,11 @@ internal static partial class PreviewSafetyChecks
             var second = document.PreviewBoundingBox;
             Check(second.Contains(new Point3d(20, 5, 0)) && !second.Contains(new Point3d(-20, 0, 0)),
                 "selection expires component and document preview bounds without a source solution");
-            view.ActiveViewport.ZoomBoundingBox(new BoundingBox(new Point3d(15, -8, -1), new Point3d(25, 8, 1)));
-            view.Redraw();
-            using var bitmap = Rhino.Display.DisplayPipeline.DrawToBitmap(view.ActiveViewport, 640, 480);
-            int green = 0;
-            for (int y = 0; y < bitmap.Height; y++) for (int x = 0; x < bitmap.Width; x++)
-            { var c = bitmap.GetPixel(x, y); if (c.G > c.R + 40 && c.G > c.B + 40) green++; }
-            Check(green > 25, "actual viewport drawing uses the newly admitted selected geometry outside the old bounds");
+            // ZoomBoundingBox and DrawToBitmap both need a Rhino window.
+            view.ActiveViewport.SetCameraTarget(new Point3d(20, 0, 0), true);
+            Check(GreenPixels(view) > 25, "actual viewport drawing uses the newly admitted selected geometry outside the old bounds");
+            Method(component, "HighlightRows").Invoke(component, new object[] { snapshot, Array.Empty<int>() });
+            Check(GreenPixels(view) == 0, "clearing the selection removes it from the viewport");
 
             component.DocumentContextChanged(document, GH_DocumentContext.Close);
         }
@@ -161,6 +159,15 @@ internal static partial class PreviewSafetyChecks
             view.Close();
             if (priorClipboard == null) Forms.Clipboard.Clear(); else Forms.Clipboard.SetDataObject(priorClipboard, true);
         }
+    }
+
+    private static int GreenPixels(Rhino.Display.RhinoView view)
+    {
+        using var bitmap = Rhino.Display.ViewCapture.CaptureToBitmap(new Rhino.Display.ViewCaptureSettings(view, new Size(640, 480), 96));
+        int green = 0;
+        for (int y = 0; y < bitmap.Height; y++) for (int x = 0; x < bitmap.Width; x++)
+        { var c = bitmap.GetPixel(x, y); if (c.G > c.R + 40 && c.G > c.B + 40) green++; }
+        return green;
     }
 
 }
