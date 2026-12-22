@@ -819,7 +819,10 @@ namespace BetterGhPanel
                     { reader.AddMessage("Output parameter chunk is missing. Archive is corrupt.", GH_Message_Type.error); return false; }
                 parameters = UpgradeFixedParameterArchive(parameters);
             }
+            // Reading reconnects the wires, which is no reason to fit a saved width.
+            bool fitPending = _tableFitPending;
             var success = base.Read(parameters);
+            _tableFitPending = fitPending;
             VariableParameterMaintenance();
             ColumnWidths.Clear(); _columnInputIndices.Clear();
             var widths = reader.FindChunk("PanelColumnWidths");

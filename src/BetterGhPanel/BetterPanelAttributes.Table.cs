@@ -733,7 +733,7 @@ namespace BetterGhPanel
         }
         private int HeaderColumnAt(PointF point, bool border = false)
         {
-            if (!TableVisible || point.Y < _tableHeader.Top || point.Y >= _tableHeader.Bottom || !border && !_tableHeader.Contains(point)) return -1;
+            if (!TableVisible || !_tableHeader.Contains(point)) return -1;
             if (border)
             {
                 int nearest = -1; float distance = 4.01f;
