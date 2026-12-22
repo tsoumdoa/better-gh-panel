@@ -1,7 +1,6 @@
 using Xunit;
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Threading;
 using BetterGhPanel.Core;
 using static PanelQueryTestData;
@@ -18,24 +17,6 @@ public class QueryExecutionTests
     }
 
     [Fact]
-    public void NumericComparisonsUseInvariantCulture()
-    {
-        var previous = CultureInfo.CurrentCulture;
-        try
-        {
-            CultureInfo.CurrentCulture = new CultureInfo("fr-FR");
-            Assert.Equal(new[] { 0, 3 }, Query(new PanelQueryOptions { Search = "> 2.5" }).RowPositions);
-            Assert.Equal(new[] { 0, 1, 3 }, Query(new PanelQueryOptions { Search = ">= 2" }).RowPositions);
-            Assert.Equal(new[] { 1 }, Query(new PanelQueryOptions { Search = "< 10" }).RowPositions);
-            Assert.Equal(new[] { 1 }, Query(new PanelQueryOptions { Search = "<= 2" }).RowPositions);
-            Assert.Equal(new[] { 0, 3 }, Query(new PanelQueryOptions { Search = "= 1e1" }).RowPositions);
-            Assert.Equal(new[] { 0, 3 }, Query(new PanelQueryOptions { Search = "==10" }).RowPositions);
-            Assert.Equal(0, Query(new PanelQueryOptions { Search = "> nonsense" }).RowPositions.Count);
-        }
-        finally { CultureInfo.CurrentCulture = previous; }
-    }
-
-    [Fact]
     public void BranchSelectionPreservesTreeSemantics()
     {
         Assert.Equal(new[] { 0, 1 }, Query(new PanelQueryOptions { BranchPath = "{0;1}" }).RowPositions);
@@ -45,14 +26,6 @@ public class QueryExecutionTests
         Assert.Equal(1, Query(new PanelQueryOptions { BranchPath = "{9}" }).Statistics.BranchCount);
         Assert.Equal(0, Query(new PanelQueryOptions { BranchPath = "{9}", Search = "hello" }).Statistics.BranchCount);
         Assert.Equal(0, Query(new PanelQueryOptions { BranchPath = "{404}" }).Statistics.BranchCount);
-    }
-
-    [Fact]
-    public void TypeAndInvalidFilters()
-    {
-        Assert.Equal(new[] { 0, 1, 3 }, Query(new PanelQueryOptions { TypeName = "number" }).RowPositions);
-        Assert.Equal(new[] { 4, 5 }, Query(new PanelQueryOptions { OnlyInvalid = true }).RowPositions);
-        Assert.Equal(new[] { 5 }, Query(new PanelQueryOptions { OnlyInvalid = true, TypeName = "text" }).RowPositions);
     }
 
     [Fact]

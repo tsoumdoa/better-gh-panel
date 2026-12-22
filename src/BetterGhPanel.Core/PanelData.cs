@@ -147,10 +147,6 @@ namespace BetterGhPanel.Core
 
         public PanelSnapshot(IReadOnlyList<PanelRow> rows, IReadOnlyList<PanelBranch> branches,
             PanelUnitConversion unitConversion = PanelUnitConversion.None, IReadOnlyList<PanelSourceAddress>? sourceAddresses = null)
-            : this(rows, branches, unitConversion, sourceAddresses, 0) { }
-
-        public PanelSnapshot(IReadOnlyList<PanelRow> rows, IReadOnlyList<PanelBranch> branches,
-            PanelUnitConversion unitConversion, IReadOnlyList<PanelSourceAddress>? sourceAddresses, int inspectionVisitCount)
         {
             if (rows == null) throw new ArgumentNullException(nameof(rows));
             if (branches == null) throw new ArgumentNullException(nameof(branches));
@@ -197,7 +193,6 @@ namespace BetterGhPanel.Core
                 branchCounts[branch.Path] = branch.ItemCount;
             }
             UnitConversion = unitConversion;
-            InspectionVisitCount = inspectionVisitCount;
             HasMeasurableGeometry = hasMeasurableGeometry;
             HasGeometryMetrics = hasGeometryMetrics;
             CommonGeometryMetric = mixedMetrics ? null : commonMetric;
@@ -220,8 +215,6 @@ namespace BetterGhPanel.Core
         /// <summary>Input-level diagnostics before any query filter or set projection.</summary>
         public int UnverifiedCount { get; }
         public int UnavailableTypeIdentityCount { get; }
-        /// <summary>Bounded capture graph visits, for diagnostics and performance verification.</summary>
-        public int InspectionVisitCount { get; }
         /// <summary>Reports choices for this input only. A caller must retain an already saved unavailable mode.</summary>
         public bool SupportsSearchMode(PanelSearchMode mode) => mode switch
         {

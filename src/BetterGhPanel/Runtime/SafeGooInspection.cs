@@ -52,11 +52,10 @@ namespace BetterGhPanel.Runtime
         internal sealed class InspectionBudget
         {
             internal int Remaining = MaxNodesPerCapture;
-            internal int Visits { get; private set; }
             internal bool Take(ref int rootRemaining)
             {
                 if (Remaining <= 0 || rootRemaining <= 0) return false;
-                Remaining--; rootRemaining--; Visits++;
+                Remaining--; rootRemaining--;
                 return true;
             }
         }

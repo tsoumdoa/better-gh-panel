@@ -230,7 +230,7 @@ namespace BetterGhPanel.UI
             if (Kind == CanvasMenuKind.None) Close();
         }
 
-        // An empty viewport places the menu without flipping (policy tests).
+        // An empty viewport places the menu without flipping.
         internal void Layout(RectangleF panel, RectangleF type, RectangleF sort, RectangleF branch, RectangleF units = default, RectangleF search = default, RectangleF preview = default, RectangleF branchStats = default,
             RectangleF viewport = default)
         {
