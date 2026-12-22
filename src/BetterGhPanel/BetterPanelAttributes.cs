@@ -524,7 +524,7 @@ namespace BetterGhPanel
             RenderPorts(g, canvas, small, trim);
         }
 
-        private const float MaximumTagWidth = 74;
+        private const float MaximumTagWidth = 65;
 
         // "+" sits one grip spacing below the last input, clear of that grip's wire picking.
         // It shows while the pointer is over the panel or the panel is selected.
@@ -543,21 +543,13 @@ namespace BetterGhPanel
             bool names = canvas.Viewport.Zoom >= 0.5f;
             var smoothing = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var border = new Pen(PanelTheme.Rgb(164, 171, 164));
             foreach (var parameter in Owner.Params.Input)
             {
                 var port = (PanelPortAttributes)parameter.Attributes;
                 GH_CapsuleRenderEngine.RenderInputGrip(g, canvas.Viewport.Zoom, port.InputGrip, false);
                 string name = BetterPanelComponent.InputName(parameter);
-                port.SizeTag(names ? Math.Min(MaximumTagWidth, (float)Math.Ceiling(TightWidth(g, name, font)) + 10) : 0);
-                if (!names) continue;
-                // The name covers the wire it sits on.
-                using (var shape = TreeToolIcons.PillPath(port.Tag, 4))
-                {
-                    g.FillPath(CanvasPaint.Brush(PanelTheme.Background), shape);
-                    g.DrawPath(border, shape);
-                }
-                Text(g, name, font, Ink, new RectangleF(port.Tag.X + 5, port.Tag.Y, port.Tag.Width - 9, port.Tag.Height), Tight);
+                port.SizeTag(names ? Math.Min(MaximumTagWidth, (float)Math.Ceiling(TightWidth(g, name, font)) + 1) : 0);
+                if (names) Text(g, name, font, Ink, port.Tag, Tight);
             }
             foreach (var parameter in Owner.Params.Output)
             {
@@ -572,6 +564,7 @@ namespace BetterGhPanel
             {
                 g.FillEllipse(CanvasPaint.Brush(PanelTheme.Background), add);
                 if (_hoverBounds == add) g.FillEllipse(CanvasPaint.Brush(PanelTheme.Hover), add);
+                using var border = new Pen(PanelTheme.Rgb(164, 171, 164));
                 g.DrawEllipse(border, add);
                 using var plus = new Pen(Accent, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
                 float x = add.X + 6, y = add.Y + 6;
@@ -1900,11 +1893,12 @@ namespace BetterGhPanel
             private readonly bool _input;
             // The name's width, measured when it is painted; 0 when zoomed too far out to show it.
             private float _tagWidth = 17;
-            internal RectangleF Tag => new RectangleF(_grip.X - 8 - _tagWidth, _grip.Y - 7, _tagWidth, 14);
+            // Just above the wire, so the name needs no background to stay readable.
+            internal RectangleF Tag => new RectangleF(_grip.X - 9 - _tagWidth, _grip.Y - 17, _tagWidth, 14);
             internal PanelPortAttributes(IGH_Param owner, IGH_Attributes parent, bool input) : base(owner, parent) { _input = input; }
             internal void Place(PointF grip) { _grip = grip; Pivot = grip; Layout(); }
             internal void SizeTag(float width) { if (width != _tagWidth) { _tagWidth = width; Layout(); } }
-            protected override void Layout() => Bounds = _input ? new RectangleF(Tag.X, Tag.Y, _tagWidth + 14, Tag.Height) :
+            protected override void Layout() => Bounds = _input ? new RectangleF(Tag.X, Tag.Y, _tagWidth + 15, 24) :
                 new RectangleF(_grip.X - 6, _grip.Y - 7, 28, 14);
             public override PointF InputGrip => _input ? _grip : base.InputGrip;
             public override PointF OutputGrip => !_input ? _grip : base.OutputGrip;
