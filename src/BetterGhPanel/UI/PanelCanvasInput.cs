@@ -73,6 +73,15 @@ namespace BetterGhPanel.UI
             if (HookedCanvases.TryGetValue(canvas, out _)) return;
             HookedCanvases.Add(canvas, new object());
             canvas.MouseDown += CanvasMouseDown;
+            // WinForms can run a menu shortcut before EditorKeyDown. Route these through
+            // the editor first so the focused panel can claim them or defer to Grasshopper.
+            canvas.PreviewKeyDown += (_, e) =>
+            {
+                if ((e.KeyData == Keys.Delete || e.KeyData == (Keys.Control | Keys.A)) &&
+                    _hookedEditor != null && _hookedEditor.TryGetTarget(out var editor) && ReferenceEquals(editor, Instances.DocumentEditor) &&
+                    canvas.ActiveInteraction == null && TryGetFocused(out var target) && target.OwnsCanvas(canvas))
+                    e.IsInputKey = true;
+            };
             canvas.DocumentChanged += (_, __) => ReleaseCurrent();
             canvas.Disposed += (_, __) => ReleaseCurrent();
             try

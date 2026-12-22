@@ -125,17 +125,19 @@ namespace BetterGhPanel
             OnPingDocument()?.Modified();
             Instances.ActiveCanvas?.Invalidate();
         }
-        internal string PreviewStatus => PreviewHiddenReason ?? _highlight.Status;
-        // Grasshopper skips this component's drawing in these states, so say why nothing appears.
-        internal string? PreviewHiddenReason
+        internal string PreviewStatus => PreviewHiddenReason?.Message ?? _highlight.Status;
+        internal (string Message, string Help)? PreviewHiddenReason
         {
             get
             {
-                if (PreviewMode == PanelPreviewMode.Off || (_highlight.PreviewCount == 0 && !_highlight.HasMatchLegend)) return null;
+                if (PreviewMode == PanelPreviewMode.Off || !_highlight.HasVisiblePreview) return null;
                 var document = OnPingDocument();
-                return document?.PreviewMode == GH_PreviewMode.Disabled ? "Preview hidden: Grasshopper preview is off." :
-                    Hidden ? "Preview hidden: this component's preview is off." :
-                    document?.PreviewFilter == GH_PreviewFilter.Selected && !Attributes.Selected && !_watchingSelectedPreview ? "Preview hidden: Grasshopper previews selected components only." : null;
+                if (document?.PreviewMode == GH_PreviewMode.Disabled)
+                    return ("Grasshopper preview is off", "Choose Wireframe or Shaded in Grasshopper.");
+                if (Hidden) return ("Panel preview is off", "Enable Preview in this component's context menu.");
+                if (document?.PreviewFilter == GH_PreviewFilter.Selected && !Attributes.Selected && !_watchingSelectedPreview)
+                    return ("Grasshopper shows selected only", "Select a row or this component, or turn off Grasshopper's selected-only preview.");
+                return null;
             }
         }
         internal float EffectiveCanvasHeight => CanvasPanelSize.FullHeightForInputs(CanvasHeight, Params.Input.Count);
@@ -277,12 +279,8 @@ namespace BetterGhPanel
 
         internal void SetPreviewMode(PanelPreviewMode mode)
         {
-            if (!Enum.IsDefined(typeof(PanelPreviewMode), mode) || PreviewMode == mode) return;
-            RecordUndoEvent("Panel+ preview mode");
-            PreviewMode = mode;
-            (Attributes as BetterPanelAttributes)?.OnQueryCompleted();
-            OnPingDocument()?.Modified();
-            Instances.ActiveCanvas?.Invalidate();
+            if (Enum.IsDefined(typeof(PanelPreviewMode), mode))
+                SetPreviewSetting("preview mode", PreviewMode, mode, (c, value) => c.PreviewMode = value);
         }
 
         internal void SetShowItemOrder(bool show) => SetPreviewSetting("item order", ShowItemOrder, show, (c, v) => c.ShowItemOrder = v);
@@ -378,6 +376,11 @@ namespace BetterGhPanel
             return settingsChanged;
         }
 
+        internal (float Width, float Height) CanvasSize => (CanvasWidth, CanvasHeight);
+
+        internal void ChangeCanvasSize(string name, (float Width, float Height) before, (float Width, float Height) after) =>
+            ChangeSetting(name, before, after, (component, size) => component.SetCanvasSize(size.Width, size.Height));
+
         internal void SetCanvasSize(float width, float height)
         {
             (Attributes as BetterPanelAttributes)?.InvalidatePaintedHits();
@@ -455,12 +458,14 @@ namespace BetterGhPanel
 
         internal void SetCanvasDisplay(CanvasPanelDisplay display)
         {
-            if (!Enum.IsDefined(typeof(CanvasPanelDisplay), display) || CanvasDisplay == display) return;
-            (Attributes as BetterPanelAttributes)?.InvalidatePaintedHits();
-            RecordUndoEvent("Panel+ full/half");
-            CanvasTextInput.CloseActive();
-            CanvasDisplay = display;
-            LayoutChanged();
+            if (!Enum.IsDefined(typeof(CanvasPanelDisplay), display)) return;
+            ChangeSetting("full/half", CanvasDisplay, display, (component, value) =>
+            {
+                CanvasTextInput.CloseActive(component);
+                (component.Attributes as BetterPanelAttributes)?.ClosePresentationControls();
+                component.CanvasDisplay = value;
+                component.LayoutChanged();
+            });
         }
 
         internal void SetPanelMinimized(bool minimized)

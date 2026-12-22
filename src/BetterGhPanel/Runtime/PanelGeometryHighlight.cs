@@ -176,7 +176,6 @@ namespace BetterGhPanel.Runtime
         internal int Count => _entries.Count - _unselected.Count;
         internal int PreviewCount => _entries.Count;
         internal bool HasVisiblePreview => PreviewCount > 0 || _orderLabels.Visible;
-        internal bool HasMatchLegend => _orderLabels.HasMatchLegend;
         internal bool IsAdmitted(int position) => _byPosition.ContainsKey(position);
         private long SourceAndMaterialBytes => _bytes + _retiredBytes + _stagedBytes + ((_valueMaterials?.Length ?? 0) + _retiredMaterials.Count) * 512L;
         internal long RetainedBytes => SourceAndMaterialBytes + _displayMemory.UsedBytes;

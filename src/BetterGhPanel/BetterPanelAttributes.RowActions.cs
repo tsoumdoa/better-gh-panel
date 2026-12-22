@@ -29,7 +29,6 @@ namespace BetterGhPanel
         private string _actionStatus = string.Empty;
         private bool _copyPending;
         private long _actionGeneration;
-        private bool _rowContextHandled;
         private bool _rowMenuPainted;
 
         private void CloseRowMenu()
@@ -150,27 +149,16 @@ namespace BetterGhPanel
 
         private GH_ObjectResponse RespondToRowContextMenu(GH_Canvas canvas, GH_CanvasMouseEvent e)
         {
-            _rowContextHandled = false;
-            if (_rowMenuResult != null || _menu.Kind != CanvasMenuKind.None)
-            {
-                _rowContextHandled = true;
-                CloseRowMenu();
-                _menu.Close();
-                InvalidatePaintedHits();
-                canvas.Invalidate();
-                return GH_ObjectResponse.Handled;
-            }
             var result = PanelOwner.Session.Result;
             _rowMenuColumnPath = null;
             foreach (var heading in _branchHits)
             {
                 if (!heading.Bounds.Contains(e.CanvasLocation)) continue;
-                _rowContextHandled = true;
-                _activeTableColumn = CellColumnAt(e.CanvasLocation);
                 if (DisplayListLengths && EffectiveTableVisible && _activeTableColumn >= 0)
                 {
                     InvalidateCopyStatus();
                     _selection.SelectAll(result, heading.Path, includeEmptyBranches: true);
+                    PanelOwner.HighlightRows(result.Snapshot, _selection.OrderedPositions(result));
                     TrackSelectionCanvas(canvas);
                     _rowMenuPath = null;
                     _rowMenuColumnPath = heading.Path;
@@ -198,7 +186,6 @@ namespace BetterGhPanel
             foreach (var hit in _rowHits)
             {
                 if (!hit.Bounds.Contains(e.CanvasLocation)) continue;
-                _rowContextHandled = true;
                 InvalidateCopyStatus();
                 _selection.SelectAt(result, hit.SourcePosition, hit.ViewNumber - 1, preserveSelected: true);
                 PanelOwner.HighlightRows(result.Snapshot, _selection.OrderedPositions(result));
@@ -214,11 +201,17 @@ namespace BetterGhPanel
                 canvas.Invalidate();
                 return GH_ObjectResponse.Handled;
             }
-            return base.RespondToMouseDown(canvas, e);
+            if (!MenusOpen) return base.RespondToMouseUp(canvas, e);
+            _menu.Close();
+            InvalidatePaintedHits();
+            canvas.Invalidate();
+            return GH_ObjectResponse.Handled;
         }
 
         private void ShowRowMenu(GH_Canvas canvas, PanelQueryResult result, CanvasRowAction[] actions, PointF anchor)
         {
+            _menu.Close();
+            CloseRowMenu();
             _rowMenuResult = result;
             _rowMenuPainted = false;
             _rowMenuHovered = -1;

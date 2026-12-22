@@ -716,7 +716,6 @@ namespace BetterGhPanel
             _headerSortColumn = index == 0 ? Guid.Empty : ColumnId(index);
             _headerMenuAnchor = RectangleF.Intersect(_columnRects[index], ColumnClip(index, _tableHeader.Y, RowHeight));
             OpenMenu(CanvasMenuKind.HeaderSort, canvas);
-            _rowContextHandled = true;
             return true;
         }
         private void TooltipTableHeader(PointF point, GH_TooltipDisplayEventArgs e)

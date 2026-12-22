@@ -78,6 +78,7 @@ namespace BetterGhPanel
         private readonly CanvasMenu _menu = new CanvasMenu();
         private bool _resizing, _scrolling;
         private PointF _dragStart;
+        private (float Width, float Height) _sizeBeforeDrag;
         private float _startWidth, _startHeight, _thumbGrab;
         private BetterPanelComponent PanelOwner => (BetterPanelComponent)Owner;
         private PanelQueryResult DisplayResult => PanelOwner.Session.IsBusy && _lastResult?.BranchStats != null ? _lastResult : PanelOwner.Session.Result;
@@ -143,7 +144,6 @@ namespace BetterGhPanel
             _scrolling = false;
             _resizingColumn = null; _horizontalDragging = false;
             _activeTableColumn = -1;
-            _rowContextHandled = false;
             if (_menu.Kind != CanvasMenuKind.BranchStats) _menu.Close();
             _rowActionDismissedUntil = default;
         }
@@ -197,7 +197,7 @@ namespace BetterGhPanel
             InvalidatePaintedHits();
             _menu.Close();
             CloseRowMenu();
-            _resizing = _scrolling = _rowContextHandled = false;
+            _resizing = _scrolling = false;
         }
 
         internal void InvalidatePaintedHits(bool closeRowMenu = true)
@@ -802,24 +802,32 @@ namespace BetterGhPanel
         private float OutputPartWidth(Graphics g, PanelQueryResult result, Font small) =>
             TightWidth(g, OutputPartLabel(result), small) + ((ShowingStats || BetterPanelComponent.HasFilters(PanelOwner.Session.Options)) ? 3 + ChipClearWidth : 0);
 
+        private bool AllRowsSelected(PanelQueryResult result)
+        {
+            int selected = DisplayListLengths ? _selection.BranchPaths(result).Count : _selection.Count;
+            int count = result.BranchStats != null ? result.StatSources.Count : DisplayListLengths ? result.BranchPaths.Count : result.RowPositions.Count;
+            return count > 0 && selected == count;
+        }
+
         private void RenderFooter(Graphics g, PanelQueryResult result, Font small, StringFormat trim)
         {
             var session = PanelOwner.Session;
             bool current = !PanelOwner.Locked && session.HasCurrentResult;
+            string preview = current ? PanelOwner.PreviewStatus : "";
+            string suffix = string.IsNullOrEmpty(preview) ? "" : " · " + preview;
             if (current && !_singleLineFooter)
-                Text(g, FooterSummary(result), small, Ink,
+                Text(g, FooterSummary(result) + suffix, small, Ink,
                     new RectangleF(_layout.Footer.X, _layout.Footer.Y, (!_layout.OutLabel.IsEmpty ? _layout.OutLabel.Left - 4 : _layout.SelectAll.Left - 5) - _layout.Footer.X, 16), trim);
-            int selected = !current ? 0 : DisplayListLengths ? _selection.BranchPaths(result).Count : _selection.Count;
-            int selectableCount = result.BranchStats != null ? result.StatSources.Count : DisplayListLengths ? result.BranchPaths.Count : result.RowPositions.Count;
-            Control(g, _layout.SelectAll, "Select all", small, trim, current && selectableCount > 0 && selected == selectableCount);
+            Control(g, _layout.SelectAll, "Select all", small, trim, current && AllRowsSelected(result));
             float statusRight = _singleLineFooter ? (!_layout.OutLabel.IsEmpty ? _layout.OutLabel.Left - 4 : _layout.SelectAll.Left - 6) : _layout.Clean.Left - 2;
             if (!_layout.OutLabel.IsEmpty) DrawOutputControl(g, small, trim);
             var status = new RectangleF(_layout.Footer.X, _layout.Units.Y, statusRight - _layout.Footer.X, _layout.Units.Height);
             string? notice = FooterNotice(result);
             bool roomy = status.Width >= g.MeasureString("000…", small).Width;
             RectangleF jump = RectangleF.Empty, chip = RectangleF.Empty;
-            if (roomy && notice == null && current) DrawStatusSegments(g, result, small, status, out jump, out chip);
-            else if (roomy) Text(g, notice ?? FooterRange(result, _singleLineFooter) + " · " + OutputLabel(result), small, Muted, status, trim);
+            if (roomy && notice == null && current) DrawStatusSegments(g, result, small, status, suffix, out jump, out chip);
+            else if (roomy) Text(g, (notice ?? FooterRange(result, _singleLineFooter) + " · " + OutputLabel(result)) +
+                (_singleLineFooter ? suffix : ""), small, Muted, status, trim);
             // A partial repaint that misses the footer keeps unchanged targets, as rows do;
             // a notice, a moved or resized segment, or InvalidatePaintedHits drops them.
             _jumpBounds = KeepPaintedTarget(g, _jumpBounds, jump);
@@ -844,7 +852,7 @@ namespace BetterGhPanel
         // The range (or, on one line, the summary) opens Jump to row and the
         // output part follows it. A Clear filters chip outranks the range: when
         // both do not fit, the chip stays and the range (Ctrl/Cmd+G, footer tooltip) drops.
-        private void DrawStatusSegments(Graphics g, PanelQueryResult result, Font small, RectangleF status, out RectangleF jump, out RectangleF chip)
+        private void DrawStatusSegments(Graphics g, PanelQueryResult result, Font small, RectangleF status, string suffix, out RectangleF jump, out RectangleF chip)
         {
             jump = chip = RectangleF.Empty;
             string range = FooterRange(result, _singleLineFooter), output = OutputPartLabel(result);
@@ -858,8 +866,16 @@ namespace BetterGhPanel
                 using (var link = new Font(small, jump == _hoverBounds ? FontStyle.Underline : FontStyle.Regular))
                     Text(g, range, link, Muted, jump, Tight);
                 if (!both) return;
-                Text(g, " · ", small, Muted, new RectangleF(jump.Right, y, separator, 16), Tight);
-                x = jump.Right + separator;
+                x = jump.Right;
+                float available = status.Right - x - separator - width;
+                if (_singleLineFooter && suffix.Length > 0 && available >= TightWidth(g, " · …", small))
+                {
+                    float previewWidth = Math.Min(available, TightWidth(g, suffix, small));
+                    Text(g, suffix, small, Muted, new RectangleF(x, y, previewWidth, 16), Tight);
+                    x += previewWidth;
+                }
+                Text(g, " · ", small, Muted, new RectangleF(x, y, separator, 16), Tight);
+                x += separator;
             }
             // Alone, a chip wider than the status ellipsizes its label and keeps the ×.
             var part = new RectangleF(x, y, Math.Min(width, status.Right - x), 16);
@@ -920,8 +936,7 @@ namespace BetterGhPanel
             return PanelOwner.Locked ? "Disabled" : session.Error != null ? "Query failed: " + Short(session.Error, 150) : session.IsBusy ? "Recomputing…" :
                 session.Options.GroupByPaired && PanelOwner.PairedUnavailableReason is string reason ? reason :
                 _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus :
-                !string.IsNullOrEmpty(PanelOwner.PreviewStatus) ? PanelOwner.PreviewStatus :
-                selected > 0 ? System.FormattableString.Invariant($"{selected:N0} selected") + (DisplayListLengths ? " branches" : " · right-click to copy") : null;
+                selected > 0 ? System.FormattableString.Invariant($"{selected:N0} selected") + (DisplayListLengths ? " branches" : _singleLineFooter ? " · right-click to copy" : "") : null;
         }
 
         private string FooterSummary(PanelQueryResult result) => CanvasStatistics.Summary(result) +
@@ -1145,21 +1160,19 @@ namespace BetterGhPanel
                 else if (MenuContains(e.CanvasLocation) ||
                     e.CanvasLocation.X > _layout.Panel.Left + 12 && e.CanvasLocation.X < _layout.Panel.Right - 12) FocusPanel(sender);
             }
-            // Every later row path below runs with both menus closed, so this one
-            // check covers them; nothing in between can change the result or view.
-            if (_menu.Kind == CanvasMenuKind.None && _rowMenuResult == null && StaleRowsAt(e.CanvasLocation))
+            // Leave right-down to Grasshopper for panning, except on the open menu itself.
+            if (e.Button == MouseButtons.Right)
             {
-                if (e.Button == MouseButtons.Right) _rowContextHandled = true;
+                if (!MenuContains(e.CanvasLocation)) return GH_ObjectResponse.Ignore;
+                _menu.Close();
+                InvalidatePaintedHits();
                 sender.Invalidate();
                 return GH_ObjectResponse.Handled;
             }
-            // A click on an open menu, or a suppressed trailing click, belongs to the
-            // gesture it finishes, not to the pane underneath it.
-            if (e.Button == MouseButtons.Right)
+            if (!MenusOpen && StaleRowsAt(e.CanvasLocation))
             {
-                if (HeaderContext(sender, e)) return GH_ObjectResponse.Handled;
-                _activeTableColumn = CellColumnAt(e.CanvasLocation);
-                return RespondToRowContextMenu(sender, e);
+                sender.Invalidate();
+                return GH_ObjectResponse.Handled;
             }
             if (e.Button != MouseButtons.Left) return base.RespondToMouseDown(sender, e);
             var point = e.CanvasLocation;
@@ -1532,10 +1545,13 @@ namespace BetterGhPanel
 
         public override GH_ObjectResponse RespondToMouseUp(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
-            if (e.Button == MouseButtons.Right && _rowContextHandled)
+            // GH consumes mouse-up after a pan and forwards it here for a click.
+            if (e.Button == MouseButtons.Right && !PanelOwner.PanelMinimized && sender.Viewport.Zoom >= 0.5f)
             {
-                _rowContextHandled = false;
-                return GH_ObjectResponse.Handled;
+                if (StaleRowsAt(e.CanvasLocation)) { sender.Invalidate(); return GH_ObjectResponse.Handled; }
+                if (HeaderContext(sender, e)) return GH_ObjectResponse.Handled;
+                _activeTableColumn = CellColumnAt(e.CanvasLocation);
+                return RespondToRowContextMenu(sender, e);
             }
             if (_resizingColumn.HasValue)
             {
@@ -1544,6 +1560,7 @@ namespace BetterGhPanel
                 sender.Invalidate(); return GH_ObjectResponse.Release;
             }
             if (_horizontalDragging) { _horizontalDragging = false; return GH_ObjectResponse.Release; }
+            if (_resizing) PanelOwner.ChangeCanvasSize("resize", _sizeBeforeDrag, PanelOwner.CanvasSize);
             if (_resizing || _scrolling) { _resizing = false; _scrolling = false; return GH_ObjectResponse.Release; }
             return base.RespondToMouseUp(sender, e);
         }

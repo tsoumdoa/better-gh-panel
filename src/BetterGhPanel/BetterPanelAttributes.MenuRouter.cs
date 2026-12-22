@@ -110,11 +110,6 @@ namespace BetterGhPanel
                 Guarding && _guardArmed && _guard.Contains(control);
             public override bool IsTooltipRegion(PointF canvas) => Routing && _panel.MenuContains(canvas);
             public override void SetupTooltip(PointF canvasPoint, GH_TooltipDisplayEventArgs e) => _panel.SetupTooltip(canvasPoint, e);
-            // The host asks here when the mouse-up of the right click that opened a
-            // row menu lands off the panel or on an object that ignores it; the
-            // panel then never sees that mouse-up, so its flag ends here.
-            public override void AppendToMenu(ToolStripDropDownMenu menu) => _panel._rowContextHandled = false;
-
             // Never modify the widget list in a handler: the host is enumerating it.
             // A stopped router that is still the host's active widget releases itself.
             public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)
@@ -154,8 +149,6 @@ namespace BetterGhPanel
                 if (_stopped) return GH_ObjectResponse.Release;
                 if (!_captured || e.Button != MouseButtons.Right) return GH_ObjectResponse.Ignore;
                 _captured = false;
-                // The router, not the panel, received this mouse-up.
-                _panel._rowContextHandled = false;
                 if (!_panel.MenusOpen) Finish();
                 return GH_ObjectResponse.Release;
             }
