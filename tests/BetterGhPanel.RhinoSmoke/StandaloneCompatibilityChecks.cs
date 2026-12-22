@@ -135,7 +135,13 @@ internal static class StandaloneCompatibilityChecks
         Check(!fixture.Has(stable, 0) && fixture.Details(stable, 0) == null, "a model units change hides the old measurement at once");
         await fixture.Replaced(stable);
         Check(fixture.Result.TryGetViewIndex(0, out _) && !fixture.Has(stable, 0), "a model units change with output pending captures the row again");
+        // Change them again before any new input arrives.
+        var changed = fixture.Snapshot;
+        Check(await fixture.Measure(changed, 0) && fixture.Has(changed, 0), "the row measures in the new units");
         doc.ModelUnitSystem = units;
+        Check(!fixture.Has(changed, 0), "a second model units change hides the measurement again");
+        await fixture.Replaced(changed);
+        Check(await fixture.Measure(fixture.Snapshot, 0), "a second model units change captures the row again");
     }
 
     private static async Task ReferencedGeometry(Assembly assembly)
