@@ -20,6 +20,8 @@ namespace BetterGhPanel.Core
         public double Y { get; }
         public double Z { get; }
         public string Units { get; }
+        internal string Format(bool vector) => string.Format(System.Globalization.CultureInfo.InvariantCulture,
+            vector ? "<{0:G8}, {1:G8}, {2:G8}>" : "({0:G8}, {1:G8}, {2:G8})", X, Y, Z);
     }
 
     /// <summary>Captured group name and direct count. Capture shares one summary per group.</summary>
@@ -50,7 +52,7 @@ namespace BetterGhPanel.Core
                 isNull: isNull, geometryInfo: geometryInfo, invalidReason: invalidReason,
                 stringValue: stringValue) { }
 
-        public PanelRow(int originalIndex, string path, string typeName, string displayValue, double? numericValue,
+        public PanelRow(int originalIndex, string path, string typeName, string? displayValue, double? numericValue,
             PanelValidity validity, bool typeIdentityAvailable = true, PanelSearchCapabilities? searchCapabilities = null,
             bool isNull = false, PanelGeometryInfo? geometryInfo = null, string invalidReason = "", string? stringValue = null,
             PanelGroupSummary? groupSummary = null, PanelComponents? components = null,
@@ -59,7 +61,7 @@ namespace BetterGhPanel.Core
             OriginalIndex = originalIndex;
             Path = path ?? string.Empty;
             TypeName = typeName ?? string.Empty;
-            _displayValue = displayValue ?? string.Empty;
+            _displayValue = displayValue;
             _groupSummary = groupSummary;
             NumericValue = numericValue;
             RawNumericValue = rawNumericValue ?? numericValue;
@@ -79,10 +81,22 @@ namespace BetterGhPanel.Core
         public int OriginalIndex { get; }
         public string Path { get; }
         public string TypeName { get; }
-        private readonly string _displayValue;
+        // A racing reader may format twice, but only publishes a complete immutable string.
+        private volatile string? _displayValue;
         private readonly PanelGroupSummary? _groupSummary;
         internal PanelGroupSummary? GroupSummary => _groupSummary;
-        public string DisplayValue => _groupSummary?.Text ?? _displayValue;
+        public string DisplayValue => _groupSummary?.Text ?? (_displayValue ??= FormatCapturedValue());
+
+        private string FormatCapturedValue()
+        {
+            // Every Int32 fits in the twelve significant digits of automatic formatting.
+            if (NumericValue is double number) return number >= int.MinValue && number <= int.MaxValue && number == (int)number
+                ? ((int)number).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : PanelUnits.Format(number, PanelUnitConversion.None, PanelUnits.AutomaticDecimals);
+            if (GeometryInfo != null) return GeometryInfo.FormatCompact(PanelUnitConversion.None, PanelUnits.AutomaticDecimals);
+            return Components?.Format(TypeName == "Vector") ?? string.Empty;
+        }
+
         public double? NumericValue { get; }
         public double? RawNumericValue { get; }
         public PanelComponents? Components { get; }

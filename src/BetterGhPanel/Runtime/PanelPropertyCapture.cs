@@ -10,7 +10,16 @@ namespace BetterGhPanel.Runtime
     // property getters, arbitrary ToString calls, or retained native objects.
     internal static class PanelPropertyCapture
     {
-        internal static Dictionary<PanelSearchMode, PanelPropertyValue?>? Scalar(IGH_Goo goo, string units)
+        private static readonly PanelProperties.Frozen LineProperties = LineTable();
+
+        private static PanelProperties.Frozen LineTable()
+        {
+            var values = new Dictionary<PanelSearchMode, PanelPropertyValue?>();
+            Analytic(values, 1, false, "Linear");
+            return new PanelProperties.Frozen(values);
+        }
+
+        internal static IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>? Scalar(IGH_Goo goo, string units)
         {
             // Most holders have no scalar properties; allocate only when one is found.
             Dictionary<PanelSearchMode, PanelPropertyValue?>? values = null;
@@ -39,7 +48,7 @@ namespace BetterGhPanel.Runtime
                 I(PanelSearchMode.Hour, date.Hour); I(PanelSearchMode.Minute, date.Minute); I(PanelSearchMode.Second, date.Second);
             }
             else if (type == typeof(GH_Guid)) V()[PanelSearchMode.GuidValue] = PanelPropertyValue.String(((GH_Guid)goo).Value.ToString("D"));
-            else if (type == typeof(GH_Line)) Analytic(V(), 1, false, "Linear");
+            else if (type == typeof(GH_Line)) return LineProperties;
             else if (type == typeof(GH_Arc))
             {
                 var arc = ((GH_Arc)goo).Value; Analytic(V(), 2, arc.IsCircle, arc.IsCircle ? "Circle" : "Arc");
@@ -92,10 +101,10 @@ namespace BetterGhPanel.Runtime
             else if (type == typeof(GH_LonLatCoordinate))
             { var location = (GH_LonLatCoordinate)goo; N(PanelSearchMode.Latitude, location.Latitude); N(PanelSearchMode.Longitude, location.Longitude); }
             else if (type == typeof(GH_StructurePath) && ((GH_StructurePath)goo).Value is { } path) I(PanelSearchMode.PathDepth, path.Length);
-            return values;
+            return values == null ? null : new PanelProperties.Frozen(values);
         }
 
-        internal static Dictionary<PanelSearchMode, PanelPropertyValue?> Geometry(GeometryBase geometry, bool surface, string units, bool measured)
+        internal static IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> Geometry(GeometryBase geometry, bool surface, string units, bool measured)
         {
             var values = new Dictionary<PanelSearchMode, PanelPropertyValue?>();
             void N(PanelSearchMode mode, double value, int power = 0) => values[mode] = PanelPropertyValue.Numeric(value, power, units);
@@ -161,7 +170,7 @@ namespace BetterGhPanel.Runtime
             else if (geometry is Extrusion extrusion)
             { bool solid = extrusion.IsSolid; B(PanelSearchMode.Solid, solid); B(PanelSearchMode.Closed, solid); I(PanelSearchMode.ProfileCount, extrusion.ProfileCount); N(PanelSearchMode.Height, extrusion.PathStart.DistanceTo(extrusion.PathEnd), 1); }
             else if (geometry is PointCloud cloud) I(PanelSearchMode.PointCount, cloud.Count);
-            return values;
+            return new PanelProperties.Frozen(values);
         }
 
         internal static Point3d? Origin(GeometryBase? geometry) => geometry is TextDot dot ? dot.Point :

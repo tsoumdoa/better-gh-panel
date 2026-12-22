@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using BetterGhPanel.Core;
 using Grasshopper.Kernel.Data;
 using Grasshopper.Kernel.Types;
@@ -69,11 +68,10 @@ namespace BetterGhPanel.Runtime
             return result;
         }
 
-        internal string Format(out double? numeric, out string? text)
+        internal string? Format(out double? numeric, out string? text)
         {
             numeric = null; text = null;
-            if (_kind == Number) { numeric = _number; return PanelUnits.Format(_number, PanelUnitConversion.None, PanelUnits.AutomaticDecimals); }
-            if (_kind == Integer) { numeric = _number; return ((int)_number).ToString(CultureInfo.InvariantCulture); }
+            if (IsNumeric) { numeric = _number; return null; }
             if (_kind == Text) { text = _text; return _text ?? "<null text>"; }
             if (_kind == Boolean) return _number != 0 ? "True" : "False";
             return "<unavailable value>";
