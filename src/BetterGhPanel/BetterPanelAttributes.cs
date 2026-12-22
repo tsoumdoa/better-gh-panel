@@ -154,6 +154,7 @@ namespace BetterGhPanel
             _selectionRestore = null;
             _savedSelection = null;
             _selection.Clear();
+            PanelOwner.WatchSelectedPreview(false);
             DetachSelectionCanvas();
             InvalidateCopyStatus();
             CloseRowMenu();

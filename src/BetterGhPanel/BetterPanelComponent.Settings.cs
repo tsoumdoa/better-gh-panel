@@ -135,7 +135,7 @@ namespace BetterGhPanel
                 var document = OnPingDocument();
                 return document?.PreviewMode == GH_PreviewMode.Disabled ? "Preview hidden: Grasshopper preview is off." :
                     Hidden ? "Preview hidden: this component's preview is off." :
-                    document?.PreviewFilter == GH_PreviewFilter.Selected && !Attributes.Selected ? "Preview hidden: Grasshopper previews selected components only." : null;
+                    document?.PreviewFilter == GH_PreviewFilter.Selected && !Attributes.Selected && !_watchingSelectedPreview ? "Preview hidden: Grasshopper previews selected components only." : null;
             }
         }
         internal float EffectiveCanvasHeight => CanvasPanelSize.FullHeightForInputs(CanvasHeight, Params.Input.Count);

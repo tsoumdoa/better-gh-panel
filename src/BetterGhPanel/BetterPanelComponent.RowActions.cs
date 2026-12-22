@@ -229,6 +229,7 @@ namespace BetterGhPanel
             if (!Current()) return;
             if (!ShowValues && palette == PanelValuePalette.Off) session.RequestPreviewMeasurements(null, null);
             StopRetainedPreviewCheck();
+            WatchSelectedPreview(ordered.Count > 0);
             InvalidatePreviewCaches();
             Rhino.RhinoDoc.ActiveDoc?.Views.Redraw();
         }
@@ -247,7 +248,7 @@ namespace BetterGhPanel
                 (ShowValues || ActiveValuePalette != PanelValuePalette.Off || PreviewMode == PanelPreviewMode.PassFail) &&
                 PreviewMode != PanelPreviewMode.Off && !Hidden && !Locked && !_previewSuspended, PreviewMode, PreviewLimit);
             if (retained) WatchRetainedPreviewSolution();
-            else StopRetainedPreviewCheck();
+            else { StopRetainedPreviewCheck(); WatchSelectedPreview(false); }
             if (visible && (!retained || count != _highlight.PreviewCount))
             { InvalidatePreviewCaches(); Rhino.RhinoDoc.ActiveDoc?.Views.Redraw(); }
         }
