@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0-beta
+
+- **Selected rows preview with "selected only" on.** When Grasshopper previews only selected components, clicking a row in Panel+ now shows it in Rhino. Before, nothing appeared.
+- **Add inputs with +.** A small **+** sits below the last input while you hover over or select the panel. The other inputs stay put as you add more. In files that already have added inputs, the dots move once to the new spacing.
+- **Every input shows its name.** Input and output names sit level with their dot and move above the wire once something is connected.
+- **The table follows your wires.** Wiring an added input opens the table, and the panel fits its columns until you resize it by hand. Long values end in "…" instead of being cut off mid-text, and sorting or filtering no longer changes column widths. **← / →** or **Shift + wheel** moves one column. A table with nothing wired beside **D** shows as the plain panel.
+- **Faster with big lists.** Panel+ takes less than half as long to process 100k to 1M numbers. Regex searches and number sorts on 100k rows no longer make downstream components solve twice. The first text search or copy after new data is slower, about 1 s on a million rows.
+- **Less canvas redrawing.** Panel+ no longer redraws the canvas when nothing changes, and hovering redraws only the rows involved.
+- **Right-dragging a row pans the canvas.** Row menus open when you release the button. **Delete** no longer removes another selected component while a panel has focus.
+- **Validation.** `npm run check` passed. Row preview and table columns were checked in Rhino 8 on Windows, before the last changes to input names and table scrolling. **Not tried on Mac.** If something looks wrong, go back with `yak install panel-plus 0.7.0-beta`.
+
 ## 0.7.0-beta
 
 - **Faster row clicks.** Clicking rows no longer re-solves components wired to **D**, or to **B** and **F** when they follow Results. Only outputs that change are sent again. **Create set** and **Group by F** no longer read the input again.
