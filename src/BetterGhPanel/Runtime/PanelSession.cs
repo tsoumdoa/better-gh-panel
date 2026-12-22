@@ -135,6 +135,14 @@ namespace BetterGhPanel.Runtime
             _inputSuspended = false;
             _geometry.Attach(Snapshot);
             if (_disposed || _awaitingSnapshot || !ReferenceEquals(Snapshot, snapshot)) return;
+            // Charge text needed by the whole active query to capture, before the inline budget starts.
+            if (Snapshot.UnitConversion == PanelUnitConversion.None && _options.DecimalPlaces < 0 &&
+                _options.Formula == null && !PanelUnits.IsRoundingFactor(_options.RoundUpFactor) &&
+                !_options.OnlyInvalid && _options.TypeName == null && string.IsNullOrWhiteSpace(_options.BranchPath) &&
+                (!_options.SearchPaired && PanelQueryEngine.UsesDisplayedText(_options) ||
+                 _options.CreateSet && !_options.GroupByPaired && !_options.DisplaysDataFilterValue && string.IsNullOrEmpty(_options.Search)))
+                foreach (var row in Snapshot.Rows)
+                    if (row.GeometryInfo == null) _ = row.DisplayValue;
             QueueQuery();
         }
 

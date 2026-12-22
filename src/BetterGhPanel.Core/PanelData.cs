@@ -89,10 +89,7 @@ namespace BetterGhPanel.Core
 
         private string FormatCapturedValue()
         {
-            // Every Int32 fits in the twelve significant digits of automatic formatting.
-            if (NumericValue is double number) return number >= int.MinValue && number <= int.MaxValue && number == (int)number
-                ? ((int)number).ToString(System.Globalization.CultureInfo.InvariantCulture)
-                : PanelUnits.Format(number, PanelUnitConversion.None, PanelUnits.AutomaticDecimals);
+            if (NumericValue is double number) return PanelUnits.Format(number, PanelUnitConversion.None, PanelUnits.AutomaticDecimals);
             if (GeometryInfo != null) return GeometryInfo.FormatCompact(PanelUnitConversion.None, PanelUnits.AutomaticDecimals);
             return Components?.Format(TypeName == "Vector") ?? string.Empty;
         }
