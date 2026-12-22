@@ -549,7 +549,7 @@ namespace BetterGhPanel
                 GH_CapsuleRenderEngine.RenderInputGrip(g, canvas.Viewport.Zoom, port.InputGrip, false);
                 string name = BetterPanelComponent.InputName(parameter);
                 port.SizeTag(names ? Math.Min(MaximumTagWidth, (float)Math.Ceiling(TightWidth(g, name, font)) + 1) : 0);
-                if (names) Text(g, name, font, Ink, port.Tag, Tight);
+                if (names) Text(g, name, font, Muted, port.Tag, Tight);
             }
             foreach (var parameter in Owner.Params.Output)
             {
