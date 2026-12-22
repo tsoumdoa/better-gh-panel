@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using BetterGhPanel.Core;
 using Xunit;
 using static BetterGhPanel.Core.PanelUnitConversion;
@@ -8,7 +9,8 @@ public class UnitConversionTests
     [Fact]
     public void SavedIdsAreStable() => Assert.Equal(new[] { None, MillimetersToMeters, MetersToMillimeters,
         SquareMillimetersToSquareMeters, SquareMetersToSquareMillimeters, RadiansToDegrees, DegreesToRadians,
-        CubicMillimetersToCubicMeters, CubicMetersToCubicMillimeters }, (PanelUnitConversion[])Enum.GetValues(typeof(PanelUnitConversion)));
+        CubicMillimetersToCubicMeters, CubicMetersToCubicMillimeters },
+        Enumerable.Range(0, Enum.GetValues(typeof(PanelUnitConversion)).Length).Select(id => (PanelUnitConversion)id));
 
     // 25/3 tells division from multiplication by a rounded reciprocal, which would change values on the wire.
     [Theory]

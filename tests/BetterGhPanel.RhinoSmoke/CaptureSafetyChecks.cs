@@ -237,6 +237,7 @@ internal static class CaptureSafetyChecks
         var options = PropertyValue<PanelQueryOptions>(PropertyValue<object>(restored, "Session"), "Options");
         Check(options.Search == query.Search && options.SearchMode == query.SearchMode && options.TypeName == query.TypeName &&
             options.BranchPath == query.BranchPath && options.BranchPrefix && options.OnlyInvalid && options.SortMode == query.SortMode &&
-            options.DecimalPlaces == 3 && Save(restored) == saved, "A loaded panel has the same filters and saves the same file again");
+            options.DecimalPlaces == 3 && PropertyValue<PanelUnitConversion>(restored, "UnitConversion") == PanelUnitConversion.MillimetersToMeters &&
+            Save(restored) == saved, "A loaded panel has the same filters and units and saves the same file again");
     }
 }

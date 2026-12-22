@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -39,6 +40,9 @@ public sealed class HookedUserData : UserData
 {
     internal static Action? Hook;
     internal static int Hooked;
+    // Rhino tracks custom metadata until the geometry that owns it is deleted.
+    internal static int Live => ((ICollection)typeof(UserData).GetField("g_attached_custom_user_datas", BindingFlags.Static | BindingFlags.NonPublic)!
+        .GetValue(null)!).Count;
     public override string Description => "Fixture metadata with a copy callback";
     public override bool ShouldWrite => true;
     protected override bool Write(BinaryArchiveWriter archive) { archive.WriteInt(1); return true; }

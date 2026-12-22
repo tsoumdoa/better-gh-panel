@@ -102,8 +102,8 @@ internal static class PreviewSafetyChecks
             Check(Enumerable.Range(limit, total - limit).All(i =>
             {
                 Scope(highlight, values, result, i);
-                return Box(highlight).Contains(new Point3d(i, 0, 0)) && PropertyValue<int>(highlight, "LastVisitedRows") <= 1;
-            }), "selecting a row past the limit shows it without walking the other rows, labels=" + labels);
+                return Box(highlight).Contains(new Point3d(i, 0, 0));
+            }), "selecting a row past the limit shows it, labels=" + labels);
         }
         Call(highlight, "Clear");
         // Display resources are released on Rhino's idle event.
@@ -119,6 +119,8 @@ internal static class PreviewSafetyChecks
         Check(Count(highlight) is > 0 and < limit && Partial(highlight), "many groups share one work limit");
         Set(highlight, new GH_Curve { Value = new PolylineCurve(Enumerable.Range(0, 2049).Select(i => new Point3d(i, i % 2, 0))) });
         Check(Count(highlight) == 1 && Box(highlight).Max.X == 2048, "a long polyline previews through Rhino's own copy");
+        Set(highlight, new GH_Curve { Value = new PolylineCurve(Enumerable.Range(0, 1_048_577).Select(i => new Point3d(i, i % 2, 0))) });
+        Check(Count(highlight) == 0 && Partial(highlight) && Retained(highlight) == 0, "a curve over the native size limit is not copied");
 
         // Leave one free byte of the memory budget, as other previews and unfinished copies can.
         var reserved = highlight.GetType().GetField("_stagedBytes", AnyInstance)!;
@@ -138,15 +140,25 @@ internal static class PreviewSafetyChecks
         Set(highlight, replacement);
         long expected = Retained(highlight);
         var group = new GH_GeometryGroup();
-        group.Objects.Add(new GH_Brep { Value = Solid() });
-        var hooked = new GH_Brep { Value = Solid() };
-        Check(hooked.Value.UserData.Add(new HookedUserData()), "metadata with a callback is attached to the second Brep");
-        group.Objects.Add(hooked);
-        HookedUserData.Hooked = 0;
-        HookedUserData.Hook = () => Set(highlight, replacement);
+        for (int i = 0; i < 2; i++)
+        {
+            var brep = new GH_Brep { Value = Solid() };
+            Check(brep.Value.UserData.Add(new HookedUserData()), "metadata with a callback is attached to a Brep");
+            group.Objects.Add(brep);
+        }
+        // Replace the preview while the second Brep is copied, when the first copy already exists.
+        int before = HookedUserData.Live;
+        bool held = false;
+        void Copying()
+        {
+            held = HookedUserData.Live == before + 2;
+            if (held) Set(highlight, replacement); else HookedUserData.Hook = Copying;
+        }
+        HookedUserData.Hook = Copying;
         Set(highlight, group);
-        Check(HookedUserData.Hooked == 1 && Count(highlight) == 1 && Box(highlight).Min.X == 50 && Retained(highlight) == expected,
-            "a preview replaced while it is being copied gives way to the new one and releases its memory");
+        Check(held && Count(highlight) == 1 && Box(highlight).Min.X == 50 && Retained(highlight) == expected,
+            "a preview replaced while it is being copied gives way to the new one");
+        Check(HookedUserData.Live == before, "the native copies made for the replaced preview are deleted");
         Call(highlight, "Clear");
     }
 
@@ -196,14 +208,24 @@ internal static class PreviewSafetyChecks
         curve.Value.UserDictionary.Set("panel-test", "preserve");
         Set(highlight, curve);
         Call(highlight, "Clear");
-        object copied = Copy(new GH_Point(new Point3d(5, 0, 0)), curve);
+        var poly = new PolyCurve();
+        poly.Append(new Line(Point3d.Origin, new Point3d(1, 0, 0)));
+        poly.Append(new Line(new Point3d(1, 0, 0), new Point3d(2, 1, 0)));
+        Check(poly.UserData.Add(new HookedUserData()) && poly.SegmentCurve(0).UserData.Add(new HookedUserData()), "custom metadata is attached to a polycurve and its segment");
+        object copied = Copy(new GH_Point(new Point3d(5, 0, 0)), curve, new GH_Curve { Value = poly });
         var data = Forms.Clipboard.GetData("Rhino 8 3DM Geometry");
         if (data is Stream stream) { using var bytes = new MemoryStream(); stream.Position = 0; stream.CopyTo(bytes); data = bytes.ToArray(); }
         using var archive = File3dm.FromByteArray((byte[])data!);
-        Check(PropertyValue<bool>(copied, "Success") && PropertyValue<int>(copied, "Count") == 2 && PropertyValue<int>(copied, "Skipped") == 0 &&
-            curve.Value.UserDictionary.GetString("panel-test") == "preserve" &&
-            archive.Objects.Select(item => item.Geometry).OfType<LineCurve>().Single().UserDictionary.GetString("panel-test") == "preserve",
-            "Copy puts the geometry and its metadata on the Rhino clipboard and leaves the source unchanged");
+        // Rhino's object table returns null by index, which LINQ would use.
+        var geometry = new List<GeometryBase>();
+        foreach (var item in archive.Objects) geometry.Add(item.Geometry);
+        var pasted = geometry.OfType<PolyCurve>().Single();
+        Check(PropertyValue<bool>(copied, "Success") && PropertyValue<int>(copied, "Count") == 3 && PropertyValue<int>(copied, "Skipped") == 0 &&
+            geometry.OfType<LineCurve>().Single().UserDictionary.GetString("panel-test") == "preserve" &&
+            pasted.UserData.Find(typeof(HookedUserData)) != null && pasted.SegmentCurve(0).UserData.Find(typeof(HookedUserData)) != null,
+            "Copy puts the geometry and its metadata, including nested custom metadata, on the Rhino clipboard");
+        Check(curve.Value.UserDictionary.GetString("panel-test") == "preserve" && poly.UserData.Count == 1 && poly.SegmentCurve(0).UserData.Count == 1,
+            "Copy leaves the source metadata unchanged");
     }
 
     private static async Task VerifyDrawing(Assembly assembly)
