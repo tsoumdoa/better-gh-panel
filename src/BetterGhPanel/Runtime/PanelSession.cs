@@ -289,9 +289,8 @@ namespace BetterGhPanel.Runtime
             _geometry.RequestVisible(snapshot, Array.Empty<int>());
             if (_awaitingSnapshot) { Notify(); return; }
             PanelQueryWork? work = null;
-            // Regex and native calls cannot yield midway through one operation.
-            // All other queries get the same time budget regardless of tree size.
-            if (options.SearchMode != PanelSearchMode.Regex && !measureGeometry && !measurePaired && sortColumn == null)
+            // Managed queries can yield between rows, including between regex matches.
+            if (!measureGeometry && !measurePaired && sortColumn == null)
             {
                 try
                 {
