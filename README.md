@@ -15,7 +15,7 @@ Created in [T3 Code](https://t3.codes).
 Panel+ is published on Yak as **`panel-plus`** (beta). In Rhino 8, run `PackageManager`, tick **Include pre-releases**, search for `panel-plus` and install. Or close Rhino and run:
 
 ```text
-yak install panel-plus 0.7.0-beta
+yak install panel-plus 0.8.0-beta
 ```
 
 If the earlier `better-gh-panel` package is installed, remove it first so the two copies don't both load. Find **Panel+** in **Params → Util** and connect a tree to **D**. Release notes for every version are on [GitHub Releases](https://github.com/tsoumdoa/better-gh-panel/releases).
@@ -28,16 +28,16 @@ If the earlier `better-gh-panel` package is installed, remove it first so the tw
 
 ## What's new
 
-**[`0.7.0-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.7.0-beta)**
+**[`0.8.0-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.8.0-beta)**
 
-- **Faster row clicks.** Clicking rows no longer re-solves components wired to **D**, or to **B** and **F** when they follow Results. Only outputs that change are sent again. **Create set** and **Group by F** no longer read the input again.
-- **Faster reading, sorting and colouring.** Large text and True/False inputs are read about 2–3× faster and take about 60% less memory. Sorting, searching and selecting in large trees is faster, and **Colour by value** appears sooner on large scopes.
-- **Double-clicking a row no longer opens a window.** It keeps the row selected. Right-click and choose **View full value** to read a long value.
-- **The drawer under set rows is gone.** The **N×** badge shows the count, with details in its tooltip.
-- **Units, rounding and decimals** briefly show `measuring…` while curves and surfaces are measured again.
-- **Wired panels keep their own selection.** If a panel is wired to another panel's **D**, changing only the first panel's selection no longer resets the second.
-- **Scripts that edit data in place** without triggering a recompute may leave components after **D** unchanged until the input recomputes.
-- **Validation.** `npm run check` passed. This release changes how inputs are read, previews are drawn and outputs are sent, and it **was not run in Rhino**. If something looks wrong, go back with `yak install panel-plus 0.6.9-beta`.
+- **Selected rows preview with "selected only" on.** When Grasshopper previews only selected components, clicking a row in Panel+ now shows it in Rhino. Before, nothing appeared.
+- **Add inputs with +.** A small **+** sits below the last input while you hover over or select the panel. The other inputs stay put as you add more. In files that already have added inputs, the dots move once to the new spacing.
+- **Every input shows its name.** Input and output names sit level with their dot and move above the wire once something is connected.
+- **The table follows your wires.** Wiring an added input opens the table, and the panel fits its columns until you resize it by hand. Long values end in "…" instead of being cut off mid-text, and sorting or filtering no longer changes column widths. **← / →** or **Shift + wheel** moves one column. A table with nothing wired beside **D** shows as the plain panel.
+- **Faster with big lists.** Panel+ takes less than half as long to process 100k to 1M numbers. Regex searches and number sorts on 100k rows no longer make downstream components solve twice. The first text search or copy after new data is slower, about 1 s on a million rows.
+- **Less canvas redrawing.** Panel+ no longer redraws the canvas when nothing changes, and hovering redraws only the rows involved.
+- **Right-dragging a row pans the canvas.** Row menus open when you release the button. **Delete** no longer removes another selected component while a panel has focus.
+- **Validation.** `npm run check` passed. Row preview and table columns were checked in Rhino 8 on Windows, before the last changes to input names and table scrolling. **Not tried on Mac.** If something looks wrong, go back with `yak install panel-plus 0.7.0-beta`.
 
 See [CHANGELOG](CHANGELOG.md) for earlier releases.
 
