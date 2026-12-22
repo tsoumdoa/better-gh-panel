@@ -461,7 +461,7 @@ namespace BetterGhPanel
         private void TooltipReset(PointF point, GH_TooltipDisplayEventArgs e)
         {
             e.Title = "Reset all";
-            e.Description = "Clears filters, sorting and selection. Turns off tree tools and units. Sets Out to Items and B + F to Results. Keeps Preview, item order, D|F and size.";
+            e.Description = "Clears filters, sorting, selection, tree tools and units, and returns Out to Items and B + F to Results. Keeps Preview, item order, Table and size.";
         }
 
         private void TooltipWarnings(PointF point, GH_TooltipDisplayEventArgs e)

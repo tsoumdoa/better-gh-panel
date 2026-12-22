@@ -163,7 +163,7 @@ namespace BetterGhPanel
                     _rowMenuPath = null;
                     _rowMenuColumnPath = heading.Path;
                     ShowRowMenu(canvas, result, new[] {
-                        new CanvasRowAction(PanelRowAction.CopyValues, "Copy value", "Copy this cell's summary."),
+                        new CanvasRowAction(PanelRowAction.CopyValues, "Copy value · " + PanelOwner.TableHeaderTitle(_activeTableColumn + 1), "Copy this cell's summary."),
                         new CanvasRowAction(PanelRowAction.ViewFullValue, "View full value", "View all values represented by this cell.")
                     }, e.CanvasLocation);
                     canvas.Invalidate();
@@ -196,7 +196,8 @@ namespace BetterGhPanel
                 _rowMenuSourcePosition = hit.SourcePosition;
                 ShowRowMenu(canvas, result, CanvasRowActions.Create(_selection.Count, _selection.Indices(result), filtered,
                     PanelOwner.SelectionHasGeometry(_selection.OrderedPositions(result)), !Rhino.Runtime.HostUtils.RunningOnOSX,
-                    result.DisplaySet != null && !result.DisplaySet.IsBranchSet && PanelOwner.OutputValues == PanelOutputValues.Items),
+                    result.DisplaySet != null && !result.DisplaySet.IsBranchSet && PanelOwner.OutputValues == PanelOutputValues.Items,
+                    EffectiveTableVisible ? PanelOwner.TableHeaderTitle(_activeTableColumn + 1) : null),
                     e.CanvasLocation);
                 canvas.Invalidate();
                 return GH_ObjectResponse.Handled;
