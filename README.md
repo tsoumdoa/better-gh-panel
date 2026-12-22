@@ -15,7 +15,7 @@ Created in [T3 Code](https://t3.codes).
 Panel+ is published on Yak as **`panel-plus`** (beta). In Rhino 8, run `PackageManager`, tick **Include pre-releases**, search for `panel-plus` and install. Or close Rhino and run:
 
 ```text
-yak install panel-plus 0.8.0-beta
+yak install panel-plus 0.8.1-beta
 ```
 
 If the earlier `better-gh-panel` package is installed, remove it first so the two copies don't both load. Find **Panel+** in **Params → Util** and connect a tree to **D**. Release notes for every version are on [GitHub Releases](https://github.com/tsoumdoa/better-gh-panel/releases).
@@ -27,6 +27,11 @@ If the earlier `better-gh-panel` package is installed, remove it first so the tw
 <sub>Captioned, silent, illustrated sample data. [MP4](docs/demo/panel-plus-demo.mp4) · [日本語版 / Japanese](docs/demo/panel-plus-demo-ja.mp4) · run `npm run demo` for the editable animation ([source and recording notes](docs/demo/README.md)).</sub>
 
 ## What's new
+
+**[`0.8.1-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.8.1-beta)**
+
+- **Panels stay filled when model units change.** Changing the model units or tolerance twice in a row could empty a panel showing geometry, with the message "Input kept changing during capture". The panel now measures again each time.
+- **Validation.** `npm run check` and the native tests in Rhino 8 on Windows passed. The native tests do not cover mouse, menu or window behaviour. **Not tried on Mac.** If something looks wrong, go back with `yak install panel-plus 0.8.0-beta`.
 
 **[`0.8.0-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.8.0-beta)**
 
