@@ -362,7 +362,6 @@ namespace BetterGhPanel
             }
             var visibleRegion = canvas.Viewport.VisibleRegion;
             _renderVisibleRegion = visibleRegion;
-            session.AnimateBusyState(!PanelOwner.Locked && Bounds.IntersectsWith(visibleRegion) && canvas.Viewport.Zoom >= 0.5f);
             // Grasshopper also renders components outside the canvas viewport.
             // A menu extending beyond an offscreen panel may still be visible.
             if (!Bounds.IntersectsWith(visibleRegion) && !(_menu.Kind != CanvasMenuKind.None && _menu.Bounds.IntersectsWith(visibleRegion)) &&
@@ -561,26 +560,12 @@ namespace BetterGhPanel
             shown = 0;
             _paintedListBackground |= TargetPainted(g, list);
 
-            if (PanelOwner.Locked)
+            if (PanelOwner.Locked || PanelOwner.Session.IsBusy)
             {
-                Text(g, "Disabled. Enable the component to recompute.", small, Muted,
+                if (!PanelOwner.Locked && DisplayResult.BranchStats != null)
+                { RenderBranchStats(g, DisplayResult, font, small, mono, trim, interactive: false); return; }
+                Text(g, PanelOwner.Locked ? "Disabled. Enable the component to recompute." : "Recomputing…", small, Muted,
                     new RectangleF(list.X + 6, list.Y + 12, list.Width - 12, 22), trim);
-                PanelOwner.Session.RequestGeometryMeasurements(PanelOwner.Session.Snapshot, Array.Empty<int>());
-                return;
-            }
-            if (PanelOwner.Session.IsBusy)
-            {
-                if (DisplayResult.BranchStats != null) { RenderBranchStats(g, DisplayResult, font, small, mono, trim, interactive: false); return; }
-                // Clear both rows and their hit regions while the current view is
-                // being computed; never mix old statistics/values with new input.
-                float busyY = list.Y + Math.Max(0, (list.Height - 22) / 2);
-                var ring = new RectangleF(list.X + 9, busyY + 5, 12, 12);
-                using (var ringTrack = new Pen(PanelTheme.Rgb(225, 231, 224), 2))
-                    g.DrawEllipse(ringTrack, ring);
-                using (var progress = new Pen(Accent, 2))
-                    g.DrawArc(progress, ring, (float)(DateTime.UtcNow.TimeOfDay.TotalMilliseconds % 900 / 900 * 360), 250);
-                Text(g, "Recomputing…", small, Muted,
-                    new RectangleF(list.X + 29, busyY, list.Width - 35, 22), trim);
                 PanelOwner.Session.RequestGeometryMeasurements(PanelOwner.Session.Snapshot, Array.Empty<int>());
                 return;
             }

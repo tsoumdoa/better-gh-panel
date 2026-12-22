@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using BetterGhPanel.Core;
 using BetterGhPanel.UI;
+using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
 
 // Grasshopper's canvas drawing and input contract is supplied by Rhino on Windows and Mac.
@@ -301,12 +302,24 @@ namespace BetterGhPanel
             var bounds = HoverTargetAt(point, out bool control);
             if (bounds != _hoverBounds)
             {
+                InvalidateHover(canvas, _hoverBounds);
                 _hoverBounds = bounds;
                 if (!bounds.IsEmpty) TrackHoverCanvas(canvas);
-                canvas.Invalidate();
+                InvalidateHover(canvas, bounds);
             }
             _hoverIsControl = control && !bounds.IsEmpty;
             return _hoverIsControl;
+        }
+
+        // Panel+ has no variable-parameter +/- buttons to repaint on every move at high zoom.
+        public override bool InvalidateCanvas(GH_Canvas canvas, GH_CanvasMouseEvent e) => false;
+
+        private static void InvalidateHover(GH_Canvas canvas, RectangleF bounds)
+        {
+            if (bounds.IsEmpty) return;
+            var pixels = Rectangle.Round(canvas.Viewport.ProjectRectangle(bounds));
+            pixels.Inflate(3, 3);
+            canvas.Invalidate(pixels);
         }
 
         private void RenderHover(Graphics g)
@@ -344,12 +357,10 @@ namespace BetterGhPanel
 
         internal void ClearHover()
         {
-            var canvas = _hoverCanvas;
-            bool had = !_hoverBounds.IsEmpty;
+            if (_hoverCanvas != null) InvalidateHover(_hoverCanvas, _hoverBounds);
             _hoverBounds = RectangleF.Empty;
             _hoverIsControl = false;
             DetachHoverCanvas();
-            if (had) canvas?.Invalidate();
         }
 
         // Upstream recomputes keep the scroll position when the new tree has the

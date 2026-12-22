@@ -217,6 +217,7 @@ namespace BetterGhPanel
                     label += " · " + (d.ValueText.Length > 0 ? d.ValueText : "—");
                 return colour.WithLabel(label, (dataLabels && d.Pending) || (pairedLabels && f.Pending));
             }
+            bool visible = _highlight.HasVisiblePreview;
             _highlight.SetPreviewLimit(PreviewLimit);
             if (!Current()) return;
             _highlight.DotSize = DotSize;
@@ -230,6 +231,7 @@ namespace BetterGhPanel
             if (!ShowValues && palette == PanelValuePalette.Off) session.RequestPreviewMeasurements(null, null);
             StopRetainedPreviewCheck();
             WatchSelectedPreview(ordered.Count > 0);
+            if (!visible && !_highlight.HasVisiblePreview) return;
             InvalidatePreviewCaches();
             Rhino.RhinoDoc.ActiveDoc?.Views.Redraw();
         }

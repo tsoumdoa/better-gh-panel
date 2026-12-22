@@ -288,7 +288,6 @@ namespace BetterGhPanel
                 // Unloaded is a canvas/tab switch, not document destruction.
                 if (_session != null)
                 {
-                    _session.AnimateBusyState(false);
                     _session.RequestGeometryMeasurements(_session.Snapshot, Array.Empty<int>());
                 }
             }
