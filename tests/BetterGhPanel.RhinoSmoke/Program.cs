@@ -78,6 +78,7 @@ internal static class Program
         var pluginId = Rhino.PlugIns.PlugIn.IdFromName("Grasshopper");
         SmokeAssertions.Check(pluginId != Guid.Empty && Rhino.PlugIns.PlugIn.LoadPlugIn(pluginId, true, true), "Installed Grasshopper host plug-in starts before UI rendering");
         SynchronizationContext.SetSynchronizationContext(new System.Windows.Forms.WindowsFormsSynchronizationContext());
+        UiThread.Redirect();
         // A windowless Rhino never raises its Idle event, even through RhinoCore.RaiseIdle.
         // Call the managed handler Rhino itself calls; the plugin frees preview memory there.
         var idle = typeof(Rhino.RhinoApp).GetMethod("OnIdle", BindingFlags.Static | BindingFlags.NonPublic)
@@ -95,6 +96,7 @@ internal static class Program
                 rhino.Views.ActiveView ??= rhino.Views.Add("Panel fixture", Rhino.Display.DefinedViewportProjection.Perspective,
                     new Rectangle(0, 0, 640, 480), false);
                 GH_Document.EnableSolutions = true;
+                await UiThread.Verify();
                 FixtureUserData.Register();
                 await fixture(assembly);
                 // run.ps1 needs this line as well as exit code 0, so an early native exit cannot pass.

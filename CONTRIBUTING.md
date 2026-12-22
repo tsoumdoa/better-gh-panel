@@ -38,7 +38,7 @@ tests/BetterGhPanel.RhinoSmoke/run.ps1 -PluginPath <extracted-plugin-path>
 
 Each fixture must exit cleanly and end with its `PASSED` line within `-TimeoutSeconds` (default 60). Logs are under `bin/Release/net7.0-windows/runs`. `--tree-only <plugin-path>` on the host executable runs the managed capture safety and group-cycle checks without starting Rhino.
 
-Rhino starts without a window, so a licence notice cannot block it. The host raises Rhino's idle event itself and draws through `ViewCapture`, because a windowless Rhino does neither the usual way. Check window, mouse and menu behaviour by hand in a normal Rhino.
+Rhino starts without a window, so a licence notice cannot block it. A windowless Rhino raises no idle event, runs `InvokeOnUiThread` callbacks on the calling thread and cannot draw a viewport directly, so the host raises idle itself, sends those callbacks to the main thread and draws through `ViewCapture`. Check window, mouse and menu behaviour by hand in a normal Rhino.
 
 Run the native fixtures from one worktree at a time: they share the Windows clipboard. If Rhino does not start, check for a startup dialog or Windows Application Error, then rerun. Do not change installed runtimes, plug-ins or user settings solely because startup failed.
 
