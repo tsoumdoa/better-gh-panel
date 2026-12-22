@@ -36,7 +36,7 @@ namespace BetterGhPanel
             }
             var l = new PanelLayout();
             l.Panel = new RectangleF(Pivot.X,
-                Pivot.Y + (PanelOwner.EffectiveCanvasHeight - PanelOwner.DisplayHeight) / 2,
+                Pivot.Y + (PanelOwner.CanvasDisplay == CanvasPanelDisplay.Half ? PanelOwner.CanvasHeight / 4 : 0),
                 PanelOwner.DisplayWidth, PanelOwner.DisplayHeight);
             float x = l.Panel.X + 4;
             // Narrow panels give up type and path width before the search field
