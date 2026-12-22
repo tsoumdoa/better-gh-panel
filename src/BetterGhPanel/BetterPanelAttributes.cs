@@ -477,7 +477,7 @@ namespace BetterGhPanel
                 if (KeyboardFocused)
                     using (var ring = new Pen(PanelTheme.Rgb(110, 160, 128), 2))
                         graphics.DrawRectangle(ring, _layout.Panel.X - 3, _layout.Panel.Y - 3, _layout.Panel.Width + 6, _layout.Panel.Height + 6);
-                RenderPorts(graphics, canvas, small, trim);
+                RenderPorts(graphics, canvas, small);
             }
         }
 
@@ -521,7 +521,7 @@ namespace BetterGhPanel
                 g.DrawRectangle(pen, x, y, 12, 10);
                 g.DrawLine(pen, x, y + 2.5f, x + 12, y + 2.5f);
             }
-            RenderPorts(g, canvas, small, trim);
+            RenderPorts(g, canvas, small);
         }
 
         private const float MaximumTagWidth = 65;
@@ -538,7 +538,7 @@ namespace BetterGhPanel
             }
         }
 
-        private void RenderPorts(Graphics g, GH_Canvas canvas, Font font, StringFormat trim)
+        private void RenderPorts(Graphics g, GH_Canvas canvas, Font font)
         {
             bool names = canvas.Viewport.Zoom >= 0.5f;
             var smoothing = g.SmoothingMode;
@@ -555,9 +555,7 @@ namespace BetterGhPanel
             {
                 var grip = parameter.Attributes.OutputGrip;
                 GH_CapsuleRenderEngine.RenderOutputGrip(g, canvas.Viewport.Zoom, grip, false);
-                if (names)
-                    Text(g, parameter.NickName, font, Muted,
-                        new RectangleF(grip.X + 8, grip.Y - 8, 12, 16), trim);
+                if (names) Text(g, parameter.NickName, font, Muted, ((PanelPortAttributes)parameter.Attributes).Tag, Tight);
             }
             var add = AddBounds;
             if (names && !add.IsEmpty)
@@ -1893,18 +1891,28 @@ namespace BetterGhPanel
             private readonly bool _input;
             // The name's width, measured when it is painted; 0 when zoomed too far out to show it.
             private float _tagWidth = 17;
-            // Just above the wire, so the name needs no background to stay readable.
-            internal RectangleF Tag => new RectangleF(_grip.X - 9 - _tagWidth, _grip.Y - 17, _tagWidth, 14);
+            // Level with the grip, or just above its wire once connected, so the name needs no background.
+            internal RectangleF Tag
+            {
+                get
+                {
+                    float y = _grip.Y - ((_input ? Owner.SourceCount : Owner.Recipients.Count) > 0 ? 17 : 7);
+                    return _input ? new RectangleF(_grip.X - 9 - _tagWidth, y, _tagWidth, 14) : new RectangleF(_grip.X + 9, y, 12, 14);
+                }
+            }
             internal PanelPortAttributes(IGH_Param owner, IGH_Attributes parent, bool input) : base(owner, parent) { _input = input; }
             internal void Place(PointF grip) { _grip = grip; Pivot = grip; Layout(); }
             internal void SizeTag(float width) { if (width != _tagWidth) { _tagWidth = width; Layout(); } }
-            protected override void Layout() => Bounds = _input ? new RectangleF(Tag.X, Tag.Y, _tagWidth + 15, 24) :
-                new RectangleF(_grip.X - 6, _grip.Y - 7, 28, 14);
-            // The name and the grip, but not the gap between them and the input above:
-            // Grasshopper asks the lower input first, and that gap is within reach of the upper one's wire.
-            public override bool IsPickRegion(PointF point) => !_input ? base.IsPickRegion(point) :
-                new RectangleF(Tag.X, Tag.Y + 1, _tagWidth, Tag.Height - 1).Contains(point) ||
-                new RectangleF(Tag.X, _grip.Y - 7, _tagWidth + 15, 14).Contains(point);
+            protected override void Layout() => Bounds = _input ? new RectangleF(_grip.X - 9 - _tagWidth, _grip.Y - 17, _tagWidth + 15, 24) :
+                new RectangleF(_grip.X - 6, _grip.Y - 17, 28, 24);
+            // The name and the grip, but not the gap between them and the grip above:
+            // Grasshopper asks the lower one first, and that gap is within reach of the upper one's wire.
+            public override bool IsPickRegion(PointF point)
+            {
+                var name = Tag;
+                return new RectangleF(name.X, name.Y + 1, name.Width, name.Height - 1).Contains(point) ||
+                    new RectangleF(Bounds.X, _grip.Y - 7, Bounds.Width, 14).Contains(point);
+            }
             public override PointF InputGrip => _input ? _grip : base.InputGrip;
             public override PointF OutputGrip => !_input ? _grip : base.OutputGrip;
         }
