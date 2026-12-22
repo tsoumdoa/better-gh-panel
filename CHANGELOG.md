@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1-beta
+
+- **Panels stay filled when model units change.** Changing the model units or tolerance twice in a row could empty a panel showing geometry, with the message "Input kept changing during capture". The panel now measures again each time.
+- **Validation.** `npm run check` and the native tests in Rhino 8 on Windows passed. The native tests do not cover mouse, menu or window behaviour. **Not tried on Mac.** If something looks wrong, go back with `yak install panel-plus 0.8.0-beta`.
+
 ## 0.8.0-beta
 
 - **Selected rows preview with "selected only" on.** When Grasshopper previews only selected components, clicking a row in Panel+ now shows it in Rhino. Before, nothing appeared.
