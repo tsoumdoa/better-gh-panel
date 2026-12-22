@@ -148,6 +148,10 @@ namespace BetterGhPanel.Runtime
                         }
                         else validity = graphComplete ? SafeGooInspection.Validity(item, budget, out reason, out capturedGeometry, graph, directLeaf) : PanelValidity.Unverified;
                         if (!graphComplete) reason = "Validity could not be safely verified (capture graph limit).";
+                        // A valid point or vector gets its text from its components when first read.
+                        if (!scalar.Available && inspected != null && identity.Group == null && (graphComplete || graph != null) &&
+                            !(validity == PanelValidity.VerifiedValid && (inspected.GetType() == typeof(GH_Point) || inspected.GetType() == typeof(GH_Vector))))
+                            display = FormatSummary(inspected, type, out numericSummary);
 
                         if (inspected != null && validity == PanelValidity.VerifiedValid)
                         {
@@ -180,10 +184,8 @@ namespace BetterGhPanel.Runtime
                             if (geometry?.CanMeasure == true && !supported) geometry = geometry.WithUnavailableMeasurement();
                             if (capturedGeometry is TextDot || capturedGeometry is TextEntity || capturedGeometry is Leader) stringValue = geometry?.Description;
                         }
-                        if (geometry != null || components != null) display = null;
-                        else if (!scalar.Available && inspected != null && identity.Group == null && (graphComplete || graph != null))
-                            display = FormatSummary(inspected, type, out numericSummary);
                         capabilities = Capabilities(inspected, validity, capturedGeometry, geometry) | (components == null ? PanelSearchCapabilities.None : PanelSearchCapabilities.Components);
+                        if (geometry != null || components != null) display = null;
                     }
                     catch (Exception)
                     {

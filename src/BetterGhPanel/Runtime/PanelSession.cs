@@ -135,8 +135,8 @@ namespace BetterGhPanel.Runtime
             _inputSuspended = false;
             _geometry.Attach(Snapshot);
             if (_disposed || _awaitingSnapshot || !ReferenceEquals(Snapshot, snapshot)) return;
-            // A query that reads every row's text gets it here, before its inline budget starts.
-            if (PanelQueryEngine.UsesDisplayedText(_options) || _options.CreateSet)
+            // A query that reads the text of every row on D gets it here, before its inline budget starts.
+            if (_options.CreateSet || !_options.SearchPaired && PanelQueryEngine.UsesDisplayedText(_options))
                 foreach (var row in Snapshot.Rows)
                     if (row.GeometryInfo == null) _ = row.DisplayValue;
             QueueQuery();
@@ -293,7 +293,7 @@ namespace BetterGhPanel.Runtime
             _geometry.RequestVisible(snapshot, Array.Empty<int>());
             if (_awaitingSnapshot) { Notify(); return; }
             PanelQueryWork? work = null;
-            // Managed queries can yield between rows, including between regex matches.
+            // Managed queries can yield between rows, regex before every match.
             if (!measureGeometry && !measurePaired && sortColumn == null)
             {
                 try
