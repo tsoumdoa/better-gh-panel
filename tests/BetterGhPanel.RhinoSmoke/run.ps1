@@ -1,11 +1,16 @@
 # Runs each native fixture in its own windowless Rhino, one at a time.
 param(
-    [string]$PluginPath = "$PSScriptRoot/../../src/BetterGhPanel/bin/Release/net7.0/BetterGhPanel.gha",
+    [string]$PluginPath, # Default: build and test the current source.
     [ValidateRange(1, 3600)][int]$TimeoutSeconds = 60,
     [ValidateSet('capture-safety', 'preview-safety', 'standalone-compatibility')]
     [string[]]$Fixture = @('capture-safety', 'preview-safety', 'standalone-compatibility')
 )
 $ErrorActionPreference = 'Stop'
+if (!$PluginPath) {
+    & dotnet build "$PSScriptRoot/../../src/BetterGhPanel/BetterGhPanel.csproj" -c Release -f net7.0 --nologo -v quiet
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $PluginPath = "$PSScriptRoot/../../src/BetterGhPanel/bin/Release/net7.0/BetterGhPanel.gha"
+}
 $PluginPath = (Resolve-Path $PluginPath).Path
 & dotnet build "$PSScriptRoot/BetterGhPanel.RhinoSmoke.csproj" -c Release --nologo -v quiet
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
