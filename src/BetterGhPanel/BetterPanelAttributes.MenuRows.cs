@@ -249,7 +249,7 @@ namespace BetterGhPanel
             rows.Add(new CanvasMenuRow("Preview limit", choose: canvas => OpenMenuPage(CanvasMenuKind.PreviewLimit, canvas))
             {
                 Tail = PanelOwner.PreviewLimit.ToString("N0", CultureInfo.InvariantCulture) + "…", TooltipTitle = "Preview limit",
-                TooltipDescription = "Most items previewed and labelled. Higher limits can slow the viewport; the 64 MB memory cap still applies."
+                TooltipDescription = "Most items previewed and labelled; higher limits can slow the viewport. All panels share a 4 GiB preview budget."
             });
             rows.Add(new CanvasMenuRow("Show item order", order, KeepMenuOpen(() => PanelOwner.SetShowItemOrder(!PanelOwner.ShowItemOrder)))
             {

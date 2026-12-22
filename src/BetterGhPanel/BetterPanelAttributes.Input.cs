@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using BetterGhPanel.Core;
 using BetterGhPanel.UI;
+using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
 
 // Grasshopper's canvas drawing and input contract is supplied by Rhino on Windows and Mac.
@@ -21,7 +22,7 @@ namespace BetterGhPanel
         private const int WheelUnitsPerRow = 40; // 120 per notch → three rows.
         private const string KeyboardHint = "Click into the panel to focus it (green ring). While focused: ↑/↓ move the selection (Shift extends). " +
             "PgUp/PgDn/Home/End scroll. Ctrl/Cmd+C copies selected values. Ctrl/Cmd+A selects all. Ctrl/Cmd+F or / searches. Ctrl/Cmd+G jumps to a row. " +
-            "The wheel scrolls rows (hold any modifier to zoom). Esc clears the selection, then releases focus. Everything else stays with Grasshopper.";
+            "The wheel scrolls rows (hold any modifier to zoom). Esc clears the selection, then releases focus. Delete works only when Panel+ is selected.";
         private RectangleF _hoverBounds;
         private bool _hoverIsControl;
         private GH_Canvas? _hoverCanvas;
@@ -112,6 +113,7 @@ namespace BetterGhPanel
 
         bool IPanelInputTarget.HandleKey(GH_Canvas canvas, Keys keyData)
         {
+            if (keyData == Keys.Delete) return !Selected;
             var key = keyData & Keys.KeyCode;
             var modifiers = keyData & Keys.Modifiers;
             bool none = modifiers == Keys.None, shift = modifiers == Keys.Shift, control = modifiers == Keys.Control;
@@ -298,15 +300,32 @@ namespace BetterGhPanel
         // Returns true while the pointer is over a clickable control.
         private bool UpdateHover(GH_Canvas canvas, PointF point)
         {
+            if (_copiedUntil != default && DateTime.UtcNow >= _copiedUntil)
+            {
+                _copiedUntil = default;
+                canvas.Invalidate();
+            }
             var bounds = HoverTargetAt(point, out bool control);
             if (bounds != _hoverBounds)
             {
+                InvalidateHover(canvas, _hoverBounds);
                 _hoverBounds = bounds;
                 if (!bounds.IsEmpty) TrackHoverCanvas(canvas);
-                canvas.Invalidate();
+                InvalidateHover(canvas, bounds);
             }
             _hoverIsControl = control && !bounds.IsEmpty;
             return _hoverIsControl;
+        }
+
+        // Panel+ has no variable-parameter +/- buttons to repaint on every move at high zoom.
+        public override bool InvalidateCanvas(GH_Canvas canvas, GH_CanvasMouseEvent e) => false;
+
+        private static void InvalidateHover(GH_Canvas canvas, RectangleF bounds)
+        {
+            if (bounds.IsEmpty) return;
+            var pixels = Rectangle.Round(canvas.Viewport.ProjectRectangle(bounds));
+            pixels.Inflate(3, 3);
+            canvas.Invalidate(pixels);
         }
 
         private void RenderHover(Graphics g)
@@ -344,12 +363,10 @@ namespace BetterGhPanel
 
         internal void ClearHover()
         {
-            var canvas = _hoverCanvas;
-            bool had = !_hoverBounds.IsEmpty;
+            if (_hoverCanvas != null) InvalidateHover(_hoverCanvas, _hoverBounds);
             _hoverBounds = RectangleF.Empty;
             _hoverIsControl = false;
             DetachHoverCanvas();
-            if (had) canvas?.Invalidate();
         }
 
         // Upstream recomputes keep the scroll position when the new tree has the

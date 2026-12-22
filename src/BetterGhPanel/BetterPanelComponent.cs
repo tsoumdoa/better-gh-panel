@@ -249,7 +249,8 @@ namespace BetterGhPanel
                 _staleMeasurementSnapshot = null;
                 _reuseQuery = false;
                 CancelPendingCopy();
-                ClearHighlightCore(keepValues: true);
+                // A disconnected input may never receive a replacement solution while the solver is off.
+                ClearHighlightCore(keepValues: InputPresent(Params.Input[0]));
                 // An upstream recompute keeps the scroll position when the new tree
                 // has exactly the same paths and lengths. Selection is explicitly re-bound after checking the replacement structure.
                 var attributes = Attributes as BetterPanelAttributes;
@@ -282,7 +283,6 @@ namespace BetterGhPanel
                 // Unloaded is a canvas/tab switch, not document destruction.
                 if (_session != null)
                 {
-                    _session.AnimateBusyState(false);
                     _session.RequestGeometryMeasurements(_session.Snapshot, Array.Empty<int>());
                 }
             }
@@ -341,8 +341,7 @@ namespace BetterGhPanel
                 var size = i;
                 Menu_AppendItem(sizeMenu.DropDown, names[i], (_, __) =>
                 {
-                    RecordUndoEvent("Panel+ size preset");
-                    SetCanvasSize(CanvasPanelSize.PresetWidth(size), CanvasPanelSize.PresetHeight(size));
+                    ChangeCanvasSize("size preset", CanvasSize, (CanvasPanelSize.PresetWidth(size), CanvasPanelSize.PresetHeight(size)));
                 }, true, PreviewSize == size);
             }
             Menu_AppendItem(sizeMenu.DropDown, "Custom", (_, __) => { }, false, PreviewSize < 0);

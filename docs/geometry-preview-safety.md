@@ -169,6 +169,8 @@ generation cancels both recovery cursors and their idle subscription.
 Successful recovery refreshes component/document bounds, labels and drawing.
 The component's `ExpirePreview(false)` event invalidates its owning document's
 draw list and clipping cache without marking selection as a document edit.
+The selected-only fallback calls the same wire and shaded draw methods and
+shares their flush and retirement guards.
 
 Frame and explicit copy re-inspect the current graph and report skipped or
 exhausted work even on partial success. Frame checks exposed shapes before

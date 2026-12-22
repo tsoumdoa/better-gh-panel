@@ -20,7 +20,7 @@ namespace BetterGhPanel
 
         private void RenderWarnings(Graphics graphics, PanelQueryResult result, Font small)
         {
-            _warningHits.Clear();
+            if (!_preservePaintedTargets) _warningHits.Clear();
             if (_warningsHeight == 0 || !ResultIsCurrent(result)) return;
             var warnings = result.Warnings;
             float separatorWidth = graphics.MeasureString(" · ", small, int.MaxValue, Tight).Width;
@@ -40,7 +40,7 @@ namespace BetterGhPanel
                 var bounds = new RectangleF(x, y, width, 16);
                 var link = CanvasPaint.Font(small, bounds == _hoverBounds ? FontStyle.Underline : FontStyle.Regular);
                 Text(graphics, text, link, PanelTheme.Warning, bounds, Tight);
-                if (TargetPainted(graphics, bounds)) _warningHits.Add((bounds, kind));
+                if (TargetPainted(graphics, bounds) && !_warningHits.Contains((bounds, kind))) _warningHits.Add((bounds, kind));
                 x += width;
             }
             float prefixWidth = graphics.MeasureString("Check: ", small, int.MaxValue, Tight).Width;

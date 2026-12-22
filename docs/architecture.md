@@ -14,6 +14,7 @@ Extension rules: keep pure behaviour in Core, typed transforms in Runtime, owned
 | `.Settings.cs` | Settings, undo, archive migration |
 | `.Capture.cs` | Capture, freshness, publication fences |
 | `.RowActions.cs` | Copy, framing, action lifetime |
+| `.SelectedPreview.cs` | Row preview when Grasshopper shows selected components only |
 | `.Outputs.cs` | D/S/B/F reconstruction, scope, caches |
 | `.Table.cs` | Column capture coordination and table text |
 | `.Headers.cs` | Optional H identity, fixed-slot title presentation and normal solves |
@@ -57,7 +58,7 @@ Statistics use available presented numbers, including metrics/properties, and sk
 
 Component-owned `PanelRowSelection` uses snapshot positions and explicit empty-branch paths, with ranges in current result order. Replacement input cancels live previews and rebinds committed positions only when paths/branch lengths match and Create set is off. Structural changes/set recomputes clear selection; output-only solutions preserve it. Filtering removes hidden members, sorting preserves identities, and unchanged membership or range-anchor-only changes do not schedule output.
 
-Clicks, Ctrl/Cmd toggles, Shift ranges, headings and Alt/Option same-index gestures select current matches. Select all includes offscreen matches and is idempotent. Row, cell and heading double-clicks keep the first click's selection, empty-list double-click clears selection, blank canvas/empty panel clicks retain it, and empty-table double-click does not open search. Right-click retains multi-selection; clearing selection cancels copy/closes actions while keeping Results preview. Document switches clear selection; obsolete snapshots, pending queries and stale hits reject actions.
+Clicks, Ctrl/Cmd toggles, Shift ranges, headings and Alt/Option same-index gestures select current matches. Select all includes offscreen matches and clears the selection when lit. Ctrl+A always selects all matches. Row, cell and heading double-clicks keep the first click's selection, empty-list double-click clears selection, blank canvas/empty panel clicks retain it, and empty-table double-click does not open search. Right-click opens row, heading and column menus on release, preserving multi-selection on selected rows and leaving right-drag to pan; clearing selection cancels copy/closes actions while keeping Results preview. Document switches clear selection; obsolete snapshots, pending queries and stale hits reject actions.
 
 ## Numbers and rounding
 
@@ -93,7 +94,7 @@ A geometry-column sort cooperatively prepares the entire column via its queue, t
 
 Only canvas-intersecting rows enter automatic requests. Scrolling/panning replaces the queue; offscreen panels, minimized rendering and zoom below row display clear it, while explicit batches include offscreen rows. Success/failure caches by source position and repaints without a query/solution. Running native mass-property calls cannot be interrupted: they finish/dispose, then stale publication is rejected. New solutions, including unit/factor/decimal changes, invalidate caches and remeasure (rows briefly show `measuring…`); output-only solves preserve caches.
 
-`HasCurrentResult` gates rows/hits/counts/summaries/statistics/tooltips. Busy panels show Recomputing… with a session timer only while visible/busy; completion/disposal stops it. Disabled components suspend input/cancel work and show Disabled until enabled input, rejecting late workers/query restarts. Errors hide stale results; cancellation/request/snapshot/document fences protect publication. `QueryChanged` dirties changed options, progress/completion invalidates directly, and equal options do not rescan.
+`HasCurrentResult` gates rows/hits/counts/summaries/statistics/tooltips. Busy panels show a static Recomputing… message. Disabled components suspend input/cancel work and show Disabled until enabled input, rejecting late workers/query restarts. Errors hide stale results; cancellation/request/snapshot/document fences protect publication. `QueryChanged` dirties changed options, progress/completion invalidates directly, and equal options do not rescan.
 
 Document closure releases sessions. Tab switches close editors/automatic requests but retain snapshot/cache; running work and explicit filter batches may finish. Highlighting/framing suspend in inactive documents and automatic work resumes when visible. New providers must retain UI dispatch and ownership/context checks, as detailed below.
 
@@ -115,7 +116,7 @@ Read [measurement safety](geometry-measurement-safety.md) for reconstruction/adm
 
 `PanelPreviewMode` saves under that key and defaults to `Selected` (UI: Selection) for missing/unknown values, with Undo but no solve. Results uses `FilteredResults`; Off clears caches, and sets expand all members. Borrowed previews clear on query start, new solutions, saved reads, unload/removal and document switches; publication synchronizes scope independently of painting, including offscreen matches. Reactivation restores current Results where appropriate; empty/failed results draw nothing. Repaint/sort/filter/selection/mode changes never frame, bake or change Rhino object selection.
 
-`PanelGeometryHighlight` uses native Grasshopper callbacks without base full-tree fallback. Selected rows use selected wire/material settings; others use normal colours even if the component is selected. Clipping covers drawn scope only and is empty when off/hidden/locked/suspended. Selected wires receive native clip-depth bias/thickening when not already applied by selection, restoring transforms afterward. Other components' previews remain independent.
+`PanelGeometryHighlight` uses the component's preview callbacks without base full-tree fallback. In Grasshopper's selected-only mode, a row selection draws the current scope through Rhino's display pipeline when the component itself is unselected. Selected rows use selected wire/material settings; others use normal colours even if the component is selected. Clipping covers drawn scope only and is empty when off/hidden/locked/suspended. Selected wires receive native clip-depth bias/thickening when not already applied by selection, restoring transforms afterward. Other components' previews remain independent.
 
 `PanelOrderLabels` uses zero-based original indices or stable k for all set members; filters/sort/selection do not renumber. Repeated indices/coincident anchors use selected-first collision handling, and caches discard obsolete/inactive scopes. Tooltips include path/index when labels are enabled. Explicit Frame selection uses preview bounds including custom preview goo and moves only the camera. Geometry copy creates a private 3DM archive with source units/tolerance for Windows Rhino Paste, skips/reports unsupported/invalid/non-geometric rows and leaves clipboard untouched when none are supported.
 

@@ -32,7 +32,6 @@ namespace BetterGhPanel.Runtime
         private readonly GeometryMeasurementQueue<PanelSnapshot, PanelGeometryInfo> _geometry;
         private readonly GeometryMeasurementScheduler _geometryScheduler;
         private bool _awaitingSnapshot, _inputSuspended, _measurementNotifyScheduled;
-        private System.Windows.Forms.Timer? _busyAnimation;
         private long _request;
         private bool _disposed;
 
@@ -154,25 +153,8 @@ namespace BetterGhPanel.Runtime
             _awaitingSnapshot = true;
             _inputSuspended = suspended;
             IsBusy = !suspended;
-            _busyAnimation?.Stop();
             Error = null;
             Notify();
-        }
-
-        internal void AnimateBusyState(bool visible)
-        {
-            if (_disposed) return;
-            if (!visible || !IsBusy)
-            {
-                _busyAnimation?.Stop();
-                return;
-            }
-            if (_busyAnimation == null)
-            {
-                _busyAnimation = new System.Windows.Forms.Timer { Interval = 80 };
-                _busyAnimation.Tick += (_, __) => Notify();
-            }
-            _busyAnimation.Start();
         }
 
         private PreparedMeasurement<PanelGeometryInfo>? PrepareGeometry(int position)
@@ -422,7 +404,6 @@ namespace BetterGhPanel.Runtime
             if (result != null) Result = result;
             Error = error;
             IsBusy = false;
-            _busyAnimation?.Stop();
             ResultChanged?.Invoke(this, EventArgs.Empty);
             Notify();
             if (result?.BranchStats != null && ReferenceEquals(Result, result) && HasCurrentResult && _queryCancellation != null)
@@ -468,8 +449,6 @@ namespace BetterGhPanel.Runtime
         {
             if (_disposed) return;
             _disposed = true;
-            _busyAnimation?.Dispose();
-            _busyAnimation = null;
             ClearColumnGeometry();
             RequestPreviewMeasurements(null, null);
             _geometry.Dispose();

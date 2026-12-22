@@ -165,7 +165,7 @@ namespace BetterGhPanel
         {
             var point = e.CanvasLocation;
             PanelOwner.PauseTableFit();
-            PanelOwner.RecordUndoEvent("Panel+ resize");
+            _sizeBeforeDrag = PanelOwner.CanvasSize;
             _resizing = true; _dragStart = point; _startWidth = _layout.Panel.Width; _startHeight = _layout.Panel.Height;
             return GH_ObjectResponse.Capture;
         }
@@ -208,7 +208,9 @@ namespace BetterGhPanel
         private GH_ObjectResponse? ClickSelectAll(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             var result = PanelOwner.Session.Result;
-            if (RowsAreCurrent(result)) SelectAllRows(sender, result);
+            if (e.Clicks > 1 || !RowsAreCurrent(result)) return GH_ObjectResponse.Handled;
+            if (AllRowsSelected(result)) ClearRowSelection(sender);
+            else SelectAllRows(sender, result);
             return GH_ObjectResponse.Handled;
         }
 
@@ -333,6 +335,12 @@ namespace BetterGhPanel
 
         private void TooltipSelectAll(PointF point, GH_TooltipDisplayEventArgs e)
         {
+            if (!PanelOwner.Locked && PanelOwner.Session.HasCurrentResult && AllRowsSelected(PanelOwner.Session.Result))
+            {
+                e.Title = "Clear selection";
+                e.Description = "All rows are selected. Click to clear the selection.";
+                return;
+            }
             if (ShowingStats) { e.Title = "Select Min / Max sources"; e.Description = "Selects source items for the visible Min and Max stats, including offscreen branches."; return; }
             e.Title = "Select all rows";
             e.Text = !PanelOwner.Locked && PanelOwner.Session.HasCurrentResult
@@ -370,7 +378,7 @@ namespace BetterGhPanel
                 (PanelOwner.ShowItemOrder ? "on" : "off") + ".";
             if (PanelOwner.PreviewMode == PanelPreviewMode.Selected && _selection.Count == 0)
                 e.Description += "\n\nNothing is selected. Select rows, or choose Results to draw every item.";
-            if (PanelOwner.PreviewHiddenReason is string hidden) e.Description += "\n\n" + hidden;
+            if (PanelOwner.PreviewHiddenReason is { } hidden) e.Description += "\n\n" + hidden.Help;
             else if (!string.IsNullOrEmpty(PanelOwner.PreviewStatus)) e.Description += "\n\n" + PanelOwner.PreviewStatus +
                 "\nOversized geometry, unsupported nested types, custom UserData or mesh limits can prevent part of the preview.";
         }
@@ -533,6 +541,7 @@ namespace BetterGhPanel
             if (PanelOwner.Session.HasCurrentResult)
                 e.Text += " · " + FooterSummary(PanelOwner.Session.Result) + " · showing " + FooterRange(PanelOwner.Session.Result, singleLine: false);
             e.Description = "Click to select; Ctrl/Cmd toggles, Shift extends, Alt/Option picks the same index in every branch. Right-click a row to copy, frame or view the full value, or a branch heading for branch actions. Double-click empty list space to clear the selection.\n\n" + KeyboardHint;
+            if (PanelOwner.PreviewHiddenReason is { } hidden) e.Description += "\n\n" + hidden.Help;
         }
 
         private GH_ObjectResponse? ClickRestore(GH_Canvas sender, GH_CanvasMouseEvent e)
