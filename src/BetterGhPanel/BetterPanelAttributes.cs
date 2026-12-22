@@ -1281,7 +1281,7 @@ namespace BetterGhPanel
             {
                 var thumb = HorizontalThumb();
                 if (thumb.Contains(point)) { _horizontalDragging = true; _horizontalGrab = point.X - thumb.X; return GH_ObjectResponse.Capture; }
-                ScrollHorizontal(sender, _horizontalOffset + (point.X < thumb.X ? -1 : 1) * _horizontalTrack.Width);
+                ScrollColumns(sender, point.X < thumb.X ? -1 : 1);
                 return GH_ObjectResponse.Handled;
             }
             if (_trackHit.Contains(point) && Count > _shown)
@@ -1900,6 +1900,11 @@ namespace BetterGhPanel
             internal void SizeTag(float width) { if (width != _tagWidth) { _tagWidth = width; Layout(); } }
             protected override void Layout() => Bounds = _input ? new RectangleF(Tag.X, Tag.Y, _tagWidth + 15, 24) :
                 new RectangleF(_grip.X - 6, _grip.Y - 7, 28, 14);
+            // The name and the grip, but not the gap between them and the input above:
+            // Grasshopper asks the lower input first, and that gap is within reach of the upper one's wire.
+            public override bool IsPickRegion(PointF point) => !_input ? base.IsPickRegion(point) :
+                new RectangleF(Tag.X, Tag.Y + 1, _tagWidth, Tag.Height - 1).Contains(point) ||
+                new RectangleF(Tag.X, _grip.Y - 7, _tagWidth + 15, 14).Contains(point);
             public override PointF InputGrip => _input ? _grip : base.InputGrip;
             public override PointF OutputGrip => !_input ? _grip : base.OutputGrip;
         }
