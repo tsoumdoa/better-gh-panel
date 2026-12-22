@@ -20,7 +20,7 @@ internal static partial class PreviewSafetyChecks
         {
             object highlight = Activator.CreateInstance(assembly.GetType("BetterGhPanel.Runtime.PanelGeometryHighlight", true)!, true)!;
             VerifyMutation(assembly, highlight);
-            VerifyBudgets(highlight);
+            await VerifyBudgets(highlight);
             VerifyStagedAdmission(highlight);
             VerifyActions(assembly);
             VerifyResources(highlight);

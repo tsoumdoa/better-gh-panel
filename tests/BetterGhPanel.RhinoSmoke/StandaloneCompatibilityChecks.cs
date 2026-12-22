@@ -72,12 +72,15 @@ internal static class StandaloneCompatibilityChecks
             await fixture.Ready(() => !ReferenceEquals(snapshot, Snapshot(fixture)) && Snapshot(fixture).Rows.Count == 1);
             var stable = Snapshot(fixture);
             Check(await Result(Measure(fixture, stable, 0)) && Has(fixture, stable, 0), "unchanged model context measures normally");
+            // Queue output while the row is current. Reading a stale measurement
+            // can itself invalidate the result before the scheduled solve.
+            fixture.Select(0);
             doc.ModelUnitSystem = oldUnits == Rhino.UnitSystem.Millimeters ? Rhino.UnitSystem.Meters : Rhino.UnitSystem.Millimeters;
             Check(!Has(fixture, stable, 0) && Details(fixture, stable, 0) == null,
                 "changing model units after completion hides the result before an output-only reuse");
-            fixture.Select(0);
-            await Wait(() => !ReferenceEquals(stable, Snapshot(fixture)));
-            Check(!ReferenceEquals(stable, Snapshot(fixture)), "an output-only request recaptures instead of reusing an obsolete model context");
+            await fixture.Ready(() => !ReferenceEquals(stable, Snapshot(fixture)) && Snapshot(fixture).Rows.Count == 1);
+            Check(fixture.Result.TryGetViewIndex(0, out _) && !Has(fixture, stable, 0),
+                "a units change with output pending recaptures the row without reusing its obsolete measurement");
         }
         finally
         {

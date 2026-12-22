@@ -3,6 +3,7 @@ using static SmokeAssertions;
 using System;
 using System.Linq;
 using System.Reflection;
+using System.Threading.Tasks;
 using BetterGhPanel.Core;
 using Grasshopper.Kernel.Types;
 using Rhino.Geometry;
@@ -79,7 +80,7 @@ internal static partial class PreviewSafetyChecks
         Method(highlight, "Clear").Invoke(highlight, Array.Empty<object>());
     }
 
-    private static void VerifyBudgets(object highlight)
+    private static async Task VerifyBudgets(object highlight)
     {
         Call(highlight, "SetPreviewLimit", 1000);
         const int total = 1100;
@@ -103,6 +104,15 @@ internal static partial class PreviewSafetyChecks
                     $"(position={i}, labels={labels}, bounds={Box(highlight)}, rows={PropertyValue<int>(highlight, "LastVisitedRows")}, " +
                     $"nodes={PropertyValue<int>(highlight, "LastVisitedNodes")}, bytes={PropertyValue<long>(highlight, "RetainedBytes")}, status={Status(highlight)})");
             }
+        }
+        // Selected admissions schedule mesh priority on Rhino idle. Let that turn
+        // release the old generations before testing unrelated admissions.
+        Method(highlight, "Clear").Invoke(highlight, Array.Empty<object>());
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (PropertyValue<long>(highlight, "RetainedBytes") != 0)
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException("Preview memory was not released after clearing sparse selections");
+            await Task.Delay(25);
         }
         var huge = new GH_GeometryGroup { Name = "many" };
         for (int i = 0; i < 5000; i++) huge.Objects.Add(new GH_Point(new Point3d(i, 0, 0)));
