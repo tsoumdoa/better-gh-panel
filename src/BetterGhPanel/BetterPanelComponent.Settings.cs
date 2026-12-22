@@ -148,12 +148,12 @@ namespace BetterGhPanel
         internal bool PanelSplit => _tableOn && TableInputPresent;
         // The Table's width follows its columns until the user chooses a width.
         private bool _autoTableWidth = true;
-        // The columns the width fits. Null after a file is read, which keeps its saved width.
-        private IGH_Param[]? _fittedInputs = Array.Empty<IGH_Param>();
-        internal bool TableFitPending => _autoTableWidth && _fittedInputs?.SequenceEqual(_tableColumns.Select(column => column.Input)) == false;
+        // Wiring changed or the Table opened since the last fit. A panel read from a file starts without it and keeps its saved width.
+        private bool _tableFitPending;
+        internal bool TableFitPending => _autoTableWidth && _tableFitPending;
         internal void FitTableWidth(float desired)
         {
-            _fittedInputs = _tableColumns.Select(column => column.Input).ToArray();
+            _tableFitPending = false;
             TableWidthScale = Math.Max(1, Math.Min(2, desired / CanvasWidth));
             Attributes.ExpireLayout();
             OnPingDocument()?.Modified();
@@ -369,7 +369,6 @@ namespace BetterGhPanel
         {
             (Attributes as BetterPanelAttributes)?.InvalidatePaintedHits();
             (CanvasWidth, CanvasHeight, _autoTableWidth) = size;
-            if (!PanelSplit) _fittedInputs = Array.Empty<IGH_Param>(); // The Table fits against the plain width.
             LayoutChanged();
         }
 
@@ -482,7 +481,9 @@ namespace BetterGhPanel
             else if (_sortInputIndex > Params.Input.IndexOf(input)) _sortInputIndex--;
             Params.UnregisterInputParameter(input, true);
             InputsChanged();
-            if (present) ExpireSolution(true);
+            if (!present) return;
+            _tableFitPending = true;
+            ExpireSolution(true);
         }
         private readonly Dictionary<Guid, int> _columnInputIndices = new Dictionary<Guid, int>();
         private int _sortInputIndex = -1;
@@ -553,7 +554,11 @@ namespace BetterGhPanel
             CanvasTextInput.CloseActive(this);
             (Attributes as BetterPanelAttributes)?.ClosePresentationControls();
             _tableOn = split;
-            if (split) _fittedInputs = Array.Empty<IGH_Param>();
+            if (split)
+            {
+                _tableFitPending = true;
+                if (_autoTableWidth) TableWidthScale = 1; // The plain width until there is a result to fit.
+            }
             else (Attributes as BetterPanelAttributes)?.ClearTableWidths();
             foreach (var column in _tableColumns)
             {
@@ -577,6 +582,7 @@ namespace BetterGhPanel
         {
             CanvasTextInput.CloseActive(this);
             (Attributes as BetterPanelAttributes)?.ClosePresentationControls();
+            (Attributes as BetterPanelAttributes)?.LeavePanel();
             PanelMinimized = minimized;
             if (PanelSplit) RefreshTableSource();
             LayoutChanged();
@@ -750,9 +756,6 @@ namespace BetterGhPanel
             PanelMinimized = ReadBool(reader, "PanelMinimized");
             _tableOn = ReadBool(reader, "PanelSplit");
             _autoTableWidth = ReadBool(reader, "PanelTableAutoWidth", UnsizedTable);
-            // The first solve settles both.
-            _fittedInputs = null;
-            _addedInputWired = true;
             PreviewMode = ReadEnum(reader, "PanelPreviewMode", PanelPreviewMode.Selected);
             int noMatchStyle = 0;
             NoMatchStyle = PanelPreviewValues.RestoreNoMatchStyle(reader.TryGetInt32("PanelNoMatchStyle", ref noMatchStyle) ? (int?)noMatchStyle : null);

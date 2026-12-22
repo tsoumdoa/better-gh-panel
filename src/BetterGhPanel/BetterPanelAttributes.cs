@@ -392,7 +392,7 @@ namespace BetterGhPanel
                     session.RequestGeometryMeasurements(session.Snapshot, Array.Empty<int>());
                     return;
                 }
-                FitTableOnPaint(graphics, result, font);
+                FitTableOnPaint(canvas, graphics, result, font);
                 // Chip and Units widths follow their labels, so measure them before laying out.
                 float searchChipWidth = (float)Math.Ceiling(TightWidth(graphics, SearchChip(session.Options), small)) + 19;
                 float unitsWidth = (float)Math.Ceiling(graphics.MeasureString(UnitsLabel(), small, PointF.Empty, trim).Width) + 18;
@@ -548,15 +548,16 @@ namespace BetterGhPanel
             {
                 var port = (PanelPortAttributes)parameter.Attributes;
                 GH_CapsuleRenderEngine.RenderInputGrip(g, canvas.Viewport.Zoom, port.InputGrip, false);
+                string name = BetterPanelComponent.InputName(parameter);
+                port.SizeTag(names ? Math.Min(MaximumTagWidth, (float)Math.Ceiling(TightWidth(g, name, font)) + 10) : 0);
                 if (!names) continue;
                 // The name covers the wire it sits on.
-                port.SizeTag(Math.Min(MaximumTagWidth, (float)Math.Ceiling(TightWidth(g, parameter.NickName, font)) + 10));
                 using (var shape = TreeToolIcons.PillPath(port.Tag, 4))
                 {
                     g.FillPath(CanvasPaint.Brush(PanelTheme.Background), shape);
                     g.DrawPath(border, shape);
                 }
-                Text(g, parameter.NickName, font, Ink, new RectangleF(port.Tag.X + 5, port.Tag.Y, port.Tag.Width - 9, port.Tag.Height), Tight);
+                Text(g, name, font, Ink, new RectangleF(port.Tag.X + 5, port.Tag.Y, port.Tag.Width - 9, port.Tag.Height), Tight);
             }
             foreach (var parameter in Owner.Params.Output)
             {
@@ -1897,7 +1898,7 @@ namespace BetterGhPanel
         {
             private PointF _grip;
             private readonly bool _input;
-            // The name's width, measured when it is painted.
+            // The name's width, measured when it is painted; 0 when zoomed too far out to show it.
             private float _tagWidth = 17;
             internal RectangleF Tag => new RectangleF(_grip.X - 8 - _tagWidth, _grip.Y - 7, _tagWidth, 14);
             internal PanelPortAttributes(IGH_Param owner, IGH_Attributes parent, bool input) : base(owner, parent) { _input = input; }

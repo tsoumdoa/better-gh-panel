@@ -91,8 +91,10 @@ namespace BetterGhPanel
         private bool _addedInputWired;
         // The first wire a user draws into an added input opens the Table. Files, paste, undo
         // and scripts change sources without a wire gesture and leave Table as it was.
-        private void InputSourcesChanged(object sender, GH_ParamServerEventArgs e)
+        private void InputChanged(object sender, GH_ParamServerEventArgs e)
         {
+            if (e.OriginalArguments.Type is not (GH_ObjectEventType.Sources or GH_ObjectEventType.PersistentData)) return;
+            _tableFitPending = true;
             Attributes?.ExpireLayout();
             if (Params.Input.IndexOf(e.Parameter) < 2 || IsHeaderInput(e.Parameter)) return;
             bool wiring = Instances.ActiveCanvas?.ActiveInteraction is GH_WireInteraction or GH_RewireInteraction;
@@ -100,9 +102,11 @@ namespace BetterGhPanel
             // Replacing a wire removes the old one first; the new one is not a first wire.
             _addedInputWired = wiring || AddedInputWires > 0;
             if (!opens) return;
+            // Grasshopper records the wire just before drawing it; one undo then takes back both.
+            var undo = OnPingDocument()?.UndoServer;
+            bool recorded = undo?.FirstUndoName is "New wire" or "Add wire" or "Rewire";
             ChangeSetting("Table view", false, true, (component, value) => component.ApplyPanelSplit(value));
-            // Grasshopper has just recorded the wire; one undo takes back both.
-            OnPingDocument()?.UndoUtil.MergeRecords(2);
+            if (recorded) undo!.MergeRecords(2);
         }
 
         private List<PanelTableColumn> CaptureTableColumns(IGH_DataAccess da, GH_Structure<IGH_Goo> inputTree,

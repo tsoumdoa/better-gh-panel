@@ -368,7 +368,7 @@ namespace BetterGhPanel
 
         private void HoverCanvasMouseLeave(object? sender, EventArgs e) => LeavePanel();
 
-        private void LeavePanel()
+        internal void LeavePanel()
         {
             ClearHover();
             if (_hoverCanvas != null) InvalidateHover(_hoverCanvas, AddBounds);

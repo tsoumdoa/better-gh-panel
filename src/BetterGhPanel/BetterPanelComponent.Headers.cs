@@ -81,12 +81,13 @@ namespace BetterGhPanel
         internal string TableHeaderTitle(int index)
         {
             var input = index == 0 ? Params.Input[0] : TableColumns[index - 1].Input;
-            return HeaderTitleForInput(input, input.NickName);
+            return HeaderTitleForInput(input);
         }
+        internal static string InputName(IGH_Param input) => string.IsNullOrWhiteSpace(input.NickName) ? input.Name : input.NickName;
 
         private int HeaderSlot(IGH_Param input) => Params.Input.TakeWhile(value => !ReferenceEquals(value, input)).Count(IsTableDataInput);
         internal string HeaderTitleForInput(IGH_Param input, string? fallback = null) =>
-            PanelTableText.HeaderTitle(_headerTitles, HeaderSlot(input), fallback ?? input.NickName);
+            PanelTableText.HeaderTitle(_headerTitles, HeaderSlot(input), fallback ?? InputName(input));
         internal bool HasHeaderTitle(int index)
         {
             var input = index == 0 ? Params.Input[0] : TableColumns[index - 1].Input;

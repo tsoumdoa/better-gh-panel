@@ -191,7 +191,6 @@ namespace BetterGhPanel
                     _pairedError = pairedError;
                     PairedData = pairedTree;
                     _tableColumns.Clear(); _tableColumns.AddRange(tableColumns);
-                    _fittedInputs ??= tableColumns.Select(column => column.Input).ToArray();
                     _addedInputWired = AddedInputWires > 0;
                     _geometryUnitSystem = unitSystem; _geometryTolerance = tolerance; _geometryUnits = units;
                     _geometryContext = context; _captureHasGeometry = HasGeometry(snapshot);

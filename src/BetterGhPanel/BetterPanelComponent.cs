@@ -54,7 +54,7 @@ namespace BetterGhPanel
                 Rhino.RhinoDoc.ActiveDoc?.Views.Redraw();
             };
             UpdateOutputDescriptions();
-            Params.ParameterSourcesChanged += InputSourcesChanged;
+            Params.ParameterChanged += InputChanged;
             RowSelection.Changed += (_, __) =>
             {
                 ++_selectionVersion;
@@ -278,6 +278,7 @@ namespace BetterGhPanel
             {
                 _previewSuspended = true;
                 (Attributes as BetterPanelAttributes)?.ClearRowSelection();
+                (Attributes as BetterPanelAttributes)?.LeavePanel();
                 ClearHighlight();
                 CancelPendingCopy();
                 CanvasTextInput.CloseActive();
@@ -307,6 +308,7 @@ namespace BetterGhPanel
             ClearHighlight();
             (Attributes as BetterPanelAttributes)?.ResetViewState();
             (Attributes as BetterPanelAttributes)?.ReleaseKeyboardFocus();
+            (Attributes as BetterPanelAttributes)?.LeavePanel();
             RowSelection.Clear();
             CanvasTextInput.CloseActive();
             QueryPreviewActive = false;

@@ -52,15 +52,15 @@ namespace BetterGhPanel
         }
         private RectangleF HeaderTarget(int index, bool border)
         {
-            var rect = _columnRects[index];
-            return border ? new RectangleF(rect.Right - 4, rect.Y, 8, rect.Height) :
-                ColumnArea(index, _tableHeader.Y, RowHeight);
+            // A column cut off at the panel's edge is resized from there.
+            var area = ColumnArea(index, _tableHeader.Y, RowHeight);
+            return border && !area.IsEmpty ? new RectangleF(area.Right - 4, area.Y, 8, area.Height) : area;
         }
         private bool HeaderTargetPainted(GH_Canvas canvas, int index, bool border = false) => index >= 0 && index < _columnRects.Count &&
             ReferenceEquals(_paintedCanvas, canvas) && RowsAreCurrent(PanelOwner.Session.Result) &&
             (border ? _paintedHeaderBorders : _paintedHeaders).TryGetValue(ColumnId(index), out var painted) && painted == HeaderTarget(index, border);
 
-        private void FitTableOnPaint(Graphics g, PanelQueryResult result, Font font)
+        private void FitTableOnPaint(GH_Canvas canvas, Graphics g, PanelQueryResult result, Font font)
         {
             if (_resizing || !PanelOwner.TableFitPending || !TableVisible || !PanelOwner.Session.HasCurrentResult ||
                 !PanelOwner.TableSummariesCurrent) return;
@@ -68,8 +68,11 @@ namespace BetterGhPanel
             using var renderer = new CanvasRowRenderer(g, result.Snapshot.Rows.Count, options.SortMode != PanelSortMode.SourceOrder);
             if (PanelOwner.CreateSetTree) SizeSetColumn(g, renderer, result);
             PrepareTable(g, result, options, font, renderer);
+            float before = _layout.Panel.Width;
             PanelOwner.FitTableWidth(_tableWidth + 36);
             Layout();
+            // Grasshopper drew the wires first, to where the outputs were.
+            if (_layout.Panel.Width != before) canvas.Invalidate();
             _preservePaintedTargets = false;
         }
         private string? SortedColumnName(PanelQueryOptions options) => options.SortColumn == Guid.Empty ? null :
@@ -123,6 +126,8 @@ namespace BetterGhPanel
                 options.SortMode == PanelSortMode.ValueAscending ? " ▲" : " ▼";
         }
 
+        // Without D there is nothing to pair with yet, which is no error.
+        private bool Mismatched(PanelTableColumn? column) => column != null && column.Pair == null && PanelOwner.InputBranchCount > 0;
         private string ColumnTitle(int index) => ColumnTitle(index, SortArrow(index));
         private string ColumnTitle(int index, string arrow)
         {
@@ -145,7 +150,7 @@ namespace BetterGhPanel
             else if (index > 0 && PanelOwner.TableColumns[index - 1].HomogeneousMetric)
                 title += PanelOwner.TableColumns[index - 1].HeaderSuffix(PanelOwner.UnitConversion);
             else if (units.Length > 0) title += " \u00b7 " + units;
-            return title + arrow + (index > 0 && PanelOwner.TableColumns[index - 1].Pair == null ? " !" : "");
+            return title + arrow + (index > 0 && Mismatched(PanelOwner.TableColumns[index - 1]) ? " !" : "");
         }
 
         private bool DataHasFormula()
@@ -364,6 +369,7 @@ namespace BetterGhPanel
             _frozenWidth = Math.Min(_frozenWidth, manualD ? _list.Width - PanelTableText.MinimumColumnWidth : Math.Max(_list.Width * 0.45f, _list.Width - others));
             // Sideways scrolling rests on column edges, so the first scrolled column always shows from its start.
             float overhang = others - (_list.Width - _frozenWidth), edgeAt = 0, rest = 0;
+            if (_resizingColumn.HasValue) overhang = Math.Max(overhang, _horizontalOffset); // The dragged border stays under the pointer.
             for (int index = 1; index < widths.Length - 1 && edgeAt < overhang; index++)
             {
                 edgeAt += widths[index];
@@ -425,9 +431,9 @@ namespace BetterGhPanel
                 PaintColumn(g, index, _tableHeader.Y, RowHeight, bounds =>
                 {
                     var column = columnIndex == 0 ? null : PanelOwner.TableColumns[columnIndex - 1];
-                    if (column != null && column.Pair == null) Fill(g, PanelTheme.Rgb(255, 246, 222), bounds);
+                    if (Mismatched(column)) Fill(g, PanelTheme.Rgb(255, 246, 222), bounds);
                     var (left, right, numeric) = HeaderInsets(columnIndex);
-                    Text(g, ColumnTitle(columnIndex), bold, column == null ? Accent : column.Pair == null ? PanelTheme.PairingWarning : Ink,
+                    Text(g, ColumnTitle(columnIndex), bold, column == null ? Accent : Mismatched(column) ? PanelTheme.PairingWarning : Ink,
                         new RectangleF(bounds.X + left, bounds.Y, Math.Max(0, bounds.Width - left - right), bounds.Height), numeric ? numbers : Tight);
                     var search = PanelOwner.Session.Options;
                     bool targeted = search.SearchPaired ? column == PanelOwner.PairedColumn && column?.Pair != null : columnIndex == 0;
@@ -437,10 +443,8 @@ namespace BetterGhPanel
                 });
                 var target = HeaderTarget(index, false);
                 if (target.Width > 0 && TargetPainted(g, target)) _paintedHeaders[ColumnId(index)] = target;
-                float edge = _columnRects[index].Right;
-                var clip = ColumnClip(index, _tableHeader.Y, RowHeight);
                 var border = HeaderTarget(index, true);
-                if (edge >= clip.Left && edge <= clip.Right && TargetPainted(g, border)) _paintedHeaderBorders[ColumnId(index)] = border;
+                if (border.Width > 0 && TargetPainted(g, border)) _paintedHeaderBorders[ColumnId(index)] = border;
             }
             using var line = new Pen(PanelTheme.Rgb(193, 205, 191));
             g.DrawLine(line, _tableHeader.X, _tableHeader.Bottom - 1, _tableHeader.Right, _tableHeader.Bottom - 1);
@@ -735,10 +739,9 @@ namespace BetterGhPanel
                 int nearest = -1; float distance = 4.01f;
                 for (int index = 0; index < _columnRects.Count; index++)
                 {
-                    float edge = _columnRects[index].Right;
-                    var clip = ColumnClip(index, _tableHeader.Y, RowHeight);
-                    if (edge < clip.Left || edge > clip.Right) continue;
-                    float delta = Math.Abs(point.X - edge);
+                    var area = ColumnArea(index, _tableHeader.Y, RowHeight);
+                    if (area.IsEmpty) continue;
+                    float delta = Math.Abs(point.X - area.Right);
                     if (delta <= 4 && delta < distance) { nearest = index; distance = delta; }
                 }
                 return nearest;
@@ -766,12 +769,14 @@ namespace BetterGhPanel
 
         private string ColumnBranchCell(string path, int column) => PanelOwner.TableColumns[column].BranchCell(PanelOwner.Session.Result, path, PanelOwner.UnitConversion, PanelOwner.DecimalPlaces, PanelOwner.RoundUpFactor);
 
+        // -1 is D, and NoColumn the blank strip beside the last column that shows.
+        private const int NoColumn = -2;
         private int CellColumnAt(PointF point)
         {
             if (!TableVisible || point.X < _list.X + _frozenWidth) return -1;
             for (int index = 1; index < _columnRects.Count; index++)
                 if (ColumnArea(index, point.Y, 1).Contains(point)) return index - 1;
-            return -1;
+            return NoColumn;
         }
         private GH_ObjectResponse? ClickTableHeader(GH_Canvas canvas, GH_CanvasMouseEvent e)
         {
@@ -782,7 +787,7 @@ namespace BetterGhPanel
             {
                 if (e.Clicks > 1) return GH_ObjectResponse.Handled;
                 _resizingColumn = ColumnId(index); _columnDragStart = e.CanvasX;
-                _columnDragWidth = _columnPreviewWidth = _columnRects[index].Width;
+                _columnDragWidth = _columnPreviewWidth = ColumnArea(index, _tableHeader.Y, RowHeight).Width;
                 return GH_ObjectResponse.Capture;
             }
             if (!HeaderCanSort(index)) return GH_ObjectResponse.Handled;
@@ -819,7 +824,7 @@ namespace BetterGhPanel
                     PanelOwner.TableHeaderTitle(index) + " has " + column.Tree.PathCount + " branches; " + PanelOwner.TableHeaderTitle(0) + " has " + PanelOwner.InputBranchCount + ". Sorting is unavailable.";
             }
             if (PanelOwner.HasHeaderTitle(index))
-                e.Description += "\nInput: " + (index == 0 ? PanelOwner.Params.Input[0].NickName : PanelOwner.TableColumns[index - 1].Input.NickName);
+                e.Description += "\nInput: " + BetterPanelComponent.InputName(index == 0 ? PanelOwner.Params.Input[0] : PanelOwner.TableColumns[index - 1].Input);
         }
         private bool SplitTooltip(PointF point, GH_TooltipDisplayEventArgs e)
         {
