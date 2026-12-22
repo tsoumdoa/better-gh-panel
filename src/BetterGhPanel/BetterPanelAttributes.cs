@@ -126,7 +126,6 @@ namespace BetterGhPanel
 
         internal void ResetViewState(bool keepViewRestore = false)
         {
-            ClearTableWidths();
             // An unconfirmed live search never survives a reset or a new input.
             EndQueryPreview(_previewOwner);
             if (!keepViewRestore) { _viewRestore = null; _selectionRestore = null; _savedSelection = null; }
@@ -225,7 +224,6 @@ namespace BetterGhPanel
 
         internal void OnQueryStarted()
         {
-            ClearTableWidths();
             InvalidatePaintedHits();
         }
 
@@ -705,9 +703,10 @@ namespace BetterGhPanel
         private string EmptyTreeMessage() => PanelOwner.CleanedEmptyBranches > 0
             ? $"All {PanelOwner.CleanedEmptyBranches} branches are empty" : "Connect a tree to start exploring.";
 
-        private static bool ShowDataTypes(PanelQueryResult result, PanelQueryOptions options) => options.DisplaysDataFilterValue ||
+        // Table keeps D's types while a filter narrows them, so its columns hold still.
+        private bool ShowDataTypes(PanelQueryResult result, PanelQueryOptions options) => options.DisplaysDataFilterValue ||
             result.DisplaySet != null ||
-            result.Statistics.TypeCounts.Count > 1 || options.OnlyInvalid;
+            (TableVisible ? result.Snapshot.TypeCounts.Count > 1 : result.Statistics.TypeCounts.Count > 1 || options.OnlyInvalid);
 
         private void DrawDataCell(Graphics g, CanvasRowRenderer renderer, PanelQueryResult result, PanelQueryOptions options, int position,
             RectangleF bounds, float valueStart, float setWidth, Font font, Font small, Font mono, bool grouped = true, float pathWidth = 0,
@@ -1590,7 +1589,7 @@ namespace BetterGhPanel
             if (sender.Viewport.Zoom < 0.5f) return base.RespondToMouseDoubleClick(sender, e);
             int border = HeaderColumnAt(e.CanvasLocation, true);
             if (border >= 0 && !HeaderTargetPainted(sender, border, true)) return GH_ObjectResponse.Handled;
-            if (border >= 0) { _resizingColumn = null; PanelOwner.SetColumnWidth(ColumnId(border), null); _autoWidths.Remove(ColumnId(border)); sender.Invalidate(); return GH_ObjectResponse.Handled; }
+            if (border >= 0) { _resizingColumn = null; PanelOwner.SetColumnWidth(ColumnId(border), null); sender.Invalidate(); return GH_ObjectResponse.Handled; }
             if (_tableHeader.Contains(e.CanvasLocation)) return GH_ObjectResponse.Handled;
             if (_rowMenuResult != null || _menu.Kind != CanvasMenuKind.None) return GH_ObjectResponse.Handled;
             if (StaleRowsAt(e.CanvasLocation)) return GH_ObjectResponse.Handled;

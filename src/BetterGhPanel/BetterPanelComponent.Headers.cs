@@ -114,7 +114,6 @@ namespace BetterGhPanel
             _headerTitles = values;
             CancelPendingCopy();
             var attributes = Attributes as BetterPanelAttributes;
-            attributes?.ClearTableWidths();
             attributes?.InvalidatePaintedHits();
             Instances.ActiveCanvas?.Invalidate();
         }
