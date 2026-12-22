@@ -192,27 +192,24 @@ namespace BetterGhPanel
                     !ReferenceEquals(session, _session) || !ReferenceEquals(snapshot, session.Snapshot) || _queryTree == null || QueryPreviewActive) return;
                 _preserveQuery = true;
                 _reuseQuery = true;
-                _keepUnchangedOutputs = UnchangedOutputsKept(session);
+                _outputsToKeep = UnchangedOutputsKept(session);
                 try { ExpireSolution(false); }
-                finally { _preserveQuery = _keepUnchangedOutputs = false; }
+                finally { _preserveQuery = false; _outputsToKeep = KeptOutputs.None; }
             });
         }
 
-        // A publication that reuses the published D tree expires only S, plus
-        // B + F when they follow Selection. Kept outputs are set again from the
-        // same cached trees, so their recipients already hold this data.
+        // S always expires. B + F can stay only when reusing a completed Results mask and pair.
         protected override void ExpireDownStreamObjects()
         {
-            _keptScope = null;
-            if (!_keepUnchangedOutputs)
+            _keptOutputs = _outputsToKeep;
+            if (_keptOutputs == KeptOutputs.None)
             {
                 KeepOutputs(false);
                 base.ExpireDownStreamObjects();
                 return;
             }
-            _keptScope = OutputScope;
             for (int i = 0; i < Params.Output.Count; i++)
-                if (!KeptOutput(i, OutputScope)) Params.Output[i].ExpireSolution(false);
+                if (!KeptOutput(i, _keptOutputs)) Params.Output[i].ExpireSolution(false);
         }
 
         public override void ComputeData()
@@ -220,7 +217,7 @@ namespace BetterGhPanel
             base.ComputeData();
             // No publication (disabled included) or a changed kept tree: expire those
             // recipients next solution.
-            if (_keptScope is PanelOutputScope kept) ExpireKeptOutputsLater(kept);
+            if (_keptOutputs != KeptOutputs.None) ExpireKeptOutputsLater(_keptOutputs);
         }
 
         public override void ClearData()
