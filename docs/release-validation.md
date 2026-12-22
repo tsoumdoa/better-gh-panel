@@ -1,5 +1,19 @@
 # Release validation records
 
+## 0.8.0-beta
+
+Ships #120, #121 and #123: selected rows draw when Grasshopper previews selected components only, idle and hover repaints are gone or limited to what changed, a **+** adds inputs, every input is named, tables fit their columns, and big lists cost less to solve. A second model reviewed the stack and asked for one fix (a name's click area reached the wire area of the input above), which is in this release. The fix itself was not reviewed again.
+
+`npm run check` passed on the merged source commit: 73 managed tests on each of net48 and net8.0, the packaging test, both runtime builds and the native smoke host compile. The managed capture checks (`--tree-only`, Grasshopper libraries without a Rhino process) passed 155 checks against the plugin extracted from the final archive. The same plugin passed 41 checks of wiring, name clicks and the **+** button on Grasshopper's own canvas outside Rhino. The extracted net7.0 and net48 assemblies report `0.8.0-beta+828933a1d1f1196ec4e4d733d499b946c64aabf4`.
+
+**Rhino validation covers an earlier build, not the final archive.** Before the last four commits of #121 (how names are drawn and clicked, and scrollbar paging), the stack ran in Rhino 8 on Windows without a window:
+- The full native inventory, from a scratch copy that starts Rhino without a window and continues after a failure, gave the same results as 0.7.0-beta: 489 passed and the same 6 failed. Five look like outdated tests (#124). The sixth, "actual viewport drawing uses the newly admitted selected geometry", is not explained.
+- With "selected only" on, a clicked row drew the same picture as with the filter off, for Brep, curve, mesh and point rows. Table columns of volumes, lengths and meshes showed the right values, and arrow keys and Delete respected panel focus.
+
+Not exercised: the final archive in Rhino, right-drag panning inside Rhino, other display modes, columns still measuring when the table fits, Mac, and the Windows .NET Framework host.
+
+Artifact source commit: `828933a1d1f1196ec4e4d733d499b946c64aabf4`. Archive: `panel-plus-0.8.0-beta-rh8_0-any.yak`. SHA-256: `d15bb04d2a36b215cddedf85ef692190ecd692cfd422443dbd56d21a705a30e8`. GitHub prerelease and public Yak publication succeeded, and a fresh GitHub asset download matches the archive SHA-256.
+
 ## 0.7.0-beta
 
 Ships the simplification and speed series (#105–#110, #112, #114, #116, #117): the set-occurrence drawer, the double-click full-value window and measurement retention are removed; row clicks expire only the outputs they change; capture, sorting, search, selection, colour by value and menus do less work. Each PR was reviewed by a second model and its findings were fixed or recorded.
