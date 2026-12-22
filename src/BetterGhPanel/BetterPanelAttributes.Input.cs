@@ -24,7 +24,7 @@ namespace BetterGhPanel
             "PgUp/PgDn/Home/End scroll. ←/→ or Shift+wheel move one Table column. Ctrl/Cmd+C copies selected values. Ctrl/Cmd+A selects all. Ctrl/Cmd+F or / searches. Ctrl/Cmd+G jumps to a row. " +
             "The wheel scrolls rows (hold any modifier to zoom). Esc clears the selection, then releases focus. Delete works only when Panel+ is selected.";
         private RectangleF _hoverBounds;
-        private bool _hoverIsControl;
+        private bool _hoverIsControl, _panelHovered;
         private GH_Canvas? _hoverCanvas;
         private int _wheelRemainder;
         private int _keyboardCursor = -1;
@@ -309,12 +309,13 @@ namespace BetterGhPanel
                 _copiedUntil = default;
                 canvas.Invalidate();
             }
+            TrackHoverCanvas(canvas);
+            if (!_panelHovered) { _panelHovered = true; InvalidateHover(canvas, AddBounds); }
             var bounds = HoverTargetAt(point, out bool control);
             if (bounds != _hoverBounds)
             {
                 InvalidateHover(canvas, _hoverBounds);
                 _hoverBounds = bounds;
-                if (!bounds.IsEmpty) TrackHoverCanvas(canvas);
                 InvalidateHover(canvas, bounds);
             }
             _hoverIsControl = control && !bounds.IsEmpty;
@@ -334,7 +335,7 @@ namespace BetterGhPanel
 
         private void RenderHover(Graphics g)
         {
-            if (_hoverBounds.IsEmpty || _menu.Kind != CanvasMenuKind.None || _rowMenuResult != null) return;
+            if (_hoverBounds.IsEmpty || _hoverBounds == AddBounds || _menu.Kind != CanvasMenuKind.None || _rowMenuResult != null) return;
             if (!_hoverIsControl && !RowsAreCurrent(PanelOwner.Session.Result)) return;
             Fill(g, PanelTheme.Hover, _hoverBounds);
         }
@@ -359,18 +360,27 @@ namespace BetterGhPanel
         // The host stops reporting moves once the pointer leaves this component.
         private void HoverCanvasMouseMove(object? sender, MouseEventArgs e)
         {
-            if (sender is GH_Canvas canvas && _hoverBounds.Contains(canvas.Viewport.UnprojectPoint(e.Location))) return;
-            ClearHover();
+            if (sender is not GH_Canvas canvas) return;
+            var point = canvas.Viewport.UnprojectPoint(e.Location);
+            if (!Bounds.Contains(point)) LeavePanel();
+            else if (!_hoverBounds.Contains(point)) ClearHover();
         }
 
-        private void HoverCanvasMouseLeave(object? sender, EventArgs e) => ClearHover();
+        private void HoverCanvasMouseLeave(object? sender, EventArgs e) => LeavePanel();
+
+        private void LeavePanel()
+        {
+            ClearHover();
+            if (_hoverCanvas != null) InvalidateHover(_hoverCanvas, AddBounds);
+            _panelHovered = false;
+            DetachHoverCanvas();
+        }
 
         internal void ClearHover()
         {
             if (_hoverCanvas != null) InvalidateHover(_hoverCanvas, _hoverBounds);
             _hoverBounds = RectangleF.Empty;
             _hoverIsControl = false;
-            DetachHoverCanvas();
         }
 
         // Upstream recomputes keep the scroll position when the new tree has the

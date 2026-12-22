@@ -526,6 +526,18 @@ namespace BetterGhPanel
 
         private const float MaximumTagWidth = 74;
 
+        // "+" sits one grip spacing below the last input, clear of that grip's wire picking.
+        // It shows while the pointer is over the panel or the panel is selected.
+        private RectangleF AddBounds
+        {
+            get
+            {
+                if (PanelOwner.PanelMinimized || !_panelHovered && !Selected) return RectangleF.Empty;
+                var last = Owner.Params.Input[Owner.Params.Input.Count - 1].Attributes.InputGrip;
+                return new RectangleF(last.X - 6, last.Y + CanvasPanelSize.MinimumPortSpacing - 6, 12, 12);
+            }
+        }
+
         private void RenderPorts(Graphics g, GH_Canvas canvas, Font font, StringFormat trim)
         {
             bool names = canvas.Viewport.Zoom >= 0.5f;
@@ -553,6 +565,17 @@ namespace BetterGhPanel
                 if (names)
                     Text(g, parameter.NickName, font, Muted,
                         new RectangleF(grip.X + 8, grip.Y - 8, 12, 16), trim);
+            }
+            var add = AddBounds;
+            if (names && !add.IsEmpty)
+            {
+                g.FillEllipse(CanvasPaint.Brush(PanelTheme.Background), add);
+                if (_hoverBounds == add) g.FillEllipse(CanvasPaint.Brush(PanelTheme.Hover), add);
+                g.DrawEllipse(border, add);
+                using var plus = new Pen(Accent, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+                float x = add.X + 6, y = add.Y + 6;
+                g.DrawLine(plus, x - 2.75f, y, x + 2.75f, y);
+                g.DrawLine(plus, x, y - 2.75f, x, y + 2.75f);
             }
             g.SmoothingMode = smoothing;
         }

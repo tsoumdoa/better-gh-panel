@@ -58,6 +58,7 @@ namespace BetterGhPanel
         // Resize precedes Move for cursor picking, independently of hover fill.
         private ControlEntry[] CreateControlHits() => new[]
         {
+            new ControlEntry(_ => AddBounds, ClickAdd, TooltipAdd, click: ControlStep.Header, hover: ControlStep.Header, tooltip: ControlStep.Main),
             new ControlEntry(_ => _tableHeader, ClickTableHeader, TooltipTableHeader, click: ControlStep.BeforeTrack, hover: ControlStep.Main, tooltip: ControlStep.Main,
                 visible: _ => TableVisible && PanelOwner.Session.HasCurrentResult, hoverRects: HeaderHoverRects),
             new ControlEntry(layout => layout.Close, ClickClose, TooltipClose, click: ControlStep.Header, hover: ControlStep.Header, tooltip: ControlStep.Main),
@@ -119,6 +120,18 @@ namespace BetterGhPanel
             if (entry == null) return false;
             entry.Tooltip!(point, e);
             return true;
+        }
+
+        private GH_ObjectResponse? ClickAdd(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            // The new input's grip lands under the pointer.
+            SuppressTrailingDoubleClick();
+            ClearHover();
+            PanelOwner.AddColumn();
+            PerformLayout();
+            CanvasDoubleClickGuard.Start(sender, e);
+            sender.Invalidate();
+            return GH_ObjectResponse.Handled;
         }
 
         private GH_ObjectResponse? ClickMove(GH_Canvas sender, GH_CanvasMouseEvent e) => base.RespondToMouseDown(sender, e);
@@ -309,6 +322,12 @@ namespace BetterGhPanel
                 if (changed) InvalidatePaintedHits();
                 sender.Invalidate();
             }, valid: text => int.TryParse(text.Trim(), out _));
+        }
+
+        private void TooltipAdd(PointF point, GH_TooltipDisplayEventArgs e)
+        {
+            e.Title = "Add column";
+            e.Description = "Add an input to show as a table column.";
         }
 
         private void TooltipClose(PointF point, GH_TooltipDisplayEventArgs e)
