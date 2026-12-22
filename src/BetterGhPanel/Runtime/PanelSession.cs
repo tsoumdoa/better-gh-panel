@@ -135,6 +135,12 @@ namespace BetterGhPanel.Runtime
             _inputSuspended = false;
             _geometry.Attach(Snapshot);
             if (_disposed || _awaitingSnapshot || !ReferenceEquals(Snapshot, snapshot)) return;
+            // A query that reads every row's text gets it here, before its inline budget starts.
+            // Searches on F format its numbers themselves.
+            bool pairedText = _options.SearchPaired && !_options.CreateSet;
+            if (_options.CreateSet || PanelQueryEngine.UsesDisplayedText(_options))
+                foreach (var row in (pairedText ? _pairedColumn?.Snapshot : Snapshot)?.Rows ?? Array.Empty<PanelRow>())
+                    if (row.GeometryInfo == null && !(pairedText && row.NumericValue.HasValue)) _ = row.DisplayValue;
             QueueQuery();
         }
 
@@ -289,9 +295,8 @@ namespace BetterGhPanel.Runtime
             _geometry.RequestVisible(snapshot, Array.Empty<int>());
             if (_awaitingSnapshot) { Notify(); return; }
             PanelQueryWork? work = null;
-            // Regex and native calls cannot yield midway through one operation.
-            // All other queries get the same time budget regardless of tree size.
-            if (options.SearchMode != PanelSearchMode.Regex && !measureGeometry && !measurePaired && sortColumn == null)
+            // Managed queries can yield between rows, regex before every match.
+            if (!measureGeometry && !measurePaired && sortColumn == null)
             {
                 try
                 {

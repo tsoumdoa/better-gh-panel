@@ -52,23 +52,30 @@ namespace BetterGhPanel.Core
 
     public static class PanelProperties
     {
+        // Only wrap dictionaries whose builder relinquishes ownership. Public callers
+        // may still hold a mutable backing store even for a read-only dictionary.
+        internal sealed class Frozen : ReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>
+        {
+            internal Frozen(Dictionary<PanelSearchMode, PanelPropertyValue?> values) : base(values) { }
+        }
+
         public static readonly IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> Empty =
-            new ReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>(new Dictionary<PanelSearchMode, PanelPropertyValue?>());
+            new Frozen(new Dictionary<PanelSearchMode, PanelPropertyValue?>());
         // Captured Boolean scalars share one of two frozen dictionaries. Captured text
         // scalars share TextScalar's keys; TryGet derives its values from StringValue.
         internal static readonly IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> BooleanTrue = Single(PanelSearchMode.BooleanValue, PanelPropertyValue.Boolean(true));
         internal static readonly IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> BooleanFalse = Single(PanelSearchMode.BooleanValue, PanelPropertyValue.Boolean(false));
         internal static readonly IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> TextScalar =
-            new ReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>(new Dictionary<PanelSearchMode, PanelPropertyValue?> { [PanelSearchMode.TextValue] = null, [PanelSearchMode.CharacterCount] = null });
+            new Frozen(new Dictionary<PanelSearchMode, PanelPropertyValue?> { [PanelSearchMode.TextValue] = null, [PanelSearchMode.CharacterCount] = null });
         private static IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> Single(PanelSearchMode mode, PanelPropertyValue value) =>
-            new ReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>(new Dictionary<PanelSearchMode, PanelPropertyValue?> { [mode] = value });
+            new Frozen(new Dictionary<PanelSearchMode, PanelPropertyValue?> { [mode] = value });
         public static IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?> Freeze(IReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>? values)
         {
             if (values == null || values.Count == 0) return Empty;
-            if (ReferenceEquals(values, TextScalar) || ReferenceEquals(values, BooleanTrue) || ReferenceEquals(values, BooleanFalse)) return values;
+            if (values is Frozen) return values;
             var copy = new Dictionary<PanelSearchMode, PanelPropertyValue?>();
             foreach (var pair in values) copy.Add(pair.Key, pair.Value);
-            return new ReadOnlyDictionary<PanelSearchMode, PanelPropertyValue?>(copy);
+            return new Frozen(copy);
         }
         public static bool IsProperty(PanelSearchMode mode) => mode >= PanelSearchMode.Radius && Enum.IsDefined(typeof(PanelSearchMode), mode);
         public static bool IsMetadata(PanelSearchMode mode) => mode == PanelSearchMode.DataType || mode == PanelSearchMode.Validity || mode == PanelSearchMode.BranchPath || mode == PanelSearchMode.ItemIndex;

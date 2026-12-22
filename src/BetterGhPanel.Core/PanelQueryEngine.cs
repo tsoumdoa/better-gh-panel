@@ -105,9 +105,11 @@ namespace BetterGhPanel.Core
             }
 
             var hasFormulaValues = false;
+            // One regex match can take 100 ms, so the clock is read before each.
+            bool slowRows = search.HasFilter && query.SearchMode == PanelSearchMode.Regex;
             for (var i = 0; i < snapshot.Rows.Count; i++)
             {
-                if (work.ShouldYield()) yield return null;
+                if (work.ShouldYield(slowRows)) yield return null;
                 CheckCancellation(i, cancellationToken);
                 var row = snapshot.Rows[i];
                 if (row.IsNull) warnings.NullCount++;
@@ -474,7 +476,7 @@ namespace BetterGhPanel.Core
         }
 
         // A run with this many rows or characters can take longer than a UI budget to sort, and a sort cannot pause.
-        private const int LongSortRun = 65536, LongSortText = 64 * LongSortRun;
+        private const int LongSortRun = 65536, LongNumericSortRun = 131072, LongSortText = 64 * LongSortRun;
 
         // Captured rows are contiguous per branch, so each run of one path sorts on its own and
         // branch order is kept; a synthetic snapshot with interleaved paths sorts within each run.
@@ -488,15 +490,18 @@ namespace BetterGhPanel.Core
                 if (work.ShouldYield()) yield return null;
                 CheckCancellation(start, token);
                 string path = rows[positions[start]].Path;
+                bool numeric = keys[start].Rank == 0;
                 long textLength = keys[start].Text?.Length ?? 0;
                 for (end = start + 1; end < positions.Length && rows[positions[end]].Path == path; end++)
                 {
                     if (work.ShouldYield()) yield return null;
                     CheckCancellation(end, token);
+                    numeric &= keys[end].Rank == 0;
                     textLength += keys[end].Text?.Length ?? 0;
                 }
                 if (end - start < 2) continue;
-                if (end - start >= LongSortRun || textLength >= LongSortText ? work.ShouldYieldBeforeLongStep() : work.ShouldYield(beforeSlowStep: true)) yield return null;
+                bool longRun = end - start >= (numeric ? LongNumericSortRun : LongSortRun) || textLength >= LongSortText;
+                if (longRun ? work.ShouldYieldBeforeLongStep() : work.ShouldYield(beforeSlowStep: true)) yield return null;
                 token.ThrowIfCancellationRequested();
                 try { Array.Sort(keys, positions, start, end - start, comparer); }
                 catch (InvalidOperationException error) when (error.InnerException is OperationCanceledException)

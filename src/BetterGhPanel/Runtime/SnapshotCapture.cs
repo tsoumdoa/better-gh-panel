@@ -77,7 +77,8 @@ namespace BetterGhPanel.Runtime
                 for (var i = 0; i < items.Count; i++)
                 {
                     IGH_Goo? item = items[i];
-                    string type = item?.GetType().Name ?? "Null", display = item == null ? "<null>" : "<unavailable value>", reason = "";
+                    string type = item?.GetType().Name ?? "Null", reason = "";
+                    string? display = item == null ? "<null>" : "<unavailable value>";
                     string? stringValue = null;
                     double? number = null;
                     bool typeAvailable = false;
@@ -130,24 +131,26 @@ namespace BetterGhPanel.Runtime
                             {
                                 numericSummary = matrix.Summary();
                                 display = numericSummary?.Format(PanelUnits.AutomaticDecimals) ?? (matrix.HasValue ? "<empty>" : "<null>");
-                                if (matrix.Valid) properties = new Dictionary<PanelSearchMode, PanelPropertyValue?>
+                                if (matrix.Valid) properties = new PanelProperties.Frozen(new Dictionary<PanelSearchMode, PanelPropertyValue?>
                                 {
                                     [PanelSearchMode.RowCount] = PanelPropertyValue.Integer(matrix.Rows),
                                     [PanelSearchMode.ColumnCount] = PanelPropertyValue.Integer(matrix.Columns)
-                                };
+                                });
                             }
                             else if (managed.Raw is CapturedCultureValue culture)
                             {
                                 display = culture.Name == null ? "Null culture" : culture.Name.Length == 0 ? "Invariant culture" : culture.Name + " · " + culture.EnglishName;
-                                if (culture.Name != null) properties = new Dictionary<PanelSearchMode, PanelPropertyValue?>
-                                { [PanelSearchMode.CultureName] = PanelPropertyValue.String(culture.Name), [PanelSearchMode.EnglishName] = PanelPropertyValue.String(culture.EnglishName ?? "") };
+                                if (culture.Name != null) properties = new PanelProperties.Frozen(new Dictionary<PanelSearchMode, PanelPropertyValue?>
+                                { [PanelSearchMode.CultureName] = PanelPropertyValue.String(culture.Name), [PanelSearchMode.EnglishName] = PanelPropertyValue.String(culture.EnglishName ?? "") });
                             }
                             if (validity == PanelValidity.VerifiedInvalid) reason = "The value is invalid.";
                             else if (validity == PanelValidity.Unverified) reason = "Validity could not be safely verified.";
                         }
                         else validity = graphComplete ? SafeGooInspection.Validity(item, budget, out reason, out capturedGeometry, graph, directLeaf) : PanelValidity.Unverified;
                         if (!graphComplete) reason = "Validity could not be safely verified (capture graph limit).";
-                        if (!scalar.Available && inspected != null && identity.Group == null && (graphComplete || graph != null))
+                        // A valid point or vector gets its text from its components when first read.
+                        if (!scalar.Available && inspected != null && identity.Group == null && (graphComplete || graph != null) &&
+                            !(validity == PanelValidity.VerifiedValid && (inspected.GetType() == typeof(GH_Point) || inspected.GetType() == typeof(GH_Vector))))
                             display = FormatSummary(inspected, type, out numericSummary);
 
                         if (inspected != null && validity == PanelValidity.VerifiedValid)
@@ -169,20 +172,20 @@ namespace BetterGhPanel.Runtime
                                 properties = stringValue != null ? PanelProperties.TextScalar : inspected.GetType() != typeof(GH_Boolean) ? null :
                                     display == "True" ? PanelProperties.BooleanTrue : PanelProperties.BooleanFalse;
                             else properties = PanelPropertyCapture.Scalar(inspected, geometryUnits);
-                            if (groupSummary != null) properties = new Dictionary<PanelSearchMode, PanelPropertyValue?>
+                            if (groupSummary != null) properties = new PanelProperties.Frozen(new Dictionary<PanelSearchMode, PanelPropertyValue?>
                             {
                                 [PanelSearchMode.GroupName] = PanelPropertyValue.String(groupSummary.Name),
                                 [PanelSearchMode.ObjectCount] = PanelPropertyValue.Integer(groupSummary.Count)
-                            };
+                            });
                             geometry = GeometryHints.DescribeCaptured(inspected!, capturedGeometry, geometryUnits);
                             // Only a standalone exact holder and its captured inner object
                             // can enter either reconstruction or the compatibility fallback.
                             bool supported = capturedGeometry != null && hasReference && directLeaf.HasValue && directLeaf.Value.Trusted;
                             if (geometry?.CanMeasure == true && !supported) geometry = geometry.WithUnavailableMeasurement();
                             if (capturedGeometry is TextDot || capturedGeometry is TextEntity || capturedGeometry is Leader) stringValue = geometry?.Description;
-                            display = geometry?.FormatCompact(PanelUnitConversion.None, PanelUnits.AutomaticDecimals) ?? display;
                         }
                         capabilities = Capabilities(inspected, validity, capturedGeometry, geometry) | (components == null ? PanelSearchCapabilities.None : PanelSearchCapabilities.Components);
+                        if (geometry != null || components != null) display = null;
                     }
                     catch (Exception)
                     {
@@ -338,12 +341,12 @@ namespace BetterGhPanel.Runtime
             if (runtime == typeof(GH_Point))
             {
                 var value = ((GH_Point)goo).Value;
-                return string.Format(CultureInfo.InvariantCulture, "({0:G8}, {1:G8}, {2:G8})", value.X, value.Y, value.Z);
+                return new PanelComponents(value.X, value.Y, value.Z, "").Format(false);
             }
             if (runtime == typeof(GH_Vector))
             {
                 var value = ((GH_Vector)goo).Value;
-                return string.Format(CultureInfo.InvariantCulture, "<{0:G8}, {1:G8}, {2:G8}>", value.X, value.Y, value.Z);
+                return new PanelComponents(value.X, value.Y, value.Z, "").Format(true);
             }
             if (runtime == typeof(GH_Colour))
             {

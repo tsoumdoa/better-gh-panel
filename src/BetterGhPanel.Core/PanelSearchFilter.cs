@@ -42,7 +42,7 @@ namespace BetterGhPanel.Core
             {
                 try { _regex = new Regex(_text, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100)); }
                 catch (ArgumentException) { throw new ArgumentException("Invalid regular expression. Check the pattern and try again."); }
-                _regexBudget = Stopwatch.StartNew();
+                _regexBudget = new Stopwatch();
             }
             else
             {
@@ -87,8 +87,12 @@ namespace BetterGhPanel.Core
             {
                 token.ThrowIfCancellationRequested();
                 if (_regexBudget!.ElapsedMilliseconds >= 2000) throw RegexTooSlow();
-                try { return MatchesText(DisplayText(row, conversion, measured)); }
+                string text = DisplayText(row, conversion, measured);
+                // Only matching counts; formatting a big list is not the pattern's fault.
+                _regexBudget.Start();
+                try { return MatchesText(text); }
                 catch (RegexMatchTimeoutException) { throw RegexTooSlow(); }
+                finally { _regexBudget.Stop(); }
             }
             if (_comparison == null)
             {
