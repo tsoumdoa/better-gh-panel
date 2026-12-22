@@ -245,6 +245,8 @@ namespace BetterGhPanel
         private void InvalidateStaleCapture(PanelSession session, GH_Document? document, long generation)
         {
             if (generation != _solveGeneration || !ReferenceEquals(session, _session)) return;
+            // New model units or tolerance after a finished capture are not input that keeps changing.
+            if (_measurementSnapshot != null && ContextFenced && !GeometryContextCurrent(_geometryContext)) _captureRetries = 0;
             long invalidated = ++_solveGeneration;
             _queryTree = null;
             _scalarInputs = _presentedScalars = Array.Empty<CapturedScalar>();
