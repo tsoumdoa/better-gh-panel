@@ -1,5 +1,17 @@
 # Release validation records
 
+## 0.8.1-beta
+
+Fixes panels that emptied when the model units or tolerance changed twice with no new input (#130). It also ships the test cleanup (#127, #128), which removed plugin code only the tests used. A second model reviewed the cleanup and its findings were fixed. The units fix was not reviewed by a second model.
+
+`npm run check` passed on the release branch: 93 managed tests on each of net48 and net8.0, the packaging test, both runtime builds and the native smoke host compile. The extracted net7.0 and net48 assemblies report `0.8.1-beta+9db06c9b676b95c4fc34e35d2ec0568242a38031`.
+
+**Validated in Rhino 8.36 on Windows, without a window.** The plugin extracted from the final archive passed the full native inventory: **capture-safety** 18, **preview-safety** 39 and **standalone-compatibility** 27 checks. The managed capture checks (`--tree-only`) also passed on it. The units check fails without the fix and passes with it. The counts are lower than for earlier releases because #128 combined many checks.
+
+Not exercised: windows, mouse and menus, the final archive installed through Yak, Mac, and the Windows .NET Framework host.
+
+Artifact source commit: `9db06c9b676b95c4fc34e35d2ec0568242a38031`. Archive: `panel-plus-0.8.1-beta-rh8_0-any.yak`. SHA-256: `4c44a09aa0470b0ef14d9daa167d2cf3d03389a3ec86e0f677ef02319af4310e`. GitHub prerelease and public Yak publication succeeded, and a fresh GitHub asset download matches the archive SHA-256.
+
 ## 0.8.0-beta
 
 Ships #120, #121 and #123: selected rows draw when Grasshopper previews selected components only, idle and hover repaints are gone or limited to what changed, a **+** adds inputs, every input is named, tables fit their columns, and big lists cost less to solve. A second model reviewed the stack and asked for one fix (a name's click area reached the wire area of the input above), which is in this release. The fix itself was not reviewed again.
