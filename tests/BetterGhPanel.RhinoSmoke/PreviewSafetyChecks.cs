@@ -36,6 +36,7 @@ internal static class PreviewSafetyChecks
             VerifyFrame(assembly);
             VerifyCopy(assembly, highlight);
             await VerifyDrawing(assembly);
+            await VerifyColumnSearch(assembly);
         }
         finally { if (clipboard == null) Forms.Clipboard.Clear(); else Forms.Clipboard.SetDataObject(clipboard, true); }
     }
@@ -200,7 +201,7 @@ internal static class PreviewSafetyChecks
     private static void VerifyCopy(Assembly assembly, object highlight)
     {
         object Copy(params IGH_Goo?[] values) => CallStatic(assembly, "PanelGeometryActions", "CopyGeometryWithSnapshot", values,
-            RhinoDoc.ActiveDoc.ModelUnitSystem, RhinoDoc.ActiveDoc.ModelAbsoluteTolerance, Always, Always, null)!;
+            RhinoDoc.ActiveDoc.ModelUnitSystem, RhinoDoc.ActiveDoc.ModelAbsoluteTolerance, Always, Always, null, false)!;
         object limited = Copy(Points(2200));
         Check(PropertyValue<bool>(limited, "Success") && PropertyValue<bool>(limited, "Exhausted"), "Copy reports reaching its row limit");
 
@@ -247,9 +248,17 @@ internal static class PreviewSafetyChecks
 
         var before = fixture.Output;
         string framed = (string)Call(fixture.Component, "FrameRowsWithCompletion", snapshot, new[] { 0, 2 }, null)!;
-        object?[] copy = { snapshot, new[] { 0, 2 }, null, null };
+        object?[] copy = { snapshot, new[] { 0, 2 }, null, null, false };
         Check(framed.Contains("1 skipped") && (bool)Call(fixture.Component, "TryCopyGeometryWithCompletion", copy)! && ((string)copy[3]!).Contains("1 skipped") &&
             before.SequenceEqual(fixture.Output), "Frame and Copy on panel rows report what they skipped and leave D unchanged");
+        var existing = rhino.Objects.Select(obj => obj.Id).ToHashSet();
+        object?[] bake = { snapshot, new[] { 0, 2 }, null, null, true };
+        Check((bool)Call(fixture.Component, "TryCopyGeometryWithCompletion", bake)! && ((string)bake[3]!).Contains("1 skipped"),
+            "Bake reports skipped non-geometry");
+        var baked = rhino.Objects.Where(obj => !existing.Contains(obj.Id)).ToArray();
+        Check(baked.Length == 1 && baked[0].Attributes.LayerIndex == rhino.Layers.CurrentLayerIndex &&
+            before.SequenceEqual(fixture.Output), "Bake adds only the selected geometry to the current layer and leaves D unchanged");
+        foreach (var obj in baked) rhino.Objects.Delete(obj.Id, true);
         view.ActiveViewport.SetCameraTarget(new Point3d(20, 0, 0), true);
 
         Highlight(0);
@@ -263,9 +272,47 @@ internal static class PreviewSafetyChecks
         Check(!document.IsModified && bounds.Contains(new Point3d(20, 5, 0)) && !bounds.Contains(new Point3d(-20, 0, 0)),
             "selecting another row replaces the preview bounds without a new solution or an unsaved change");
         Check(GreenPixels(view) > 25, "the selected line is drawn in the viewport");
+        document.PreviewFilter = GH_PreviewFilter.Selected;
+        Call(fixture.Component.Attributes, "SelectForRowPreview");
+        Check(fixture.Component.Attributes.Selected && GreenPixels(view) > 25, "Row click selects Panel+ in selected-only mode");
+        fixture.Component.Attributes.Selected = false;
+        Check(GreenPixels(view) == 0, "Deselecting Panel+ hides row highlights");
+        fixture.Component.Attributes.Selected = true;
+        Check(GreenPixels(view) > 25, "Reselecting Panel+ restores row highlights");
         Highlight();
         Check(GreenPixels(view) == 0, "clearing the selection removes it from the viewport");
         document.Properties.KeepOpen = false;
+    }
+
+    private static async Task VerifyColumnSearch(Assembly assembly)
+    {
+        using var fixture = await PanelFixture.Solve(assembly, new GH_Number(10), new GH_Number(20));
+        Call(fixture.Component, "AddColumn");
+        var column = (Grasshopper.Kernel.Parameters.Param_GenericObject)fixture.Component.Params.Input[2];
+        column.PersistentData.AppendRange(new IGH_Goo[] { new GH_Number(-6), new GH_Number(1) }, new Grasshopper.Kernel.Data.GH_Path(0));
+        column.ExpireSolution(false);
+        fixture.Solve();
+        PanelFormula.TryCompile("abs(x)", out var abs, out _);
+        Call(fixture.Component, "SetColumnFormula", column.InstanceGuid, abs);
+        var options = new PanelQueryOptions { SearchPaired = true, SearchColumn = column.InstanceGuid,
+            SearchMode = PanelSearchMode.Value, Search = "> 5" };
+        Call(fixture.Component, "UpdateSearchTarget", options);
+        await fixture.Ready(() => fixture.Result.RowPositions.SequenceEqual(new[] { 0 }));
+        Check(fixture.Result.Snapshot.Rows[0].NumericValue == 10, "Added column formula filters D without transforming D");
+        Call(fixture.Component, "SetMultiline", true);
+        Call(fixture.Component, "SetCanvasSize", (1600f, 360f, false));
+        Call(fixture.Component, "SetColumnWidth", column.InstanceGuid, 720f);
+        var archive = new GH_IO.Serialization.GH_Archive();
+        Check(archive.AppendObject(fixture.Component, "Panel"), "Write column settings");
+        var restored = PanelFixture.NewPanel(assembly);
+        Check(archive.ExtractObject(restored, "Panel"), "Read column settings");
+        var saved = PropertyValue<PanelQueryOptions>(PropertyValue<object>(restored, "Session"), "Options");
+        Check(saved.SearchColumn == restored.Params.Input[2].InstanceGuid &&
+            FieldValue<Dictionary<Guid, PanelFormula>>(restored, "_columnFormulas")[saved.SearchColumn].Text == "abs(x)",
+            "Search target and formula survive a save and reload");
+        Check(PropertyValue<bool>(restored, "Multiline") && PropertyValue<float>(restored, "CanvasWidth") == 1600 &&
+            FieldValue<Dictionary<Guid, float>>(restored, "ColumnWidths")[saved.SearchColumn] == 720,
+            "Wrapped rows, wide panel and wide column survive a save and reload");
     }
 
     private static int GreenPixels(RhinoView view)

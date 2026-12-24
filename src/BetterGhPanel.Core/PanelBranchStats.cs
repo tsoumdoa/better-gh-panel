@@ -83,9 +83,9 @@ namespace BetterGhPanel.Core
 
         // Columns show their own primary values, with D's units/rounding and no D formula.
         internal static IReadOnlyDictionary<string, PanelBranchStats> Column(PanelQueryResult data, PanelSnapshot snapshot,
-            Func<int, int?> partner, PanelQueryOptions options, IReadOnlyDictionary<int, PanelGeometryInfo?>? measurements, CancellationToken token)
+            Func<int, int?> partner, PanelQueryOptions options, IReadOnlyDictionary<int, PanelGeometryInfo?>? measurements, CancellationToken token, PanelFormula? formula = null)
         {
-            var query = options.Clone(); query.Formula = null; query.SearchMode = PanelSearchMode.Text; query.DisplayFilterValue = false;
+            var query = options.Clone(); query.Formula = formula; query.SearchMode = PanelSearchMode.Text; query.DisplayFilterValue = false;
             var stats = data.StatPaths.ToDictionary(path => path, path => new PanelBranchStats(query.StatKinds), StringComparer.Ordinal);
             foreach (int position in data.RowPositions)
             {

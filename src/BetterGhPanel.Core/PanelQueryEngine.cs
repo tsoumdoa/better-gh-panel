@@ -120,7 +120,7 @@ namespace BetterGhPanel.Core
                 measuredGeometry?.TryGetValue(i, out measured);
                 if (query.SearchPaired)
                 {
-                    if (search.HasFilter && !MatchesPartner(query.PairedSource, i, search, snapshot.UnitConversion, cancellationToken)) continue;
+                    if (search.HasFilter && !MatchesPartner(query.SearchColumn == Guid.Empty ? query.PairedSource : query.ColumnSearchSource, i, search, snapshot.UnitConversion, cancellationToken)) continue;
                 }
                 else if (!search.Matches(row, snapshot.UnitConversion, measured, cancellationToken)) continue;
                 if (set != null && !set.IncludeRow(i, measured)) continue;

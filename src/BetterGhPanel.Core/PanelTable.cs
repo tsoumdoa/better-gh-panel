@@ -233,7 +233,7 @@ namespace BetterGhPanel.Core
         internal static string HeaderTitle(IReadOnlyList<string?> titles, int index, string fallback) =>
             index >= 0 && index < titles.Count && !string.IsNullOrWhiteSpace(titles[index]) ? titles[index]! : fallback;
 
-        internal const float MinimumColumnWidth = 48, MaximumColumnWidth = 320;
+        internal const float MinimumColumnWidth = 48, AutoColumnWidth = 320, MaximumColumnWidth = 4096;
         internal static string LengthBadge(int total, int dataTotal) => total > dataTotal
             ? "+" + (total - dataTotal) + " extra" : total + " of " + dataTotal;
         internal static bool NumericColumn(PanelSnapshot? snapshot) => snapshot?.TypeCounts.Count > 0 &&
@@ -244,44 +244,44 @@ namespace BetterGhPanel.Core
         internal static string Summary(IReadOnlyList<string> preview, int count, bool set = true) => count == 0 ? set ? "<empty set>" : "<empty branch>" :
             string.Join(" · ", preview.Select(PanelValuePresentation.Visualize).Select(value => value.Length <= 120 ? value : value.Substring(0, 119) + "…")) +
             (count > preview.Count ? " … +" + (count - preview.Count) + (set ? " in this set" : " items") : "");
-        internal static string Value(PanelRow row, PanelUnitConversion conversion, int decimals, double factor) =>
+        internal static string Value(PanelRow row, PanelUnitConversion conversion, int decimals, double factor, PanelFormula? formula = null) =>
             !row.IsNull && row.IsValid && row.NumericValue.HasValue
-                ? PanelUnits.Format(PanelUnits.Transform(row.NumericValue.Value, conversion, factor, decimals), PanelUnitConversion.None, decimals)
+                ? PanelUnits.Format(PanelUnits.Transform(row.NumericValue.Value, conversion, factor, decimals, formula), PanelUnitConversion.None, decimals)
                 : PanelValuePresentation.FormatDisplay(row, PanelUnitConversion.None, PanelUnits.AutomaticDecimals);
-        internal static PanelRow PresentedRow(PanelRow row, PanelUnitConversion conversion, int decimals, double factor) =>
-            new PanelRow(row.OriginalIndex, row.Path, row.TypeName, Value(row, conversion, decimals, factor),
-                row.IsValid && row.NumericValue.HasValue ? PanelUnits.Transform(row.NumericValue.Value, conversion, factor, decimals) : (double?)null,
+        internal static PanelRow PresentedRow(PanelRow row, PanelUnitConversion conversion, int decimals, double factor, PanelFormula? formula = null) =>
+            new PanelRow(row.OriginalIndex, row.Path, row.TypeName, Value(row, conversion, decimals, factor, formula),
+                row.IsValid && row.NumericValue.HasValue ? PanelUnits.Transform(row.NumericValue.Value, conversion, factor, decimals, formula) : (double?)null,
                 isNull: row.IsNull, isValid: row.IsValid);
 
         // Geometry columns compare the primary displayed metric, never their type or hints.
         // A metric column keeps every other kind (including ordinary numbers) last.
         internal static PanelRow MetricSortRow(PanelRow row, PanelGeometryInfo? geometry,
-            PanelUnitConversion conversion, int decimals, double factor, bool homogeneous = false)
+            PanelUnitConversion conversion, int decimals, double factor, bool homogeneous = false, PanelFormula? formula = null)
         {
             double? value = null;
             if (row.IsValid && !row.IsNull && geometry?.Value is double metric &&
                 metric >= 0 && !double.IsNaN(metric) && !double.IsInfinity(metric))
             {
                 double presented = PanelUnits.Transform(PanelUnits.ConvertGeometry(metric, geometry.Power, geometry.Units, conversion),
-                    PanelUnitConversion.None, factor, decimals);
+                    PanelUnitConversion.None, factor, decimals, formula);
                 if (!double.IsNaN(presented) && !double.IsInfinity(presented)) value = presented;
             }
             return new PanelRow(row.OriginalIndex, row.Path, row.TypeName,
-                GeometryCell(row, geometry, homogeneous, false, conversion, decimals, factor), value, isNull: !value.HasValue);
+                GeometryCell(row, geometry, homogeneous, false, conversion, decimals, factor, formula), value, isNull: !value.HasValue);
         }
 
         internal static PanelRow? ColumnSortRow(PanelSnapshot snapshot, PanelRow row, PanelGeometryInfo? geometry,
-            bool homogeneous, PanelUnitConversion conversion, int decimals, double factor, bool summary = false)
+            bool homogeneous, PanelUnitConversion conversion, int decimals, double factor, bool summary = false, PanelFormula? formula = null)
         {
-            if (!snapshot.HasGeometryMetrics) return PresentedRow(row, conversion, decimals, factor);
-            if (summary) return SummarySortRow(row, geometry, homogeneous, conversion, decimals, factor);
-            var key = MetricSortRow(row, geometry, conversion, decimals, factor, homogeneous);
+            if (!snapshot.HasGeometryMetrics) return PresentedRow(row, conversion, decimals, factor, formula);
+            if (summary) return SummarySortRow(row, geometry, homogeneous, conversion, decimals, factor, formula);
+            var key = MetricSortRow(row, geometry, conversion, decimals, factor, homogeneous, formula);
             return key.IsNull ? null : key;
         }
 
         internal static PanelRow SummarySortRow(PanelRow row, PanelGeometryInfo? geometry, bool homogeneous,
-            PanelUnitConversion conversion, int decimals, double factor) => new PanelRow(row.OriginalIndex, row.Path,
-                row.TypeName, GeometryCell(row, geometry, homogeneous, false, conversion, decimals, factor), null);
+            PanelUnitConversion conversion, int decimals, double factor, PanelFormula? formula = null) => new PanelRow(row.OriginalIndex, row.Path,
+                row.TypeName, GeometryCell(row, geometry, homogeneous, false, conversion, decimals, factor, formula), null);
 
         internal static bool HasGeometryMetric(PanelGeometryInfo? geometry) => geometry != null &&
             (geometry.CanMeasure || geometry.Value.HasValue || geometry.MeasurementUnavailable);
@@ -289,9 +289,9 @@ namespace BetterGhPanel.Core
         internal static string GeometryCell(PanelRow row, PanelGeometryInfo? geometry, bool homogeneous, bool measuring,
             PanelUnitConversion conversion, int decimals, double factor, PanelFormula? formula = null)
         {
-            if (row.IsNull || geometry == null) return Value(row, conversion, decimals, factor);
+            if (row.IsNull || geometry == null) return Value(row, conversion, decimals, factor, formula);
             if (!row.IsValid) return row.Validity == PanelValidity.VerifiedInvalid ? "invalid" : "unverified";
-            if (!HasGeometryMetric(geometry)) return Value(row, conversion, decimals, factor);
+            if (!HasGeometryMetric(geometry)) return Value(row, conversion, decimals, factor, formula);
             if (measuring) return "measuring…";
             string number = GeometryNumber(geometry!, conversion, decimals, factor, includeUnits: !homogeneous, formula: formula);
             return homogeneous ? number : StockTypeLabels.ShortName(row.TypeName) +
@@ -305,16 +305,16 @@ namespace BetterGhPanel.Core
                     includeUnits, roundUpFactor: factor, formula: formula) : "unavailable";
 
         internal static string ColumnValue(PanelSnapshot snapshot, int item, PanelGeometryInfo? metric, bool homogeneous, bool measuring,
-            PanelUnitConversion conversion, int decimals, double factor, PanelSearchMode? mode) =>
+            PanelUnitConversion conversion, int decimals, double factor, PanelSearchMode? mode, PanelFormula? formula = null) =>
             mode is PanelSearchMode comparison
-                ? PanelFilterValue.Format(snapshot, snapshot.Rows[item], comparison, decimals, metric, roundUpFactor: factor, pairedConversion: conversion)
-                : GeometryCell(snapshot.Rows[item], metric, homogeneous, measuring, conversion, decimals, factor);
+                ? PanelFilterValue.Format(snapshot, snapshot.Rows[item], comparison, decimals, metric, roundUpFactor: factor, formula: formula, pairedConversion: conversion)
+                : GeometryCell(snapshot.Rows[item], metric, homogeneous, measuring, conversion, decimals, factor, formula);
 
         internal static PanelPreviewValue ColumnPreviewValue(PanelSnapshot snapshot, int item, PanelGeometryInfo? metric, bool homogeneous,
-            bool measuring, PanelUnitConversion conversion, int decimals, double factor, PanelSearchMode? mode, string title)
+            bool measuring, PanelUnitConversion conversion, int decimals, double factor, PanelSearchMode? mode, string title, PanelFormula? formula = null)
         {
             var row = snapshot.Rows[item];
-            string text = ColumnValue(snapshot, item, metric, homogeneous, measuring, conversion, decimals, factor, mode);
+            string text = ColumnValue(snapshot, item, metric, homogeneous, measuring, conversion, decimals, factor, mode, formula);
             bool pending = text == "measuring…" && (measuring || mode.HasValue);
             if (!row.IsValid || row.IsNull || pending) return default(PanelPreviewValue).WithLabel(text, pending);
 
@@ -325,7 +325,7 @@ namespace BetterGhPanel.Core
                     return PanelProperties.TryGet(row, comparison, metric, out var property) && property != null
                         ? PanelPreviewValue.FromCategory(text) : default(PanelPreviewValue).WithLabel(text, false);
                 digits = PanelFilterValue.Format(snapshot, row, comparison, decimals, metric, includeUnits: false,
-                    roundUpFactor: factor, pairedConversion: conversion);
+                    roundUpFactor: factor, formula: formula, pairedConversion: conversion);
                 unit = PanelFilterValue.UnitSymbol(snapshot, row, comparison, metric, conversion);
                 if (comparison != PanelSearchMode.Value) name = PanelProperties.IsProperty(comparison) ? PanelProperties.Label(comparison) : comparison.ToString();
             }
@@ -333,7 +333,7 @@ namespace BetterGhPanel.Core
             {
                 name = metric.MetricName;
                 unit = PanelPropertyValue.Numeric(0, metric.Power, metric.Units).UnitSymbol(conversion);
-                digits = GeometryNumber(metric, conversion, decimals, factor, includeUnits: false);
+                digits = GeometryNumber(metric, conversion, decimals, factor, includeUnits: false, formula: formula);
             }
             else if (row.NumericValue.HasValue) digits = text;
             else return metric == null ? PanelPreviewValue.FromCategory(text) : default(PanelPreviewValue).WithLabel(text, false);

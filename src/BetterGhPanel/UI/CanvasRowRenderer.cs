@@ -62,8 +62,24 @@ namespace BetterGhPanel.UI
                     new RectangleF(indexStart, row.Y, _indexWidth, row.Height), true, 2);
         }
 
-        internal void DrawValue(Graphics graphics, string value, Font textFont, Color color, RectangleF bounds, bool numeric) =>
-            DrawCell(graphics, value, numeric ? _number : textFont, color, bounds, numeric);
+        private readonly StringFormat _wrapped = new StringFormat
+        {
+            FormatFlags = StringFormatFlags.LineLimit,
+            Trimming = StringTrimming.EllipsisCharacter
+        };
+
+        internal void DrawValue(Graphics graphics, string value, Font textFont, Color color, RectangleF bounds, bool numeric)
+        {
+            if (numeric || bounds.Height <= 17)
+            {
+                DrawCell(graphics, value, numeric ? _number : textFont, color, bounds, numeric);
+                return;
+            }
+            if (bounds.Width <= 0) return;
+            // Bound work for long user strings. Copy and View full value keep the source.
+            string text = Core.PanelTextPreview.ForTooltip(value);
+            graphics.DrawString(text, textFont, CanvasPaint.Brush(color), bounds, _wrapped);
+        }
 
         internal void DrawNumber(Graphics graphics, string value, Color color, RectangleF bounds, bool rightAligned = true) =>
             DrawCell(graphics, value, _number, color, bounds, rightAligned);
@@ -93,6 +109,7 @@ namespace BetterGhPanel.UI
             _number.Dispose();
             _index.Dispose();
             _format.Dispose();
+            _wrapped.Dispose();
         }
     }
 }

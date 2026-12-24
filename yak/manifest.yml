@@ -8,7 +8,7 @@ description: >
   Browse branches, measure geometry, search, filter and sort, reshape trees and create sets,
   preview selected rows in Rhino, and send exactly what you picked downstream.
   New in 0.8: selected rows preview when Grasshopper shows selected components only, a + button adds inputs, tables fit their columns, and big lists solve faster.
-  0.8.1-beta fixes panels that emptied when the model units changed twice.
+  0.9.0-beta adds column search and formulas, wrapped text, wider panels and baking to the current layer.
 url: https://github.com/tsoumdoa/better-gh-panel
 icon: icon.png
 keywords:

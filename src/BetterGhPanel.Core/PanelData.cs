@@ -347,6 +347,10 @@ namespace BetterGhPanel.Core
         public string Search { get; set; } = string.Empty;
         public PanelSearchMode SearchMode { get; set; } = PanelSearchMode.Text;
         public bool SearchPaired { get; set; }
+        public Guid SearchColumn { get; set; }
+        internal PanelPairedQuerySource? ColumnSearchSource { get; set; }
+        internal PanelFormula? PairedFormula { get; set; }
+        internal PanelFormula? SearchFormula { get; set; }
         internal bool DisplaysDataFilterValue => DisplayFilterValue && !SearchPaired;
         internal bool ShowsDataListLength => DisplaysDataFilterValue && SearchMode == PanelSearchMode.ListLength;
         internal PanelPairedQuerySource? PairedSource { get; set; }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0-beta
+
+- Click a table header to search its column, including inputs added with **+**. Shift-click cycles sorting.
+- Right-click a header to apply Absolute value, Negate, Square root or a custom formula to that column.
+- Choose **Wrap text in all rows** for a three-line preview. Drag panels and columns wider, up to 4,096 canvas units before table scaling.
+- Right-click selected rows to **Bake to current layer** in Rhino. With selected-only preview, deselecting Panel+ hides highlights and reselecting it restores them.
+
 ## 0.8.1-beta
 
 - **Panels stay filled when model units change.** Changing the model units or tolerance twice in a row could empty a panel showing geometry, with the message "Input kept changing during capture". The panel now measures again each time.

@@ -127,6 +127,9 @@ namespace BetterGhPanel.Runtime
             else _options.TableSource = source;
         }
 
+        private PanelTableColumn? SearchTarget => _options.SearchColumn == Guid.Empty ? _pairedColumn :
+            _columns.Find(column => column.Input.InstanceGuid == _options.SearchColumn);
+
         public void AttachSnapshot(PanelSnapshot snapshot)
         {
             if (_disposed) return;
@@ -139,7 +142,7 @@ namespace BetterGhPanel.Runtime
             // Searches on F format its numbers themselves.
             bool pairedText = _options.SearchPaired && !_options.CreateSet;
             if (_options.CreateSet || PanelQueryEngine.UsesDisplayedText(_options))
-                foreach (var row in (pairedText ? _pairedColumn?.Snapshot : Snapshot)?.Rows ?? Array.Empty<PanelRow>())
+                foreach (var row in (pairedText ? SearchTarget?.Snapshot : Snapshot)?.Rows ?? Array.Empty<PanelRow>())
                     if (row.GeometryInfo == null && !(pairedText && row.NumericValue.HasValue)) _ = row.DisplayValue;
             QueueQuery();
         }
@@ -196,12 +199,12 @@ namespace BetterGhPanel.Runtime
             // The ordinary D renderer also signals hidden/offscreen/compact tables.
             // Explicit copy demand must not keep an inactive column measuring.
             foreach (var column in _columns.ToArray())
-                if (visiblePairedRows != null && column == _pairedColumn) continue;
+                if (visiblePairedRows != null && column == SearchTarget) continue;
                 else if ((_options.SortMode == PanelSortMode.SourceOrder || column.Input.InstanceGuid != _options.SortColumn) &&
                     (!_previewMeasurePaired || column != _pairedColumn))
                     column.Geometry?.CancelRequests(preserveQuery: true);
-            if (_pairedColumn?.Snapshot is PanelSnapshot pairedSnapshot && _pairedColumn.Pair is PanelPairedData pair)
-                _pairedColumn.Geometry?.RequestVisible(pairedSnapshot, visiblePairedRows != null && ReferenceEquals(snapshot, Snapshot)
+            if (SearchTarget is PanelTableColumn target && target.Snapshot is PanelSnapshot pairedSnapshot && target.Pair is PanelPairedData pair)
+                target.Geometry?.RequestVisible(pairedSnapshot, visiblePairedRows != null && ReferenceEquals(snapshot, Snapshot)
                     ? visiblePairedRows.Select(pair.ItemAt).Where(item => item.HasValue).Select(item => item!.Value)
                     : Array.Empty<int>());
             _geometry.RequestVisible(snapshot, visiblePositions);
@@ -272,7 +275,15 @@ namespace BetterGhPanel.Runtime
             var options = _options.Clone();
             options.PairedGroupingUnavailable = options.GroupByPaired &&
                 (_pairedColumn == null || _pairedColumn.Error != null);
-            var paired = options.SearchPaired || options.GroupByPaired ? _pairedColumn : null;
+            var searchColumn = options.SearchPaired ? SearchTarget : null;
+            options.SearchFormula = searchColumn?.Formula;
+            options.PairedFormula = _pairedColumn?.Formula;
+            if (options.SearchColumn != Guid.Empty && searchColumn?.Snapshot is PanelSnapshot columnSnapshot && searchColumn.Pair is PanelPairedData map)
+                options.ColumnSearchSource = new PanelPairedQuerySource(columnSnapshot, map.ItemAt, map.Flattened);
+            var searchQueue = searchColumn?.Geometry;
+            bool measureColumn = options.ColumnSearchSource?.Snapshot.HasMeasurableGeometry == true && searchQueue != null &&
+                !options.DisplayFilterValue && !string.IsNullOrWhiteSpace(options.Search);
+            var paired = options.SearchPaired && options.SearchColumn == Guid.Empty || options.GroupByPaired ? _pairedColumn : null;
             var pairedSnapshot = paired?.Snapshot;
             var pairedQueue = paired?.Geometry;
             if (pairedSnapshot != null && paired?.Pair is PanelPairedData pair)
@@ -296,7 +307,7 @@ namespace BetterGhPanel.Runtime
             if (_awaitingSnapshot) { Notify(); return; }
             PanelQueryWork? work = null;
             // Managed queries can yield between rows, regex before every match.
-            if (!measureGeometry && !measurePaired && sortColumn == null)
+            if (!measureGeometry && !measureColumn && !measurePaired && sortColumn == null)
             {
                 try
                 {
@@ -362,6 +373,18 @@ namespace BetterGhPanel.Runtime
                             if (!await pairedQueue!.MeasureAsync(source.Snapshot, candidates, token, requiredForQuery: true).ConfigureAwait(false)) return;
                             source.Measurements = await pairedQueue.CaptureCompletedAsync(source.Snapshot, candidates, token).ConfigureAwait(false);
                             if (source.Measurements == null) return;
+                        }
+                    }
+                    if (measureColumn && options.ColumnSearchSource is PanelPairedQuerySource target)
+                    {
+                        var filter = options.Clone();
+                        filter.GroupByPaired = false;
+                        var candidates = PanelQueryEngine.PairedGeometryCandidates(snapshot, filter, target, token).ToArray();
+                        if (candidates.Length > 0)
+                        {
+                            if (!await searchQueue!.MeasureAsync(target.Snapshot, candidates, token, requiredForQuery: true).ConfigureAwait(false)) return;
+                            target.Measurements = await searchQueue.CaptureCompletedAsync(target.Snapshot, candidates, token).ConfigureAwait(false);
+                            if (target.Measurements == null) return;
                         }
                     }
                     // Resume the same scan, statistics and sort state. Work already

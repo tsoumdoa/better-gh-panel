@@ -415,7 +415,7 @@ namespace BetterGhPanel
             if (PanelOwner.UnitConversion != PanelUnitConversion.None) parts.Insert(0, PanelUnits.Label(PanelOwner.UnitConversion));
             string setting = string.Join(" · ", parts);
             e.Text = setting.Length > 0 ? setting + " · changes numeric output" : "Changes numeric output";
-            e.Description = "Convert units, apply a formula in x (e.g. x*2, x-50), then round up by factor and set decimals (0–12). x is the converted number before rounding. Geometry stays unchanged.";
+            e.Description = "Units and decimals apply to all columns. In Table, right-click a column header for math and formulas. x is the converted number before rounding.";
         }
 
         private void TooltipTree(PointF point, GH_TooltipDisplayEventArgs e)
@@ -484,13 +484,13 @@ namespace BetterGhPanel
                 : PanelProperties.IsProperty(options.SearchMode) ? CanvasMenu.PropertyHelp(options.SearchMode)
                 : "Compare the shown number with >, >=, <, <=, = or != (a bare number means =). Rows without this value are excluded.";
             if (options.DisplayFilterValue)
-                e.Description = (options.SearchPaired ? "The F column shows the chosen value in Table. " : "Shows each item's value. ") +
+                e.Description = (options.SearchPaired ? "The search column shows the chosen value in Table. " : "Shows each item's value. ") +
                     "n/a means none. Click the search field to filter by it.";
             else if (!CanvasMenu.HasValueChoices(options.SearchMode)) e.Description += " Rows update as you type. Enter applies, Esc cancels.";
             if (options.SearchPaired)
             {
-                e.Description = "Search tests each D item's F partner. Types and Paths apply to D. " + e.Description;
-                if (PanelOwner.PairedUnavailableReason is string reason) e.Description = reason + " " + e.Description;
+                e.Description = "Search tests each D item's paired value. Types and Paths apply to D. " + e.Description;
+                if (PanelOwner.SearchUnavailableReason is string reason) e.Description = reason + " " + e.Description;
             }
             if (PanelOwner.Session.Error != null) e.Description = PanelOwner.Session.Error + "\n\n" + e.Description;
         }
@@ -516,8 +516,8 @@ namespace BetterGhPanel
         {
             e.Title = "Search mode";
             var options = PanelOwner.Session.Options;
-            e.Text = (options.SearchPaired ? "F · " : "") + CanvasMenu.SearchModeLabel(options.SearchMode);
-            if (options.SearchPaired && PanelOwner.PairedUnavailableReason is string reason)
+            e.Text = (options.SearchPaired ? SearchLabel + " · " : "") + CanvasMenu.SearchModeLabel(options.SearchMode);
+            if (options.SearchPaired && PanelOwner.SearchUnavailableReason is string reason)
             {
                 e.Description = reason + " Choose D in Search in to use D values.";
                 return;

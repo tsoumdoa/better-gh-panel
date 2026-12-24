@@ -12,6 +12,7 @@ namespace BetterGhPanel.Runtime
     internal sealed class PanelTableColumn
     {
         internal readonly IGH_Param Input;
+        internal PanelFormula? Formula { get; set; }
         internal readonly PanelPairedData? Pair;
         internal readonly GH_Structure<IGH_Goo>? Tree, LiveTree;
         internal readonly string? Error;
@@ -99,14 +100,14 @@ namespace BetterGhPanel.Runtime
             return value + (note.Length > 0 ? " · " + note : "");
         }
         internal string ItemValue(int item, PanelUnitConversion conversion, int decimals, double factor, PanelSearchMode? mode = null) =>
-            PanelTableText.ColumnValue(Snapshot!, item, Details(item), HomogeneousMetric, Measuring(item), conversion, decimals, factor, mode);
+            PanelTableText.ColumnValue(Snapshot!, item, Details(item), HomogeneousMetric, Measuring(item), conversion, decimals, factor, mode, Formula);
         internal PanelPreviewValue PreviewValue(int item, PanelUnitConversion conversion, int decimals, double factor, PanelSearchMode? mode, string title) =>
-            PanelTableText.ColumnPreviewValue(Snapshot!, item, Details(item), HomogeneousMetric, Measuring(item), conversion, decimals, factor, mode, title);
+            PanelTableText.ColumnPreviewValue(Snapshot!, item, Details(item), HomogeneousMetric, Measuring(item), conversion, decimals, factor, mode, title, Formula);
         internal string ItemTooltip(int item, PanelUnitConversion conversion, int decimals, double factor)
         {
             var row = Snapshot!.Rows[item];
             var geometry = Details(item);
-            string value = PanelValuePresentation.FormatDisplay(row, conversion, decimals, geometry, roundUpFactor: factor);
+            string value = PanelValuePresentation.FormatDisplay(row, conversion, decimals, geometry, roundUpFactor: factor, formula: Formula);
             if (!row.IsValid)
                 return value + "\n" + (string.IsNullOrWhiteSpace(row.InvalidReason)
                     ? row.Validity == PanelValidity.VerifiedInvalid ? "Geometry or value is invalid." : "Validity could not be verified." : row.InvalidReason);
@@ -188,11 +189,12 @@ namespace BetterGhPanel.Runtime
             var snapshot = Snapshot;
             var pair = Pair;
             bool homogeneous = HomogeneousMetric;
+            var formula = Formula;
             PanelRow? Convert(int item, bool summary = false)
             {
                 var row = snapshot!.Rows[item];
                 var geometry = metrics != null && metrics.TryGetValue(item, out var value) ? value ?? row.GeometryInfo?.WithUnavailableMeasurement() : row.GeometryInfo;
-                return PanelTableText.ColumnSortRow(snapshot, row, geometry, homogeneous, conversion, decimals, factor, summary);
+                return PanelTableText.ColumnSortRow(snapshot, row, geometry, homogeneous, conversion, decimals, factor, summary, formula);
             }
             return new PanelColumnSortKeys(position => pair?.ItemAt(position) is int item && snapshot != null ? Convert(item) : null,
                 (data, members) => pair == null || snapshot == null ? Enumerable.Empty<PanelRow>() :

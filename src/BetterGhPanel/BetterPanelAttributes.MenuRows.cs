@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using BetterGhPanel.Core;
 using BetterGhPanel.UI;
 using Grasshopper.GUI.Canvas;
@@ -24,7 +25,7 @@ namespace BetterGhPanel
                 CanvasMenuKind.Type => TypeMenuRows(options),
                 CanvasMenuKind.Sort => SortMenuRows(options),
                 CanvasMenuKind.HeaderSort => HeaderSortMenuRows(options),
-                CanvasMenuKind.Units => UnitMenuRows(options),
+                CanvasMenuKind.Units => UnitMenuRows(),
                 CanvasMenuKind.SearchMode => SearchModeMenuRows(options),
                 CanvasMenuKind.Comparison => ComparisonMenuRows(options),
                 CanvasMenuKind.Preview => PreviewMenuRows(options),
@@ -125,10 +126,50 @@ namespace BetterGhPanel
             bool enabled = HeaderSortEnabled;
             var current = options.SortColumn == _headerSortColumn ? options.SortMode : PanelSortMode.SourceOrder;
             var rows = new List<CanvasMenuRow>();
+            var id = _headerSortColumn;
+            var column = PanelOwner.TableColumns.FirstOrDefault(c => c.Input.InstanceGuid == id);
+            bool targeted = options.SearchPaired ? column != null && column == PanelOwner.SearchTarget : id == Guid.Empty;
+            rows.Add(new CanvasMenuRow("Search this column…", targeted, CloseMenuAnd(canvas => SearchHeader(canvas, id))) { Enabled = enabled });
+            AddMathRows(rows, id, id == Guid.Empty ? PanelOwner.Formula : column?.Formula, enabled);
+            rows.Add(new CanvasMenuRow("Wrap text in all rows", PanelOwner.Multiline,
+                CloseMenuAnd(canvas => PanelOwner.SetMultiline(!PanelOwner.Multiline))) { Section = true });
             foreach (var choice in CanvasMenu.HeaderSortChoices)
                 rows.Add(new CanvasMenuRow(choice.Label, choice.Value == current,
                     CloseMenuAnd(canvas => PanelOwner.SetColumnSort(_headerSortColumn, choice.Value))) { Enabled = enabled });
             return rows;
+        }
+
+        private void AddMathRows(List<CanvasMenuRow> rows, Guid id, PanelFormula? active, bool enabled)
+        {
+            void Preset(string label, string expression)
+            {
+                rows.Add(new CanvasMenuRow(label, active?.Text == expression, CloseMenuAnd(canvas =>
+                {
+                    if (PanelFormula.TryCompile(expression, out var operation, out _))
+                        PanelOwner.SetColumnFormula(id, operation);
+                })) { Enabled = enabled, Section = expression == "abs(x)" });
+            }
+            Preset("Absolute value", "abs(x)");
+            Preset("Negate", "-x");
+            Preset("Square root", "sqrt(x)");
+            rows.Add(new CanvasMenuRow("Formula…" + (active == null ? "" : "  " + active.Pretty),
+                active != null && active.Text != "abs(x)" && active.Text != "-x" && active.Text != "sqrt(x)",
+                CloseMenuAnd(canvas =>
+                {
+                    if (id == Guid.Empty) { EditFormula(canvas); return; }
+                    var anchor = _headerMenuAnchor;
+                    anchor.Width = Math.Max(anchor.Width, 160);
+                    anchor.X = Math.Min(anchor.X, _layout.Panel.Right - anchor.Width - 8);
+                    CanvasTextInput.Show(canvas, PanelOwner, anchor, active?.Text ?? "x", text =>
+                    {
+                        if (PanelFormula.TryCompile(text, out var parsed, out _)) PanelOwner.SetColumnFormula(id, parsed);
+                    }, valid: text => PanelFormula.TryCompile(text, out _, out _));
+                })) { Enabled = enabled });
+            rows.Add(new CanvasMenuRow("Formula off", active == null, CloseMenuAnd(canvas =>
+            {
+                if (id == Guid.Empty) PanelOwner.ClearFormula();
+                else PanelOwner.SetColumnFormula(id, null);
+            })) { Enabled = enabled && active != null });
         }
 
         private CanvasMenuRow BranchMenuRow(int index, PanelQueryOptions options)
@@ -152,7 +193,7 @@ namespace BetterGhPanel
             return new CanvasMenuRow(_menu.BranchLabel(index), path == options.BranchPath, CloseMenuAnd(canvas => SetBranchFilter(path)));
         }
 
-        private List<CanvasMenuRow> UnitMenuRows(PanelQueryOptions options)
+        private List<CanvasMenuRow> UnitMenuRows()
         {
             var rows = new List<CanvasMenuRow>();
             foreach (var conversion in CanvasMenu.UnitConversions)
@@ -161,8 +202,7 @@ namespace BetterGhPanel
             var formula = PanelOwner.Formula;
             double factor = PanelOwner.RoundUpFactor;
             int decimals = PanelOwner.DecimalPlaces;
-            rows.Add(new CanvasMenuRow("Formula: off", options.Formula == null, CloseMenuAnd(canvas => PanelOwner.ClearFormula())) { Section = true });
-            rows.Add(new CanvasMenuRow("Formula…" + (formula == null ? "" : " (" + formula.Pretty + ")"), options.Formula != null, CloseMenuAnd(EditFormula)));
+            if (!EffectiveTableVisible) AddMathRows(rows, Guid.Empty, formula, true);
             rows.Add(new CanvasMenuRow("Rounding: off", factor == 0,
                 CloseMenuAnd(canvas => PanelOwner.SetUnits(PanelOwner.UnitConversion, PanelOwner.DecimalPlaces, 0))) { Section = true });
             rows.Add(new CanvasMenuRow("Round up by factor…" + (factor > 0 ? " (" + PanelUnits.FormatFactor(factor, "G6") + ")" : ""), factor > 0,
@@ -194,7 +234,14 @@ namespace BetterGhPanel
         private List<CanvasMenuRow> SearchModeMenuRows(PanelQueryOptions options)
         {
             var rows = new List<CanvasMenuRow>();
-            for (int i = 0; i < _menu.SearchTargetRows; i++) rows.Add(new CanvasMenuRow("Search in") { Enabled = false, SearchTarget = true });
+            if (_menu.SearchTargetRows > 0) rows.Add(new CanvasMenuRow("Search in") { Enabled = false, SearchTarget = true });
+            foreach (var column in PanelOwner.TableColumns)
+            {
+                if (column == PanelOwner.PairedColumn) continue;
+                var id = column.Input.InstanceGuid;
+                rows.Add(new CanvasMenuRow("Search in · " + PanelOwner.HeaderTitleForInput(column.Input), options.SearchColumn == id,
+                    CloseMenuAnd(canvas => SetSearchTarget(canvas, true, id, PanelOwner.ColumnSnapshot(column)))) { Enabled = column.Pair != null });
+            }
             foreach (var choice in _menu.SearchChoicesShown)
                 rows.Add(new CanvasMenuRow(choice.Label, choice.Value == options.SearchMode, CloseMenuAnd(canvas => ChooseSearchMode(canvas, choice.Value))));
             return rows;

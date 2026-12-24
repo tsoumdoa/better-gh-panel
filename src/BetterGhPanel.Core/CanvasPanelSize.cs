@@ -19,8 +19,8 @@ namespace BetterGhPanel.Core
         internal static float CapsuleHeightForInputs(int inputs) => inputs <= 2 ? CapsuleHeight :
             Math.Max(CapsuleHeight, 24 + MinimumPortSpacing * (inputs - 1));
 
-        internal static float Width(float value) => Clamp(value, DefaultWidth, 300);
-        internal static float Height(float value) => Clamp(value, DefaultHeight, 220);
+        internal static float Width(float value) => Clamp(value, DefaultWidth, 300, 4096);
+        internal static float Height(float value) => Clamp(value, DefaultHeight, 220, 900);
         internal static CanvasPanelDisplay NextDisplay(CanvasPanelDisplay display) =>
             display == CanvasPanelDisplay.Full ? CanvasPanelDisplay.Half : CanvasPanelDisplay.Full;
         internal static float PresetWidth(int index) => 320 + index * 60;
@@ -33,7 +33,7 @@ namespace BetterGhPanel.Core
             return -1;
         }
 
-        private static float Clamp(float value, float fallback, float minimum) =>
-            float.IsNaN(value) || float.IsInfinity(value) ? fallback : Math.Max(minimum, Math.Min(900, value));
+        private static float Clamp(float value, float fallback, float minimum, float maximum) =>
+            float.IsNaN(value) || float.IsInfinity(value) ? fallback : Math.Max(minimum, Math.Min(maximum, value));
     }
 }

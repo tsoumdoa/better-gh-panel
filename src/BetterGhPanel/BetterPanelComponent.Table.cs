@@ -19,7 +19,7 @@ namespace BetterGhPanel
         internal IReadOnlyList<PanelTableColumn> TableColumns => _tableColumns;
         internal PanelTableColumn? PairedColumn => _tableColumns.Count > 0 && _tableColumns[0].Input == Params.Input[1] ? _tableColumns[0] : null;
         // The colour menu needs F's captured type even while colour is off.
-        private bool KeepPairedPresentation(PanelQueryOptions options) => options.SearchPaired || GroupByPaired ||
+        private bool KeepPairedPresentation(PanelQueryOptions options) => options.SearchPaired && options.SearchColumn == Guid.Empty || GroupByPaired ||
             LabelSource >= PanelLabelSource.Paired || ColourByPaired;
         private bool UsesPairedPreviewValues => LabelSource >= PanelLabelSource.Paired || ColourByPaired && ActiveValuePalette != PanelValuePalette.Off;
 
@@ -38,7 +38,7 @@ namespace BetterGhPanel
         }
 
         private static PanelSearchMode? PairedComparisonMode(PanelQueryOptions options, PanelQueryResult result) =>
-            options.SearchPaired && options.DisplayFilterValue && result.DisplaySet == null ? options.SearchMode : (PanelSearchMode?)null;
+            options.SearchPaired && options.SearchColumn == Guid.Empty && options.DisplayFilterValue && result.DisplaySet == null ? options.SearchMode : (PanelSearchMode?)null;
 
         private void RefreshPairedPreviewSource()
         {
@@ -51,33 +51,35 @@ namespace BetterGhPanel
             else column.ReleasePresentation();
             ConfigureColumnGeometry();
         }
-        internal PanelSnapshot SearchSnapshot(bool paired)
+        internal PanelTableColumn? SearchTarget => Session.Options.SearchColumn == Guid.Empty ? PairedColumn :
+            _tableColumns.Find(c => c.Input.InstanceGuid == Session.Options.SearchColumn);
+        internal string? SearchUnavailableReason => Session.Options.SearchColumn == Guid.Empty ? PairedUnavailableReason :
+            SearchTarget?.Pair == null ? "Search input is missing or cannot be paired with D." : null;
+        internal PanelSnapshot SearchSnapshotForPort(bool paired) => paired ? ColumnSnapshot(PairedColumn) : Session.Snapshot;
+        internal PanelSnapshot ColumnSnapshot(PanelTableColumn? column)
         {
-            if (!paired) return Session.Snapshot;
-            PairedColumn?.Capture(_geometryUnits);
-            return PairedColumn?.Snapshot ?? PanelSnapshot.Empty;
+            column?.Capture(_geometryUnits);
+            return column?.Snapshot ?? PanelSnapshot.Empty;
         }
+        internal PanelSnapshot SearchSnapshot(bool paired) => paired ? ColumnSnapshot(SearchTarget) : Session.Snapshot;
         internal void UpdateSearchTarget(PanelQueryOptions options) => Session.UpdateQuery(WithCurrentColumnSort(options));
         internal bool ShowsPairedComparison(PanelTableColumn column)
         {
             var options = Session.Options;
-            return column == PairedColumn && options.SearchPaired && options.DisplayFilterValue;
+            return options.SearchPaired && options.DisplayFilterValue && column == SearchTarget;
         }
 
         internal string PairedComparisonValue(int position)
         {
-            var column = PairedColumn;
+            var column = SearchTarget;
             return column?.Snapshot != null && column.Pair?.ItemAt(position) is int item
                 ? column.ItemValue(item, UnitConversion, DecimalPlaces, RoundUpFactor, Session.Options.SearchMode) : "—";
         }
 
         internal string ResultColumnCell(PanelTableColumn column, PanelQueryResult result, int position)
         {
-            if (column == PairedColumn)
-            {
-                if (result.DisplaySet?.IsPaired == true) return result.DisplaySet.Values[position].Text;
-                if (ShowsPairedComparison(column)) return PairedComparisonValue(position);
-            }
+            if (column == PairedColumn && result.DisplaySet?.IsPaired == true) return result.DisplaySet.Values[position].Text;
+            if (ShowsPairedComparison(column)) return PairedComparisonValue(position);
             return column.Cell(result, position, UnitConversion, DecimalPlaces, RoundUpFactor);
         }
         private IEnumerable<IGH_Param> PresentTableInputs => Params.Input.Skip(1).Where(input => IsTableDataInput(input) && InputPresent(input));
@@ -117,7 +119,8 @@ namespace BetterGhPanel
             if (pairedPresent)
             {
                 var column = new PanelTableColumn(Params.Input[1], paired, pairedTree, pairedError, livePairedTree);
-                if (PanelSplit || Session.Options.SortColumn == column.Input.InstanceGuid || KeepPairedPresentation(Session.Options)) column.Capture(units);
+                if (PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || KeepPairedPresentation(Session.Options)) column.Capture(units);
+                if (_columnFormulas.TryGetValue(column.Input.InstanceGuid, out var formula)) column.Formula = formula;
                 columns.Add(column);
             }
             for (int index = 2; index < Params.Input.Count; index++)
@@ -128,7 +131,8 @@ namespace BetterGhPanel
                 var tree = PanelTreeOperations.CopyStructure(live);
                 var map = PanelOutputOperations.Pair(inputTree, tree, sources, TrimDepth, SimplifyTree, FlattenTree, ReverseTree, out var error, CleanTree);
                 var column = new PanelTableColumn(Params.Input[index], map, tree, error, live);
-                if (PanelSplit || Session.Options.SortColumn == column.Input.InstanceGuid) column.Capture(units);
+                if (PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid) column.Capture(units);
+                if (_columnFormulas.TryGetValue(column.Input.InstanceGuid, out var formula)) column.Formula = formula;
                 columns.Add(column);
             }
             return columns;
@@ -149,7 +153,7 @@ namespace BetterGhPanel
         {
             if (PanelSplit) return;
             foreach (var column in _tableColumns)
-                if ((options.SortMode == PanelSortMode.SourceOrder || column.Input.InstanceGuid != options.SortColumn) &&
+                if (column.Input.InstanceGuid != options.SearchColumn && (options.SortMode == PanelSortMode.SourceOrder || column.Input.InstanceGuid != options.SortColumn) &&
                     (column != PairedColumn || !KeepPairedPresentation(options)))
                     column.ReleasePresentation();
         }
@@ -167,6 +171,7 @@ namespace BetterGhPanel
             ReleaseInactiveColumns(options);
             if (KeepPairedPresentation(options)) PairedColumn?.Capture(_geometryUnits);
             column?.Capture(_geometryUnits);
+            _tableColumns.Find(c => c.Input.InstanceGuid == options.SearchColumn)?.Capture(_geometryUnits);
             ConfigureColumnGeometry();
             options.ColumnSortKeys = column?.SortKeys(UnitConversion, DecimalPlaces, RoundUpFactor);
             return options;

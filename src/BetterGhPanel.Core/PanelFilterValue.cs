@@ -110,7 +110,7 @@ namespace BetterGhPanel.Core
             if (row.Validity == PanelValidity.VerifiedInvalid) return "invalid";
             if (mode == PanelSearchMode.Value)
                 return row.NumericValue.HasValue
-                    ? PanelUnits.Format(pairedConversion.HasValue ? PanelUnits.Transform(row.RawNumericValue!.Value, conversion, roundUpFactor, decimals) :
+                    ? PanelUnits.Format(pairedConversion.HasValue ? PanelUnits.Transform(row.RawNumericValue!.Value, conversion, roundUpFactor, decimals, formula) :
                         PanelValuePresentation.PresentedNumber(row, decimals, roundUpFactor, formula), includeUnits ? conversion : PanelUnitConversion.None,
                         decimals) : "n/a";
             if (mode == PanelSearchMode.X || mode == PanelSearchMode.Y || mode == PanelSearchMode.Z)

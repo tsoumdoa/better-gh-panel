@@ -63,6 +63,7 @@ namespace BetterGhPanel
                 var before = options.Clone();
                 options.Search = "";
                 options.SearchMode = PanelSearchMode.Text;
+                options.SearchColumn = System.Guid.Empty;
                 options.SearchPaired = false;
                 options.DisplayFilterValue = false;
                 options.TypeName = null;

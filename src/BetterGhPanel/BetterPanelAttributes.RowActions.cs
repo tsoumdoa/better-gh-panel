@@ -158,6 +158,7 @@ namespace BetterGhPanel
                 {
                     InvalidateCopyStatus();
                     _selection.SelectAll(result, heading.Path, includeEmptyBranches: true);
+                    SelectForRowPreview();
                     PanelOwner.HighlightRows(result.Snapshot, _selection.OrderedPositions(result));
                     TrackSelectionCanvas(canvas);
                     _rowMenuPath = null;
@@ -188,6 +189,7 @@ namespace BetterGhPanel
                 if (!hit.Bounds.Contains(e.CanvasLocation)) continue;
                 InvalidateCopyStatus();
                 _selection.SelectAt(result, hit.SourcePosition, hit.ViewNumber - 1, preserveSelected: true);
+                SelectForRowPreview();
                 PanelOwner.HighlightRows(result.Snapshot, _selection.OrderedPositions(result));
                 TrackSelectionCanvas(canvas);
                 var options = PanelOwner.Session.Options;
@@ -262,7 +264,7 @@ namespace BetterGhPanel
                 { _actionStatus = status ?? "Selection framed"; _copiedUntil = DateTime.UtcNow.AddSeconds(5); }
             }
             else if (action == PanelRowAction.CopyValues) CopySelectedValues(result, canvas);
-            else if (action == PanelRowAction.CopyGeometry)
+            else if (action == PanelRowAction.CopyGeometry || action == PanelRowAction.BakeGeometry)
             {
                 InvalidateCopyStatus();
                 long before = ClipboardGeneration.Current;
@@ -272,7 +274,7 @@ namespace BetterGhPanel
                     if (actionGeneration != _actionGeneration || ClipboardGeneration.Current != before + 1 || !ResultIsCurrent(result)) return;
                     _actionStatus = value; _copiedUntil = DateTime.UtcNow.AddSeconds(5); canvas.Invalidate();
                 }
-                PanelOwner.TryCopyGeometryWithCompletion(result.Snapshot, positions, Completed, out var status);
+                PanelOwner.TryCopyGeometryWithCompletion(result.Snapshot, positions, Completed, out var status, action == PanelRowAction.BakeGeometry);
                 if (ClipboardGeneration.Current <= before + 1)
                 { _actionStatus = status; _copiedUntil = DateTime.UtcNow.AddSeconds(5); }
             }
@@ -321,6 +323,7 @@ namespace BetterGhPanel
             InvalidateCopyStatus();
             _selection.SelectIndices(result, indices);
             var positions = _selection.OrderedPositions(result);
+            SelectForRowPreview();
             PanelOwner.HighlightRows(result.Snapshot, positions);
             TrackSelectionCanvas(canvas);
             int branches = positions.Select(position => result.Snapshot.Rows[position].Path).Distinct().Count();
