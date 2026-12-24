@@ -32,7 +32,7 @@ namespace BetterGhPanel.Core
 
         private static bool SameFilterSettings(PanelQueryOptions left, PanelQueryOptions right) =>
             left.Formula?.Text == right.Formula?.Text && left.RoundUpFactor == right.RoundUpFactor && left.Search == right.Search && left.SearchMode == right.SearchMode && left.TypeName == right.TypeName &&
-            left.SearchPaired == right.SearchPaired && left.BranchPath == right.BranchPath && left.BranchPrefix == right.BranchPrefix &&
+            left.SearchColumn == right.SearchColumn && left.SearchPaired == right.SearchPaired && left.BranchPath == right.BranchPath && left.BranchPrefix == right.BranchPrefix &&
             left.OnlyInvalid == right.OnlyInvalid && left.DisplayFilterValue == right.DisplayFilterValue &&
             left.BranchStats == right.BranchStats && left.StatKinds == right.StatKinds && left.CreateSet == right.CreateSet &&
             left.GroupByPaired == right.GroupByPaired && left.OutputValues == right.OutputValues;

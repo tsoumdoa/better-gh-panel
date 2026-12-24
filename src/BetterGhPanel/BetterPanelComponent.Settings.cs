@@ -134,7 +134,7 @@ namespace BetterGhPanel
                 if (document?.PreviewMode == GH_PreviewMode.Disabled)
                     return ("GH preview off", "Grasshopper preview is off. Choose Wireframe or Shaded in Grasshopper.");
                 if (Hidden) return ("Panel preview off", "This panel's preview is off. Enable Preview in its context menu.");
-                if (document?.PreviewFilter == GH_PreviewFilter.Selected && !Attributes.Selected && !_watchingSelectedPreview)
+                if (document?.PreviewFilter == GH_PreviewFilter.Selected && !Attributes.Selected)
                     return ("GH: selected only", "Grasshopper previews selected components only. Select a row or this component, or turn that setting off.");
                 return null;
             }
@@ -176,6 +176,28 @@ namespace BetterGhPanel
         internal bool FormulaEditing { get; private set; }
         private PanelFormula? _formulaPreview;
         internal PanelFormula? PresentedFormula => FormulaEditing ? _formulaPreview : Formula;
+
+        private readonly Dictionary<Guid, PanelFormula> _columnFormulas = new Dictionary<Guid, PanelFormula>();
+
+        internal void SetColumnFormula(Guid id, PanelFormula? formula)
+        {
+            formula = PanelFormula.NormalizeSetting(formula);
+            if (id == Guid.Empty)
+            {
+                BeginFormulaEdit();
+                EndFormulaEdit(formula, true);
+                return;
+            }
+            if (!Params.Input.Any(input => input.InstanceGuid == id)) return;
+            _columnFormulas.TryGetValue(id, out var previous);
+            if (previous?.Text == formula?.Text) return;
+            RecordUndoEvent("Panel+ column formula");
+            if (formula == null) _columnFormulas.Remove(id);
+            else _columnFormulas[id] = formula;
+            CancelPendingCopy();
+            _tableFitPending = true;
+            ExpireSolution(true);
+        }
 
         internal void BeginFormulaEdit()
         {
@@ -323,7 +345,7 @@ namespace BetterGhPanel
             CanvasTextInput.CompletePending();
             _discardViewRestore = true;
             var options = Session.Options;
-            bool outputChanged = HasTreeOperations || UnitConversion != PanelUnitConversion.None || RoundUpFactor > 0 || Formula != null || DecimalPlaces >= 0;
+            bool outputChanged = _columnFormulas.Count > 0 || HasTreeOperations || UnitConversion != PanelUnitConversion.None || RoundUpFactor > 0 || Formula != null || DecimalPlaces >= 0;
             bool settingsChanged = outputChanged || OutputScope != PanelOutputScope.Filtered || OutputValues != PanelOutputValues.Items || DecimalPlaces != PanelUnits.AutomaticDecimals ||
                 !string.IsNullOrEmpty(options.Search) || options.SearchMode != PanelSearchMode.Text || options.SearchPaired || options.TypeName != null || options.BranchPath != null ||
                 options.BranchPrefix || options.OnlyInvalid || options.SortMode != PanelSortMode.SourceOrder;
@@ -334,6 +356,7 @@ namespace BetterGhPanel
             UnitConversion = PanelUnitConversion.None;
             RoundUpFactor = 0;
             Formula = null;
+            _columnFormulas.Clear();
             DecimalPlaces = PanelUnits.AutomaticDecimals;
             OutputScope = PanelOutputScope.Filtered;
             UpdateOutputDescriptions();
@@ -471,6 +494,7 @@ namespace BetterGhPanel
             RecordUndoEvent("Panel+ Remove column");
             bool present = InputPresent(input);
             bool sorted = Session.Options.SortColumn == input.InstanceGuid;
+            _columnFormulas.Remove(input.InstanceGuid);
             ColumnWidths.Remove(input.InstanceGuid); _columnInputIndices.Clear();
             if (sorted)
             {
@@ -543,6 +567,14 @@ namespace BetterGhPanel
             Session.UpdateQuery(options);
         }
 
+        internal bool Multiline { get; private set; }
+        internal void SetMultiline(bool wrap) =>
+            ChangeSetting("Wrap text", Multiline, wrap, (component, value) =>
+            {
+                component.Multiline = value;
+                component.LayoutChanged();
+            });
+
         internal void SetPanelSplit(bool split)
         {
             if (split && !CanSplit) return;
@@ -562,7 +594,7 @@ namespace BetterGhPanel
             else (Attributes as BetterPanelAttributes)?.ClearTableWidths();
             foreach (var column in _tableColumns)
             {
-                if (split || Session.Options.SortColumn == column.Input.InstanceGuid || column == PairedColumn && KeepPairedPresentation(Session.Options)) column.Capture(_geometryUnits);
+                if (split || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || column == PairedColumn && KeepPairedPresentation(Session.Options)) column.Capture(_geometryUnits);
                 else column.ReleasePresentation();
             }
             if (ContextFenced && !GeometryContextCurrent(_geometryContext) && _session != null)
@@ -610,6 +642,7 @@ namespace BetterGhPanel
             var options = _queryPreviewOptions ?? _session?.Options ?? _savedOptions;
             writer.SetString("PanelSearch", options.Search ?? "");
             writer.SetInt32("PanelSearchMode", (int)options.SearchMode);
+            if (options.SearchPaired && options.SearchColumn != Guid.Empty) writer.SetGuid("PanelSearchColumn", options.SearchColumn);
             if (options.SearchPaired) writer.SetBoolean("PanelSearchPaired", true);
             writer.SetBoolean("PanelDisplayFilterValue", options.DisplayFilterValue);
             writer.SetString("PanelType", options.TypeName ?? "");
@@ -637,6 +670,7 @@ namespace BetterGhPanel
             // Retain the legacy key for older plug-in versions; dimensions take precedence.
             writer.SetInt32("PanelSize", PreviewSize < 0 ? 1 : PreviewSize);
             writer.SetSingle("PanelWidth", CanvasWidth);
+            if (Multiline) writer.SetBoolean("PanelMultiline", true);
             if (TableWidthScale != 2) writer.SetSingle("PanelTableWidthScale", TableWidthScale);
             // Older files have no flag: a Table that was on, or already had a width, keeps it.
             if (_autoTableWidth != UnsizedTable) writer.SetBoolean("PanelTableAutoWidth", _autoTableWidth);
@@ -671,6 +705,13 @@ namespace BetterGhPanel
             writer.SetInt32("PanelDecimalPlaces", DecimalPlaces);
             writer.SetDouble("PanelRoundUpFactor", RoundUpFactor);
             writer.SetString("PanelFormula", Formula?.Text ?? "");
+            for (int index = 1; index < Params.Input.Count; index++)
+            {
+                var id = Params.Input[index].InstanceGuid;
+                if (_columnFormulas.TryGetValue(id, out var setting))
+                    writer.SetString("PanelColumnFormula" + index, setting.Text);
+                if (options.SearchColumn == id) writer.SetInt32("PanelSearchInputIndex", index);
+            }
             writer.SetInt32("PanelOutputScope", (int)OutputScope);
             writer.SetInt32("PanelOutputValues", (int)OutputValues);
             writer.SetInt32("PanelOutputSchema", 1);
@@ -725,6 +766,8 @@ namespace BetterGhPanel
             reader.TryGetString("PanelType", ref type);
             reader.TryGetString("PanelBranch", ref branch);
             Guid sortColumn = Guid.Empty;
+            Guid searchColumn = Guid.Empty;
+            reader.TryGetGuid("PanelSearchColumn", ref searchColumn);
             reader.TryGetGuid("PanelSortColumn", ref sortColumn);
             _sortInputIndex = -1;
             reader.TryGetInt32("PanelSortInputIndex", ref _sortInputIndex);
@@ -736,6 +779,7 @@ namespace BetterGhPanel
                 TypeName = string.IsNullOrEmpty(type) ? null : type,
                 DisplayFilterValue = ReadBool(reader, "PanelDisplayFilterValue") && searchMode >= PanelSearchMode.Value,
                 SearchMode = searchMode,
+                SearchColumn = searchColumn,
                 SearchPaired = ReadBool(reader, "PanelSearchPaired"),
                 BranchPath = string.IsNullOrEmpty(branch) ? null : branch,
                 BranchPrefix = ReadBool(reader, "PanelPrefix"),
@@ -754,6 +798,7 @@ namespace BetterGhPanel
             TableWidthScale = float.IsNaN(tableScale) || float.IsInfinity(tableScale) ? 2 : Math.Max(1, Math.Min(2, tableScale));
             CanvasDisplay = ReadEnum(reader, "PanelDisplay", CanvasPanelDisplay.Full);
             PanelMinimized = ReadBool(reader, "PanelMinimized");
+            Multiline = ReadBool(reader, "PanelMultiline");
             _tableOn = ReadBool(reader, "PanelSplit");
             _autoTableWidth = ReadBool(reader, "PanelTableAutoWidth", UnsizedTable);
             PreviewMode = ReadEnum(reader, "PanelPreviewMode", PanelPreviewMode.Selected);
@@ -825,11 +870,20 @@ namespace BetterGhPanel
             _tableFitPending = fitPending;
             VariableParameterMaintenance();
             ColumnWidths.Clear(); _columnInputIndices.Clear();
+            _columnFormulas.Clear();
+            int searchIndex = -1;
+            if (reader.TryGetInt32("PanelSearchInputIndex", ref searchIndex) && searchIndex >= 2 &&
+                searchIndex < Params.Input.Count && !IsHeaderInput(Params.Input[searchIndex]))
+                _savedOptions.SearchColumn = Params.Input[searchIndex].InstanceGuid;
             var widths = reader.FindChunk("PanelColumnWidths");
             for (int index = 0; index < Params.Input.Count; index++)
             {
                 var input = Params.Input[index];
                 if (IsHeaderInput(input)) continue;
+                string expression = "";
+                if (index > 0 && reader.TryGetString("PanelColumnFormula" + index, ref expression) &&
+                    PanelFormula.TryCompile(expression, out var parsed, out _) && PanelFormula.NormalizeSetting(parsed) is PanelFormula setting)
+                    _columnFormulas[input.InstanceGuid] = setting;
                 float value = 0;
                 if (widths != null && (widths.TryGetSingle(input.InstanceGuid.ToString("D"), ref value) || widths.TryGetSingle("InputIndex" + index, ref value)) &&
                     !float.IsNaN(value) && !float.IsInfinity(value))

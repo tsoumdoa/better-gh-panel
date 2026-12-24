@@ -28,8 +28,8 @@ namespace BetterGhPanel.Core
             var row = snapshot.Rows[item.Value];
             if (row.IsValid && !row.IsNull && row.NumericValue is double raw)
             {
-                double number = PanelUnits.Transform(raw, conversion, query.RoundUpFactor, query.DecimalPlaces);
-                var text = PanelTableText.Value(row, conversion, query.DecimalPlaces, query.RoundUpFactor);
+                double number = PanelUnits.Transform(raw, conversion, query.RoundUpFactor, query.DecimalPlaces, query.PairedFormula);
+                var text = PanelTableText.Value(row, conversion, query.DecimalPlaces, query.RoundUpFactor, query.PairedFormula);
                 if (double.IsNaN(number) || double.IsInfinity(number)) return new PanelDisplayedValue(text, text, null, true, true);
                 return new PanelDisplayedValue(text, text, query.DecimalPlaces < 0 ? PanelNumber.GeneralValue(number, 12) : number, true);
             }
@@ -40,7 +40,7 @@ namespace BetterGhPanel.Core
             }
             var sample = PanelTableText.ColumnPreviewValue(snapshot, item.Value, measured ?? row.GeometryInfo,
                 snapshot.CommonGeometryMetric?.MetricLabel.Length > 0, false, conversion, query.DecimalPlaces,
-                query.RoundUpFactor, null, "");
+                query.RoundUpFactor, null, "", query.PairedFormula);
             return new PanelDisplayedValue(sample.ValueText, sample.ValueText, null, false, row.IsNull, sortNumber: sample.Number);
         }
 

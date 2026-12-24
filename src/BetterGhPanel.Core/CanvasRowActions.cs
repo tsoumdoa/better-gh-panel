@@ -36,6 +36,8 @@ namespace BetterGhPanel.Core
             new CanvasRowAction(PanelRowAction.CopyGeometry, "Copy geometry for Rhino",
                 "Copy the selected geometry, then Paste in Rhino. Other rows are skipped.",
                 !canCopyGeometry ? GeometryCopyUnsupported : hasGeometry ? null : NoGeometry),
+            new CanvasRowAction(PanelRowAction.BakeGeometry, "Bake to current layer",
+                "Add selected D geometry to Rhino's current layer. Undo in Rhino.", hasGeometry ? null : NoGeometry),
             new CanvasRowAction(PanelRowAction.ViewFullValue, "View full value",
                 "Open the value of the row you right-clicked in a scrollable, read-only window."),
             new CanvasRowAction(PanelRowAction.SelectIndices,

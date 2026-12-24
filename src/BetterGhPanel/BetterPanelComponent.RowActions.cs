@@ -230,7 +230,6 @@ namespace BetterGhPanel
             if (!Current()) return;
             if (!ShowValues && palette == PanelValuePalette.Off) session.RequestPreviewMeasurements(null, null);
             StopRetainedPreviewCheck();
-            WatchSelectedPreview(ordered.Count > 0);
             if (!visible && !_highlight.HasVisiblePreview) return;
             InvalidatePreviewCaches();
             Rhino.RhinoDoc.ActiveDoc?.Views.Redraw();
@@ -250,7 +249,7 @@ namespace BetterGhPanel
                 (ShowValues || ActiveValuePalette != PanelValuePalette.Off || PreviewMode == PanelPreviewMode.PassFail) &&
                 PreviewMode != PanelPreviewMode.Off && !Hidden && !Locked && !_previewSuspended, PreviewMode, PreviewLimit);
             if (retained) WatchRetainedPreviewSolution();
-            else { StopRetainedPreviewCheck(); WatchSelectedPreview(false); }
+            else StopRetainedPreviewCheck();
             if (visible && (!retained || count != _highlight.PreviewCount))
             { InvalidatePreviewCaches(); Rhino.RhinoDoc.ActiveDoc?.Views.Redraw(); }
         }
@@ -421,7 +420,7 @@ namespace BetterGhPanel
         }
 
         internal bool TryCopyGeometryWithCompletion(PanelSnapshot snapshot, IReadOnlyList<int> positions,
-            Action<string>? completed, out string status)
+            Action<string>? completed, out string status, bool bake = false)
         {
             CancelPendingCopy();
             if (!TryGetActionPositions(snapshot, positions, out var ordered))
@@ -434,14 +433,14 @@ namespace BetterGhPanel
             var source = _sourceItems;
             var stamp = new ActionStamp(this, session, snapshot, expectedResult, source, _selectionVersion);
             bool Current() => stamp.IsCurrent();
-            string Format(PanelGeometryActionResult result) => result.Success ? result.Count + " geometries copied" +
+            string Format(PanelGeometryActionResult result) => result.Success ? result.Count + (bake ? " geometries baked" : " geometries copied") +
                 (result.Skipped > 0 ? "; " + result.Skipped + " skipped (" + (result.Detail ?? "unsupported geometry or unverified metadata") + ")" : "") +
                 (result.Exhausted ? "; preparation limit reached" : "") +
                 (result.UnverifiedMetadata ? "; custom metadata content not fully verified" : "") : result.Error ?? "Copy geometry failed";
             ordered = ExpandSetMembers(ordered);
             var result = PanelGeometryActions.CopyGeometryWithSnapshot(ordered.Select(position => source[position]).ToArray(),
                 _geometryUnitSystem, _geometryTolerance, Current, () => Current() && CapturedSnapshotCurrent(snapshot) && Current(),
-                value => completed?.Invoke(Format(value)));
+                value => completed?.Invoke(Format(value)), bake);
             status = Format(result);
             return result.Success;
         }

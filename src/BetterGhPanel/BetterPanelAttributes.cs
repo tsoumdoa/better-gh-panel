@@ -87,6 +87,10 @@ namespace BetterGhPanel
         private bool DisplayListLengths => !ShowingStats && DisplayResult.DisplaySet?.IsPaired != true &&
             PanelOwner.Session.Options.DisplaysDataFilterValue && PanelOwner.Session.Options.SearchMode == PanelSearchMode.ListLength;
         private int Count => PanelOwner.Session.HasCurrentResult || PanelOwner.Session.IsBusy && ShowingStats ? ShowingStats ? StatViewCount(DisplayResult) : DisplayListLengths ? DisplayResult.BranchPaths.Count : ViewCount(DisplayResult) : 0;
+        // Reserve space for the branch heading even in a short Half view.
+        private float DataRowHeight => PanelOwner.Multiline && !ShowingStats && !DisplayListLengths
+            ? Math.Max(RowHeight, Math.Min(46, _list.Height - BranchHeight)) : RowHeight;
+
         private int MaximumOffset
         {
             get
@@ -100,7 +104,7 @@ namespace BetterGhPanel
                     return Math.Max(0, count - Math.Max(1, (int)((_list.Height - header) / RowHeight)));
                 }
                 var result = DisplayResult;
-                bool grouped = _list.Height >= BranchHeight + RowHeight;
+                bool grouped = _list.Height >= BranchHeight + DataRowHeight;
                 float used = 0;
                 string? followingPath = null;
                 int first = count;
@@ -109,8 +113,8 @@ namespace BetterGhPanel
                 {
                     ViewEntry(result, index, out _, out string? emptyPath, out int extra);
                     string path = ViewPath(result, index);
-                    float height = extra >= 0 ? RowHeight + (grouped && path != followingPath && result.Snapshot.BranchItemCounts[path] > 0 ? BranchHeight : 0) : emptyPath != null ? (grouped ? BranchHeight : RowHeight) :
-                        RowHeight + (grouped && path != followingPath ? BranchHeight : 0);
+                    float height = extra >= 0 ? DataRowHeight + (grouped && path != followingPath && result.Snapshot.BranchItemCounts[path] > 0 ? BranchHeight : 0) : emptyPath != null ? (grouped ? BranchHeight : DataRowHeight) :
+                        DataRowHeight + (grouped && path != followingPath ? BranchHeight : 0);
                     if (used + height > _list.Height) break;
                     used += height;
                     first = index;
@@ -153,8 +157,6 @@ namespace BetterGhPanel
             _selectionRestore = null;
             _savedSelection = null;
             _selection.Clear();
-            // Reset can discard a retained selection while the solver is off.
-            PanelOwner.WatchSelectedPreview(false);
             DetachSelectionCanvas();
             InvalidateCopyStatus();
             CloseRowMenu();
@@ -167,8 +169,13 @@ namespace BetterGhPanel
             canvas.Invalidate();
         }
 
-        // A document switch on this canvas already arrives as DocumentContextChanged(Unloaded),
-        // which clears the selection; only the canvas's disposal needs watching here.
+        // Grasshopper owns selected-only visibility. Keep the row selection when the panel loses focus.
+        private void SelectForRowPreview()
+        {
+            if (!Selected && PanelOwner.OnPingDocument()?.PreviewFilter == Grasshopper.Kernel.GH_PreviewFilter.Selected)
+                Selected = true;
+        }
+
         private void TrackSelectionCanvas(GH_Canvas canvas)
         {
             if (_selection.Count == 0) { DetachSelectionCanvas(); return; }
@@ -614,7 +621,7 @@ namespace BetterGhPanel
             // value, even when a separate branch heading would consume that row.
             var options = PanelOwner.Session.Options;
             bool sorted = options.SortMode != PanelSortMode.SourceOrder;
-            bool grouped = list.Height >= BranchHeight + RowHeight;
+            bool grouped = list.Height >= BranchHeight + DataRowHeight;
             bool showTypes = ShowDataTypes(result, options);
             using var rowRenderer = new CanvasRowRenderer(g, result.Snapshot.Rows.Count, sorted);
             if (PanelOwner.CreateSetTree) SizeSetColumn(g, rowRenderer, result);
@@ -636,7 +643,7 @@ namespace BetterGhPanel
                     ViewEntry(result, scrollIndex, out int i, out string? emptyPath, out _);
                     if (emptyPath != null)
                     {
-                        float height = grouped ? BranchHeight : RowHeight;
+                        float height = grouped ? BranchHeight : DataRowHeight;
                         if (y + height > list.Bottom) break;
                         var emptyBounds = new RectangleF(list.X, y, list.Width, height);
                         if (grouped) DrawBranchHeading(g, result, emptyBounds, emptyPath, mono, small, trim);
@@ -655,13 +662,13 @@ namespace BetterGhPanel
                     var dataRow = result.Snapshot.Rows[sourcePosition];
                     if (grouped && dataRow.Path != previousPath)
                     {
-                        if (y + BranchHeight + RowHeight > list.Bottom) break;
+                        if (y + BranchHeight + DataRowHeight > list.Bottom) break;
                         DrawBranchHeading(g, result, new RectangleF(list.X, y, list.Width, BranchHeight), dataRow.Path, mono, small, trim);
                         y += BranchHeight;
                         previousPath = dataRow.Path;
                     }
-                    if (y + RowHeight > list.Bottom) break;
-                    var bounds = new RectangleF(list.X, y, list.Width, RowHeight);
+                    if (y + DataRowHeight > list.Bottom) break;
+                    var bounds = new RectangleF(list.X, y, list.Width, DataRowHeight);
                     bool selected = _selection.Contains(sourcePosition);
                     Fill(g, selected ? PanelTheme.Rgb(216, 232, 219) : (shown & 1) == 0 ? PanelTheme.Background : PanelTheme.Rgb(247, 249, 246), bounds);
 
@@ -680,7 +687,7 @@ namespace BetterGhPanel
                     if (firstShownItem < 0) firstShownItem = i;
                     lastShownItem = i;
                     shown++;
-                    y += RowHeight;
+                    y += DataRowHeight;
                 }
                 if (ViewCount(result) == 0)
                 {
@@ -764,13 +771,13 @@ namespace BetterGhPanel
             if (showPairedSuffix)
             {
                 string value = PanelOwner.PairedComparisonValue(position);
-                string suffix = "F " + (value == "measuring…" ? "…" : PanelValuePresentation.Visualize(value));
+                string suffix = SearchLabel + " " + (value == "measuring…" ? "…" : PanelValuePresentation.Visualize(value));
                 float width = Math.Min(Math.Max(0, typeRight - typeSpace - valueLeft), renderer.MeasureCell(g, suffix, small) + 2);
                 renderer.DrawCell(g, suffix, small, Muted, new RectangleF(typeRight - 12 - width, y, width, RowHeight), true);
                 typeRight -= width + 8;
             }
             renderer.DrawValue(g, PanelValuePresentation.Visualize(PanelOwner.DisplayValue(result.Snapshot, row, position)), font, Ink,
-                new RectangleF(valueLeft, y, Math.Max(0, typeRight - typeSpace - valueLeft), RowHeight),
+                new RectangleF(valueLeft, y, Math.Max(0, typeRight - typeSpace - valueLeft), DataRowHeight),
                 projectedType != null ? projectedType.IsNumeric : !pairedSet && (numericMetric || !displayMetric && row.NumericValue.HasValue));
             if (showRowType)
                 renderer.DrawCell(g, projectedType != null
@@ -1083,7 +1090,7 @@ namespace BetterGhPanel
             CloseRowMenu();
             var session = PanelOwner.Session;
             bool pairedPresent = PanelOwner.PairedInputPresent();
-            _menu.SearchTargetRows = pairedPresent || session.Options.SearchPaired ? 1 : 0;
+            _menu.SearchTargetRows = pairedPresent || session.Options.SearchPaired || PanelOwner.TableColumns.Count > 0 ? 1 : 0;
             _menu.CategoricalColours = PanelOwner.PairedColourIsCategorical;
             _menu.GroupingChoices = kind == CanvasMenuKind.ShowValues ? ShowValuesHasSourceMenu : pairedPresent || (kind switch
             {
@@ -1305,6 +1312,7 @@ namespace BetterGhPanel
                     // Only an accepted row or heading selection chooses which pane Ctrl+C copies.
                     _activeTableColumn = CellColumnAt(point);
                     _selection.SelectAll(currentResult, hit.Path, includeEmptyBranches: DisplayListLengths);
+                    SelectForRowPreview();
                     PanelOwner.HighlightRows(currentResult.Snapshot, _selection.OrderedPositions(currentResult));
                     TrackSelectionCanvas(sender);
                     sender.Invalidate();
@@ -1322,6 +1330,7 @@ namespace BetterGhPanel
                     if (currentResult.BranchStats != null)
                     {
                         _selection.SelectAt(currentResult, hit.SourcePosition, hit.ViewNumber - 1, modifiers.Toggle, false);
+                        SelectForRowPreview();
                         PanelOwner.HighlightRows(currentResult.Snapshot, _selection.OrderedPositions(currentResult));
                         TrackSelectionCanvas(sender); sender.Invalidate(); return GH_ObjectResponse.Handled;
                     }
@@ -1334,6 +1343,7 @@ namespace BetterGhPanel
                     InvalidateCopyStatus();
                     _selection.SelectAt(currentResult, hit.SourcePosition, hit.ViewNumber - 1, modifiers.Toggle, modifiers.Range);
                     var positions = _selection.OrderedPositions(currentResult);
+                    SelectForRowPreview();
                     PanelOwner.HighlightRows(currentResult.Snapshot, positions);
                     TrackSelectionCanvas(sender);
                     sender.Invalidate();
@@ -1398,6 +1408,7 @@ namespace BetterGhPanel
             var options = PanelOwner.Session.Options;
             PanelOwner.RecordUndoEvent("Panel+ clear search");
             options.SearchMode = PanelSearchMode.Text;
+            options.SearchColumn = System.Guid.Empty;
             options.SearchPaired = false;
             options.DisplayFilterValue = false;
             options.Search = string.Empty;
@@ -1798,7 +1809,7 @@ namespace BetterGhPanel
             var chip = _layout.Filter;
             bool mode = options.SearchMode != PanelSearchMode.Text || options.SearchPaired, placeholder = string.IsNullOrEmpty(options.Search) || options.DisplayFilterValue;
             Control(g, search, "", small, trim, !placeholder);
-            bool unavailable = options.SearchPaired && PanelOwner.PairedUnavailableReason != null;
+            bool unavailable = options.SearchPaired && PanelOwner.SearchUnavailableReason != null;
             var modeColor = unavailable ? PanelTheme.PairingWarning : mode ? Accent : Muted;
             if (unavailable)
             {

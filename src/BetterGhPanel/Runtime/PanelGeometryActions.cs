@@ -177,18 +177,18 @@ namespace BetterGhPanel.Runtime
         }
 
         internal static PanelGeometryActionResult CopyGeometryWithSnapshot(IEnumerable<IGH_Goo?> items, UnitSystem units,
-            double tolerance, Func<bool> current, Func<bool> snapshotCurrent, Action<PanelGeometryActionResult>? completed)
+            double tolerance, Func<bool> current, Func<bool> snapshotCurrent, Action<PanelGeometryActionResult>? completed, bool bake = false)
         {
-            long generation = ClipboardGeneration.Begin();
-            if (!Rhino.Runtime.HostUtils.RunningOnWindows) return Failure("Copy geometry into Rhino is currently supported on Windows only.");
-            if (units == UnitSystem.CustomUnits) return Failure("Copy geometry does not yet support custom Rhino model units.");
+            long generation = bake ? ClipboardGeneration.Current : ClipboardGeneration.Begin();
+            if (!bake && !Rhino.Runtime.HostUtils.RunningOnWindows) return Failure("Copy geometry into Rhino is currently supported on Windows only.");
+            if (!bake && units == UnitSystem.CustomUnits) return Failure("Copy geometry does not yet support custom Rhino model units.");
             var document = RhinoDoc.ActiveDoc;
-            if (document == null) return Failure("No active Rhino document is available for geometry copy.");
+            if (document == null) return Failure("No active Rhino document is available.");
             uint documentSerial = document.RuntimeSerialNumber;
             UnitSystem documentUnits = document.ModelUnitSystem;
             long documentTolerance = BitConverter.DoubleToInt64Bits(document.ModelAbsoluteTolerance);
             if (units != documentUnits || BitConverter.DoubleToInt64Bits(tolerance) != documentTolerance)
-                return Failure("Rhino model units or tolerance changed; recompute the input before copying.");
+                return Failure("Rhino model units or tolerance changed; recompute the input first.");
             var sourceCurrent = current;
             bool ContextCurrent()
             {
@@ -284,8 +284,14 @@ namespace BetterGhPanel.Runtime
                         finally { foreach (var copy in copies) copy.Dispose(); }
                     }
                     if (count == 0)
-                        return Failure(exhausted ? "No geometry copied; preparation limit reached." :
-                            "No geometry copied; skipped " + (budget.Reason ?? "unsupported geometry or unverified metadata") + ".", skipped, exhausted);
+                        return Failure(exhausted ? "Geometry preparation limit reached." :
+                            "No geometry prepared; skipped " + (budget.Reason ?? "unsupported geometry or unverified metadata") + ".", skipped, exhausted);
+                    if (bake)
+                    {
+                        if (!StillCurrent(sources, budget, false, current, out _) || !snapshotCurrent() || !current())
+                            return Failure("Bake cancelled because the selection or document changed.");
+                        return BakePrepared(document, file, skipped, exhausted);
+                    }
                     archive = file.ToByteArray(new File3dmWriteOptions { Version = 8, SaveUserData = true });
                     if (!current()) return Stale();
                 }
@@ -327,7 +333,40 @@ namespace BetterGhPanel.Runtime
                     outcome => completed?.Invoke(Result(outcome)));
                 return Result(state);
             }
-            catch (Exception ex) { return Failure("Could not copy geometry: " + ex.Message, skipped, exhausted); }
+            catch (Exception ex) { return Failure((bake ? "Could not bake geometry: " : "Could not copy geometry: ") + ex.Message, skipped, exhausted); }
+        }
+
+        private static PanelGeometryActionResult BakePrepared(RhinoDoc document, File3dm file, int skipped, bool exhausted)
+        {
+            var layer = document.Layers.CurrentLayer;
+            using var attributes = document.CreateDefaultAttributes();
+            attributes.LayerIndex = layer.Index;
+            uint undo = document.BeginUndoRecord("Panel+ bake to current layer");
+            var added = new List<Guid>();
+            try
+            {
+                foreach (var item in file.Objects)
+                {
+                    if (RhinoDoc.ActiveDoc?.RuntimeSerialNumber != document.RuntimeSerialNumber ||
+                        document.Layers.CurrentLayer.Id != layer.Id)
+                        throw new InvalidOperationException("Rhino document or layer changed.");
+                    var id = document.Objects.Add(item.Geometry, attributes);
+                    if (id == Guid.Empty) throw new InvalidOperationException("Rhino rejected the geometry.");
+                    added.Add(id);
+                }
+                return new PanelGeometryActionResult(true, added.Count, skipped, exhausted: exhausted);
+            }
+            catch (Exception ex)
+            {
+                int remaining = 0;
+                foreach (var id in added) if (!document.Objects.Delete(id, true)) remaining++;
+                return Failure("Bake failed: " + ex.Message + (remaining == 0 ? "" : " Check Rhino for partially baked objects."));
+            }
+            finally
+            {
+                if (undo != 0) document.EndUndoRecord(undo);
+                document.Views.Redraw();
+            }
         }
 
         private static void PublishGeometryArchive(byte[] archive)

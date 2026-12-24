@@ -9,8 +9,11 @@ namespace BetterGhPanel
 {
     internal sealed partial class BetterPanelAttributes
     {
-        private static string SearchChip(PanelQueryOptions options) =>
-            (options.SearchPaired ? "F · " : "") + CanvasMenu.SearchModeChip(options.SearchMode);
+        private string SearchLabel => PanelOwner.Session.Options.SearchColumn == Guid.Empty ? "F" :
+            PanelOwner.SearchTarget is { } column ? PanelOwner.HeaderTitleForInput(column.Input) : "?";
+
+        private string SearchChip(PanelQueryOptions options) =>
+            (options.SearchPaired ? SearchLabel + " · " : "") + CanvasMenu.SearchModeChip(options.SearchMode);
 
         private RectangleF SearchTargetButton(RectangleF row, bool paired)
         {
@@ -28,7 +31,7 @@ namespace BetterGhPanel
                 var title = PanelOwner.HeaderTitleForInput(PanelOwner.Params.Input[i]);
                 string port = paired ? "F" : "D";
                 string label = title == port ? port : port + " · " + title;
-                if (enabled && paired == searchPaired) Control(g, button, label, font, trim, active: true);
+                if (enabled && paired == searchPaired && PanelOwner.Session.Options.SearchColumn == Guid.Empty) Control(g, button, label, font, trim, active: true);
                 else Text(g, label, font, enabled ? Muted : PanelTheme.Disabled,
                     new RectangleF(button.X + 3, button.Y, Math.Max(0, button.Width - 6), button.Height), trim);
             }
@@ -39,13 +42,19 @@ namespace BetterGhPanel
             var row = new RectangleF(_menu.Bounds.X + 1, _menu.Bounds.Y - _menu.Offset * 20, _menu.Bounds.Width - 2, 20);
             bool paired = SearchTargetButton(row, paired: true).Contains(point);
             if (paired ? PanelOwner.PairedUnavailableReason != null : !SearchTargetButton(row, paired: false).Contains(point)) return;
+            SetSearchTarget(canvas, paired, Guid.Empty, PanelOwner.SearchSnapshotForPort(paired));
+        }
+
+        private void SetSearchTarget(GH_Canvas canvas, bool paired, Guid id, PanelSnapshot snapshot)
+        {
             var before = PanelOwner.Session.Options;
             _menu.Close();
-            if (before.SearchPaired != paired)
+            if (before.SearchPaired != paired || before.SearchColumn != id)
             {
                 var options = before.Clone();
                 options.SearchPaired = paired;
-                if (!PanelOwner.SearchSnapshot(paired).SupportsSearchMode(options.SearchMode))
+                options.SearchColumn = id;
+                if (!snapshot.SupportsSearchMode(options.SearchMode))
                 {
                     options.SearchMode = PanelSearchMode.Text;
                     options.DisplayFilterValue = false;

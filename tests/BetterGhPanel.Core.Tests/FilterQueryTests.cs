@@ -8,6 +8,37 @@ public class FilterQueryTests
 {
 
     [Fact]
+    public void AddedColumnSearchUsesItsOwnFormulaAndKeepsFGrouping()
+    {
+        PanelSnapshot Numbers(params int[] values) => new PanelSnapshot(values.Select((n, i) =>
+            new PanelRow(i, "{0}", "Number", n.ToString(CultureInfo.InvariantCulture), n)).ToArray(), new[] { new PanelBranch("{0}", values.Length) });
+        var data = Numbers(1, 2, 3, 4);
+        var extra = Numbers(-7, 2, -8);
+        Assert.True(PanelFormula.TryCompile("abs(x)", out var abs, out _));
+        var options = new PanelQueryOptions
+        {
+            SearchPaired = true, SearchColumn = Guid.NewGuid(), SearchFormula = abs,
+            SearchMode = PanelSearchMode.Value, Search = "> 5",
+            PairedSource = new PanelPairedQuerySource(Numbers(4, 4, 4, 4), i => i),
+            ColumnSearchSource = new PanelPairedQuerySource(extra, i => i < 3 ? i : null)
+        };
+        Assert.Equal(new[] { 0, 2 }, PanelQueryEngine.Execute(data, options).RowPositions);
+        options.GroupByPaired = options.CreateSet = true;
+        var grouped = PanelQueryEngine.Execute(data, options);
+        Assert.Equal(new[] { 0, 2 }, grouped.DisplaySet!.Members[0]);
+        Assert.Equal("4", grouped.DisplaySet.Values[0].Text);
+        options.GroupByPaired = options.CreateSet = false;
+        options.SearchMode = PanelSearchMode.Regex;
+        options.Search = "^7$";
+        Assert.Equal(new[] { 0 }, PanelQueryEngine.Execute(data, options).RowPositions);
+        Assert.Equal("7", PanelTableText.ColumnValue(extra, 0, null, false, false,
+            PanelUnitConversion.None, -1, 0, PanelSearchMode.Value, abs));
+        Assert.Null(options.Formula);
+        options.ColumnSearchSource = null;
+        Assert.Empty(PanelQueryEngine.Execute(data, options).RowPositions);
+    }
+
+    [Fact]
     public void SharedQueryScope()
     {
         var geometry = new PanelGeometryInfo("shape", units: "mm", metricName: "Length", canMeasure: true);

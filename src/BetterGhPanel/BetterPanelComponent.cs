@@ -346,6 +346,7 @@ namespace BetterGhPanel
             }
             Menu_AppendItem(sizeMenu.DropDown, "Custom", (_, __) => { }, false, PreviewSize < 0);
             Menu_AppendSeparator(menu);
+            Menu_AppendItem(menu, "Wrap text in all rows", (_, __) => SetMultiline(!Multiline), true, Multiline);
             Menu_AppendItem(menu, "Add column", (_, __) => AddColumn());
             var remove = Menu_AppendItem(menu, "Remove column", null, Params.Input.GetRange(2, Params.Input.Count - 2).Exists(IsTableDataInput));
             foreach (var input in Params.Input.GetRange(2, Params.Input.Count - 2).FindAll(IsTableDataInput))

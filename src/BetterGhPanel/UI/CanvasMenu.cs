@@ -238,7 +238,7 @@ namespace BetterGhPanel.UI
             bool grouping = Kind == CanvasMenuKind.BranchStats || Kind == CanvasMenuKind.CreateSet;
             var anchor = grouping ? branchStats : IsPreviewPage ? preview : Kind == CanvasMenuKind.Type ? type : (Kind == CanvasMenuKind.Sort || Kind == CanvasMenuKind.HeaderSort) ? sort : Kind == CanvasMenuKind.Units ? units :
                 Kind == CanvasMenuKind.SearchMode || Kind == CanvasMenuKind.Comparison ? search : branch;
-            float width = Math.Min(panel.Width - 28, Kind == CanvasMenuKind.BranchStats ? 238 : (Kind == CanvasMenuKind.Sort || Kind == CanvasMenuKind.HeaderSort) ? 138 :
+            float width = Math.Min(panel.Width - 28, Kind == CanvasMenuKind.BranchStats ? 238 : Kind == CanvasMenuKind.HeaderSort ? 212 : Kind == CanvasMenuKind.Sort ? 138 :
                 Kind == CanvasMenuKind.Preview ? 280 : IsPreviewPage ? 246 : Kind == CanvasMenuKind.Units ? 156 :
                 Kind == CanvasMenuKind.SearchMode && SearchTargetRows > 0 ? 235 :
                 Kind == CanvasMenuKind.Type || Kind == CanvasMenuKind.SearchMode || Kind == CanvasMenuKind.Comparison ? 180 : 235);

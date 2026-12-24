@@ -64,7 +64,7 @@ namespace BetterGhPanel.Runtime
             var options = _options.Clone();
             var columns = _columns.Where(column => (result.StatGroups == null || column != _pairedColumn) &&
                     column.Snapshot != null && column.Pair != null && !result.ColumnBranchStats.ContainsKey(column.Input.InstanceGuid))
-                .Select(column => (Column: column, Snapshot: column.Snapshot!, Queue: column.Geometry, Pair: column.Pair!)).ToArray();
+                .Select(column => (Column: column, Snapshot: column.Snapshot!, Queue: column.Geometry, Pair: column.Pair!, Formula: column.Formula)).ToArray();
             if (columns.Length == 0) return;
             _statColumnsRunning = result;
             _ = Task.Run(async () =>
@@ -85,7 +85,7 @@ namespace BetterGhPanel.Runtime
                                 measurements = await column.Queue.CaptureCompletedAsync(column.Snapshot, column.Snapshot.Rows.Count, token).ConfigureAwait(false);
                                 if (measurements == null) continue;
                             }
-                            stats = PanelBranchStats.Column(result, column.Snapshot, column.Pair.ItemAt, options, measurements, token);
+                            stats = PanelBranchStats.Column(result, column.Snapshot, column.Pair.ItemAt, options, measurements, token, column.Formula);
                         }
                         catch (OperationCanceledException) { continue; }
                         catch (Exception)

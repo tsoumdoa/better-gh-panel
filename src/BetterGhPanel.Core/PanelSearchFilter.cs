@@ -28,7 +28,7 @@ namespace BetterGhPanel.Core
             _decimals = options.DecimalPlaces;
             _roundUpFactor = options.RoundUpFactor;
             _paired = options.SearchPaired;
-            _formula = options.SearchPaired ? null : options.Formula;
+            _formula = options.SearchPaired ? options.SearchFormula : options.Formula;
             if (!Enum.IsDefined(typeof(PanelSearchMode), _mode)) throw new ArgumentException("Unknown search mode.");
             _text = options.DisplayFilterValue && _mode >= PanelSearchMode.Value ? string.Empty : options.Search ?? string.Empty;
             // Spaces in a regular expression are significant.
@@ -116,7 +116,7 @@ namespace BetterGhPanel.Core
 
         private string DisplayText(PanelRow row, PanelUnitConversion conversion, PanelGeometryInfo? measured) =>
             _paired && row.IsValid && !row.IsNull && row.NumericValue.HasValue
-                ? PanelTableText.Value(row, conversion, _decimals, _roundUpFactor)
+                ? PanelTableText.Value(row, conversion, _decimals, _roundUpFactor, _formula)
                 : PanelValuePresentation.FormatDisplay(row, conversion, _decimals, measured, _roundUpFactor, _formula);
 
         private bool ComparePresented(double value, double factor)

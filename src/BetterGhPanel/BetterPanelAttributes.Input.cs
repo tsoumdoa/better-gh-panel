@@ -245,6 +245,7 @@ namespace BetterGhPanel
             InvalidateCopyStatus();
             _selection.SelectAt(result, position, index, range: extend);
             _keyboardCursor = position;
+            SelectForRowPreview();
             PanelOwner.HighlightRows(result.Snapshot, _selection.OrderedPositions(result));
             TrackSelectionCanvas(canvas);
             int offset = ViewOffset(result, index);
@@ -258,6 +259,7 @@ namespace BetterGhPanel
             InvalidateCopyStatus();
             if (result.BranchStats != null) _selection.SelectPositions(result, result.StatSources);
             else _selection.SelectAll(result, includeEmptyBranches: DisplayListLengths);
+            SelectForRowPreview();
             PanelOwner.HighlightRows(result.Snapshot, _selection.OrderedPositions(result));
             TrackSelectionCanvas(canvas);
             canvas.Invalidate();
