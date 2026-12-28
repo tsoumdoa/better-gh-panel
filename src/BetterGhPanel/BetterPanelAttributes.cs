@@ -87,9 +87,22 @@ namespace BetterGhPanel
         private bool DisplayListLengths => !ShowingStats && DisplayResult.DisplaySet?.IsPaired != true &&
             PanelOwner.Session.Options.DisplaysDataFilterValue && PanelOwner.Session.Options.SearchMode == PanelSearchMode.ListLength;
         private int Count => PanelOwner.Session.HasCurrentResult || PanelOwner.Session.IsBusy && ShowingStats ? ShowingStats ? StatViewCount(DisplayResult) : DisplayListLengths ? DisplayResult.BranchPaths.Count : ViewCount(DisplayResult) : 0;
-        // Reserve space for the branch heading even in a short Half view.
-        private float DataRowHeight => PanelOwner.Multiline && !ShowingStats && !DisplayListLengths
-            ? Math.Max(RowHeight, Math.Min(46, _list.Height - BranchHeight)) : RowHeight;
+        private const float DataRowHeight = RowHeight;
+        private int _textPage;
+        private bool _moreText;
+        private PanelQueryResult? _pageResult;
+        private int _pageOffset;
+        private SizeF _pageSize;
+
+        private void StartTextLayout(PanelQueryResult result)
+        {
+            if (_pageResult != result || _pageOffset != _offset || _pageSize != _list.Size || !PanelOwner.Multiline)
+                _textPage = 0;
+            _pageResult = result;
+            _pageOffset = _offset;
+            _pageSize = _list.Size;
+            _moreText = false;
+        }
 
         private int MaximumOffset
         {
@@ -103,6 +116,7 @@ namespace BetterGhPanel
                     float header = !TableVisible && _list.Height >= BranchHeight + RowHeight ? BranchHeight : 0;
                     return Math.Max(0, count - Math.Max(1, (int)((_list.Height - header) / RowHeight)));
                 }
+                if (PanelOwner.Multiline) return count - 1;
                 var result = DisplayResult;
                 bool grouped = _list.Height >= BranchHeight + DataRowHeight;
                 float used = 0;
@@ -621,6 +635,7 @@ namespace BetterGhPanel
             // value, even when a separate branch heading would consume that row.
             var options = PanelOwner.Session.Options;
             bool sorted = options.SortMode != PanelSortMode.SourceOrder;
+            StartTextLayout(result);
             bool grouped = list.Height >= BranchHeight + DataRowHeight;
             bool showTypes = ShowDataTypes(result, options);
             using var rowRenderer = new CanvasRowRenderer(g, result.Snapshot.Rows.Count, sorted);
@@ -660,15 +675,24 @@ namespace BetterGhPanel
                     }
                     int sourcePosition = result.RowPositions[i];
                     var dataRow = result.Snapshot.Rows[sourcePosition];
+                    var bounds = new RectangleF(list.X, y, list.Width, RowHeight);
+                    if (PanelOwner.Multiline)
+                    {
+                        bounds.Height = rowRenderer.MeasureRow(g, list.Height - (grouped ? BranchHeight : 0),
+                            scrollIndex == offset ? _textPage : 0, () =>
+                                DrawDataCell(g, rowRenderer, result, options, sourcePosition, bounds, valueStart, setWidth,
+                                    font, small, mono, grouped, pathWidth, showPairedSuffix: pairedMeasurements != null));
+                        if (scrollIndex == offset) _moreText = rowRenderer.HasMore;
+                    }
                     if (grouped && dataRow.Path != previousPath)
                     {
-                        if (y + BranchHeight + DataRowHeight > list.Bottom) break;
+                        if (y + BranchHeight + bounds.Height > list.Bottom) break;
                         DrawBranchHeading(g, result, new RectangleF(list.X, y, list.Width, BranchHeight), dataRow.Path, mono, small, trim);
                         y += BranchHeight;
                         previousPath = dataRow.Path;
                     }
-                    if (y + DataRowHeight > list.Bottom) break;
-                    var bounds = new RectangleF(list.X, y, list.Width, DataRowHeight);
+                    if (y + bounds.Height > list.Bottom) break;
+                    bounds.Y = y;
                     bool selected = _selection.Contains(sourcePosition);
                     Fill(g, selected ? PanelTheme.Rgb(216, 232, 219) : (shown & 1) == 0 ? PanelTheme.Background : PanelTheme.Rgb(247, 249, 246), bounds);
 
@@ -687,7 +711,7 @@ namespace BetterGhPanel
                     if (firstShownItem < 0) firstShownItem = i;
                     lastShownItem = i;
                     shown++;
-                    y += DataRowHeight;
+                    y += bounds.Height;
                 }
                 if (ViewCount(result) == 0)
                 {
@@ -777,7 +801,7 @@ namespace BetterGhPanel
                 typeRight -= width + 8;
             }
             renderer.DrawValue(g, PanelValuePresentation.Visualize(PanelOwner.DisplayValue(result.Snapshot, row, position)), font, Ink,
-                new RectangleF(valueLeft, y, Math.Max(0, typeRight - typeSpace - valueLeft), DataRowHeight),
+                new RectangleF(valueLeft, y, Math.Max(0, typeRight - typeSpace - valueLeft), bounds.Height),
                 projectedType != null ? projectedType.IsNumeric : !pairedSet && (numericMetric || !displayMetric && row.NumericValue.HasValue));
             if (showRowType)
                 renderer.DrawCell(g, projectedType != null
@@ -967,6 +991,8 @@ namespace BetterGhPanel
             return PanelOwner.Locked ? "Disabled" : session.Error != null ? "Query failed: " + Short(session.Error, 150) : session.IsBusy ? "Recomputing…" :
                 session.Options.GroupByPaired && PanelOwner.PairedUnavailableReason is string reason ? reason :
                 _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus :
+                PanelOwner.Multiline && !ShowingStats && !DisplayListLengths && _pageResult == result && _pageOffset == _offset &&
+                    (_moreText || _textPage > 0) ? $"Text page {_textPage + 1} · {(_moreText ? "scroll for more" : "end of row")}" :
                 selected > 0 ? System.FormattableString.Invariant($"{selected:N0} selected") + (DisplayListLengths ? " branches" : _singleLineFooter ? " · right-click to copy" : "") : null;
         }
 

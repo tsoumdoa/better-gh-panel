@@ -558,7 +558,7 @@ namespace BetterGhPanel
             // The footer may drop its range for the Clear filters chip; the tooltip keeps it.
             if (PanelOwner.Session.HasCurrentResult)
                 e.Text += " · " + FooterSummary(PanelOwner.Session.Result) + " · showing " + FooterRange(PanelOwner.Session.Result, singleLine: false);
-            e.Description = "Click to select; Ctrl/Cmd toggles, Shift extends, Alt/Option picks the same index in every branch. Right-click a row to copy, frame or view the full value, or a branch heading for branch actions. Double-click empty list space to clear the selection.\n\n" + KeyboardHint;
+            e.Description = "Click to select; Ctrl/Cmd toggles, Shift extends, Alt/Option picks the same index in every branch. Right-click a row to copy or frame it, or a branch heading for branch actions. Double-click empty list space to clear the selection.\n\n" + KeyboardHint;
             if (PanelOwner.PreviewHiddenReason is { } hidden) e.Description += "\n\n" + hidden.Help;
         }
 

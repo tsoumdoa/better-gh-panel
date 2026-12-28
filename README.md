@@ -15,7 +15,7 @@ Created in [T3 Code](https://t3.codes).
 Panel+ is published on Yak as **`panel-plus`** (beta). In Rhino 8, run `PackageManager`, tick **Include pre-releases**, search for `panel-plus` and install. Or close Rhino and run:
 
 ```text
-yak install panel-plus 0.9.0-beta
+yak install panel-plus 0.9.1-beta
 ```
 
 If the earlier `better-gh-panel` package is installed, remove it first so the two copies don't both load. Find **Panel+** in **Params → Util** and connect a tree to **D**. Release notes for every version are on [GitHub Releases](https://github.com/tsoumdoa/better-gh-panel/releases).
@@ -28,11 +28,16 @@ If the earlier `better-gh-panel` package is installed, remove it first so the tw
 
 ## What's new
 
+**[`0.9.1-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.9.1-beta)**
+
+- Wrapped rows expand to show all lines. Scroll through taller values directly in the panel.
+- Click the triangle on any sortable column, including F, to cycle sorting. Click the title to search.
+
 **[`0.9.0-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.9.0-beta)**
 
-- Click a table header to search its column, including inputs added with **+**. Shift-click cycles sorting.
+- Click a table header to search its column, including inputs added with **+**. Click the triangle or Shift-click to cycle sorting.
 - Right-click a header to apply Absolute value, Negate, Square root or a custom formula to that column.
-- Choose **Wrap text in all rows** for a three-line preview. Drag panels and columns wider, up to 4,096 canvas units before table scaling.
+- Choose **Wrap text in all rows** to read long values directly in the panel. Drag panels and columns wider, up to 4,096 canvas units before table scaling.
 - Right-click selected rows to **Bake to current layer** in Rhino. With selected-only preview, deselecting Panel+ hides highlights and reselecting it restores them.
 
 **[`0.8.1-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.8.1-beta)**
@@ -64,7 +69,6 @@ See [CHANGELOG](CHANGELOG.md) for earlier releases.
 - **Invalid and unverified values are marked** with a label, a **!** or **?** badge and the reason in the tooltip.
 - **Data checks.** A quiet, clickable **Check:** line flags null, invalid and unverified items and strong branch-length outliers before search filters; every warning segment is amber. Healthy trees use no extra space.
 - **Counts and Stats.** The footer shows matched/total items and branches. **Σ** replaces each branch’s rows with chosen stats and sends those numbers to D.
-- **Long values** open in a read-only, scrollable **View full value** window from a row's right-click menu.
 
 ### Search, filter and sort
 
@@ -141,7 +145,7 @@ The footer's tree tools run in a fixed order — **Clean → Simplify → Trim �
 - **Show all dots** is off by default. Turn it on to keep every preview dot at full text size, even behind objects or overlapping. Selected dots draw on top. **Hide dots behind objects** is disabled while **Show all dots** is on and returns to its previous setting when you turn it off. The preview limit and memory cap still apply.
 - **Colour by value** can use **D value** or **F value**. **Viridis**, **Heat**, **Blue–white–red** and **Reverse** set the numeric colours across all Results. For F text, selecting **F value** turns on **Categories**. The first ten distinct values in the current row order get colours. The legend counts the items admitted to preview and shows one grey row for other categories. Values and colouring start off. Preview settings save with the file, support Undo and survive **Reset all**.
 - **Branch addresses.** Hover a branch heading to copy its path with the small copy glyph. Right-click for path formats, selected paths or **Show only this branch**. Row menus offer **Copy address(es)** (`{path}(index)`; Create-set Items copy the D branch `{path;k}`, or `{k}` with Flatten) and **Copy as table**: Copy Path, Index and every visible column as a tab-separated table.
-- **Right-click** a row to **Frame selection** in Rhino, **Copy value(s)**, **View full value**, **Copy geometry for Rhino** (Windows) to paste with Rhino’s normal Paste, or **Bake to current layer** to add the selected D geometry directly to Rhino. Bake skips unsupported rows and groups the objects into one Rhino undo record.
+- **Right-click** a row to **Frame selection** in Rhino, **Copy value(s)**, **Copy geometry for Rhino** (Windows) to paste with Rhino’s normal Paste, or **Bake to current layer** to add the selected D geometry directly to Rhino. Bake skips unsupported rows and groups the objects into one Rhino undo record.
 
 ### Table
 
@@ -152,12 +156,12 @@ Toggle **Column titles input** in the component's right-click menu to add or rem
 Click **Table** in the header to show the wired columns beside D. It also opens when you draw the first wire into an added input; wiring F alone, opening a file, pasting and Undo leave it as it was. Once you turn it off, it stays off while columns are wired. The panel fits its columns, between the ordinary and doubled widths, as you wire and unwire inputs. Resizing the open table by hand ends that. With nothing wired beside D, the ordinary panel shows. Opening a file never changes its saved width, with one exception: a table that was left on with nothing wired now shows as the ordinary panel. Hiding the table retains its wires. Old files with D|F enabled open as a D/F table.
 
 - D and the row-number gutter stay frozen. Other columns share a horizontal scrollbar that rests on column edges; **← / →** or Shift+wheel move one column while the panel has focus. A value too long for its column ends with **…**, and a last column with too little room stays blank until you scroll. There is one vertical scrollbar.
-- **Wrap text in all rows** in the panel or column context menu preserves line breaks and wraps long values in a three-line preview. Use **View full value** for the complete text. Drag the panel corner up to 4,096 canvas units wide before table scaling. Manual column widths can reach 4,096 units, with D limited to leave space for its neighbors.
+- **Wrap text in all rows** in the panel or column context menu preserves line breaks and wraps long values to fit the column. Rows grow to fit their text. If a row is taller than the panel, scroll over the list to page through it. Drag the panel corner up to 4,096 canvas units wide before table scaling. Manual column widths can reach 4,096 units, with D limited to leave space for its neighbors.
 - Column titles follow H when supplied, otherwise input nicknames. Widths fit up to 200 rows spread over the input, and grow if you scroll to a wider value. They stay put while you sort, filter or search, and reset when the input or titles change; drag a header border to resize, or double-click it to restore auto-fit. Manual widths and the sorted column save with the input’s GUID and index, preserving them when components are copied. Removing the sorted column restores tree order.
 - Every column pairs independently against D using F's rule: equal original branch counts, exact paths first, then remaining branches in tree order, with items paired by index. A mismatched column has an amber header and explanatory tooltip; other columns continue working.
 - Missing cells are blank with a muted dash at the start of a run. Extra values appear after the D rows, muted beside blank D spacers, and are not selectable. **only in <column>** identifies extra tails, which are hidden while an item filter narrows D. Each unequal column has an amber length badge in its branch heading: **9 of 10** for shorter columns or **+1 extra** for longer columns; its tooltip explains the two lengths.
-- Click a column title to search that column. Right-click for math, wrapping and sorting. Shift-click cycles ascending → descending → tree order. The existing Asc/Desc control sorts by D. Sorting stays inside each branch and never changes wire outputs.
-- Clicking any cell selects its D row with the existing gestures. Search can use any paired column or D, while Types and Paths use D. **Ctrl/Cmd+C** or **Copy as table** copies Path, Index and every visible column as a tab-separated table. D list-length tables use the displayed branch number for Index. **Copy value** names and uses the clicked column, and **Copy address(es)** uses D. Right-click a cell and choose **View full value** for its full raw value.
+- Click a column title to search that column. Right-click for math, wrapping and sorting. Click the triangle or Shift-click to cycle ascending → descending → tree order. The existing Asc/Desc control sorts by D. Sorting stays inside each branch and never changes wire outputs.
+- Clicking any cell selects its D row with the existing gestures. Search can use any paired column or D, while Types and Paths use D. **Ctrl/Cmd+C** or **Copy as table** copies Path, Index and every visible column as a tab-separated table. D list-length tables use the displayed branch number for Index. **Copy value** names and uses the clicked column, and **Copy address(es)** uses D.
 - Units, rounding factor and decimal places apply to number cells in every column for display and table copy. F output stays raw. Geometry cells show their background measurement; type and shape details are in the tooltip. A column with one primary metric kind shows right-aligned monospaced numbers, with a header such as **Edges · L · m**. With Units off it retains the model unit, e.g. **Edges · L · mm**; an area under **→m** keeps **A · mm²**. Mixed metric kinds show compact cells such as **Crv L 4.20 m** or **Srf A 12.00 mm²**, with no metric or unit in the header. Text and null members retain their usual display and do not change the geometry metric kind. Visible D rows are measured first, then visible columns from left to right; scrolling sideways requests newly visible cells. Hidden tables still measure the active sort column and F when it supplies search, groups or preview. Geometry sorting prepares the whole column and compares its shown primary metric, with unavailable metrics last. Copy waits for measurements and never copies `measuring…`. Single-metric headers always carry their measurement unit; counts never do. As for D, **→m** converts lengths, **→m²** converts areas, and **→m³** converts volumes; other dimensions retain their model units. Table copy uses the compact shown text, so homogeneous cells copy the number only, with the metric/unit retained in the TSV header. Create set cells summarize the column values paired by index with that set’s members, using **—** for missing partners. Visible Create set and List length summaries join the compact member text with **·** (numbers only in homogeneous geometry columns), preserve missing **—** members, and use the same **… +N in this set** or **… +N items** suffix as other columns. They measure their bounded member previews and show **measuring…** until ready. The heading badge identifies extra items; only List length branch rows show a muted **+N only in <column>** note.
 
 <details>

@@ -92,14 +92,22 @@ namespace BetterGhPanel
                 return true;
             }
             if (!_layout.Panel.Contains(point)) return false;
+            bool paged = PanelOwner.Multiline && !ShowingStats && !DisplayListLengths &&
+                _pageResult == DisplayResult && _pageOffset == _offset && (_moreText || _textPage > 0);
             // A list without overflow lets the wheel zoom the canvas as usual.
-            if (!_list.Contains(point) && !_trackHit.Contains(point) || MaximumOffset == 0)
+            if (!_list.Contains(point) && !_trackHit.Contains(point) || !paged && (_offset == 0 && _shown >= Count || MaximumOffset == 0))
             {
                 _wheelRemainder = 0;
                 return false;
             }
             int rows = WheelSteps(delta);
-            if (rows != 0) SetPaneOffset(canvas, _offset - rows);
+            if (paged && (rows < 0 && _moreText || rows > 0 && _textPage > 0))
+            {
+                _textPage -= Math.Sign(rows);
+                InvalidatePaintedHits();
+                canvas.Invalidate();
+            }
+            else if (rows != 0) SetPaneOffset(canvas, _offset - (PanelOwner.Multiline ? Math.Sign(rows) : rows));
             return true;
         }
 
