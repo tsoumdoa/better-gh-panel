@@ -36,9 +36,31 @@ internal static class PreviewSafetyChecks
             VerifyFrame(assembly);
             VerifyCopy(assembly, highlight);
             await VerifyDrawing(assembly);
+            VerifyWrappedText(assembly);
             await VerifyColumnSearch(assembly);
         }
         finally { if (clipboard == null) Forms.Clipboard.Clear(); else Forms.Clipboard.SetDataObject(clipboard, true); }
+    }
+
+    private static void VerifyWrappedText(Assembly assembly)
+    {
+        using var bitmap = new Bitmap(160, 160);
+        using var graphics = Graphics.FromImage(bitmap);
+        using var font = new Font("Arial", 11, GraphicsUnit.Pixel);
+        using var renderer = (IDisposable)Activator.CreateInstance(assembly.GetType("BetterGhPanel.UI.CanvasRowRenderer", true)!,
+            BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { graphics, 1, false }, null)!;
+        string value = "one\ntwo\nthree\nfour\nfive\nsix";
+        void Draw() => Call(renderer, "DrawValue", graphics, value, font, Color.Black, new RectangleF(0, 0, 120, 150), false);
+        float Height(float available, int page) => (float)Call(renderer, "MeasureRow", graphics, available, page, (Action)Draw)!;
+        Check(Height(150, 0) > 60 && !PropertyValue<bool>(renderer, "HasMore"), "Six lines fit in a tall wrapped row");
+        Draw();
+        Check(Enumerable.Range(60, 40).Any(y => Enumerable.Range(0, 80).Any(x => bitmap.GetPixel(x, y).A > 0)),
+            "Wrapped text paints below the old three-line limit");
+        Check(Height(48, 0) == 48 && PropertyValue<bool>(renderer, "HasMore"), "A short panel has a continuation");
+        Height(48, 1);
+        Check(!PropertyValue<bool>(renderer, "HasMore"), "The continuation reaches the end");
+        value = string.Join(" ", Enumerable.Repeat("long text", 12));
+        Check(Height(150, 0) > 46, "Continuous prose wraps without explicit newlines");
     }
 
     private static void VerifySourceChanges(Assembly assembly, object highlight)

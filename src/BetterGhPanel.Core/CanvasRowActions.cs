@@ -38,8 +38,6 @@ namespace BetterGhPanel.Core
                 !canCopyGeometry ? GeometryCopyUnsupported : hasGeometry ? null : NoGeometry),
             new CanvasRowAction(PanelRowAction.BakeGeometry, "Bake to current layer",
                 "Add selected D geometry to Rhino's current layer. Undo in Rhino.", hasGeometry ? null : NoGeometry),
-            new CanvasRowAction(PanelRowAction.ViewFullValue, "View full value",
-                "Open the value of the row you right-clicked in a scrollable, read-only window."),
             new CanvasRowAction(PanelRowAction.SelectIndices,
                 "Select " + IndexLabel(indices).ToLowerInvariant() + (filtered ? " across results" : " across branches"),
                 "Select the same zero-based item indices in every branch, including offscreen rows. Shortcut: Alt/Option-click.")

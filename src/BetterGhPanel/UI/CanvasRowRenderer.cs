@@ -65,20 +65,62 @@ namespace BetterGhPanel.UI
         private readonly StringFormat _wrapped = new StringFormat
         {
             FormatFlags = StringFormatFlags.LineLimit,
-            Trimming = StringTrimming.EllipsisCharacter
+            Trimming = StringTrimming.None
         };
 
+        private float _height;
+        private int _page;
+        private bool _measuring;
+        internal bool HasMore { get; private set; }
+
+        // Replay the actual cell layout under an empty clip so type labels, gutters
+        // and partially visible columns reserve exactly the same width in both passes.
+        internal float MeasureRow(Graphics graphics, float available, int page, Action layout)
+        {
+            _height = 17;
+            _page = page;
+            HasMore = false;
+            var state = graphics.Save();
+            try
+            {
+                graphics.SetClip(RectangleF.Empty);
+                _measuring = true;
+                _available = available;
+                layout();
+                return HasMore || page > 0 ? available : Math.Min(available, _height);
+            }
+            finally { _measuring = false; graphics.Restore(state); }
+        }
+
+        private float _available;
         internal void DrawValue(Graphics graphics, string value, Font textFont, Color color, RectangleF bounds, bool numeric)
         {
-            if (numeric || bounds.Height <= 17)
+            if (bounds.Width <= 0) return;
+            if (numeric || _available == 0)
             {
-                DrawCell(graphics, value, numeric ? _number : textFont, color, bounds, numeric);
+                if (!_measuring) DrawCell(graphics, value, numeric ? _number : textFont, color, bounds, numeric);
                 return;
             }
-            if (bounds.Width <= 0) return;
-            // Bound work for long user strings. Copy and View full value keep the source.
-            string text = Core.PanelTextPreview.ForTooltip(value);
-            graphics.DrawString(text, textFont, CanvasPaint.Brush(color), bounds, _wrapped);
+
+            // Ask the same layout engine that draws the text where each page ends.
+            // Limit each call for very large values without dropping the remainder.
+            int start = 0;
+            for (int page = 0; page <= _page && start < value.Length; page++)
+            {
+                int length = Math.Min(16384, value.Length - start);
+                if (start + length < value.Length && char.IsHighSurrogate(value[start + length - 1])) length--;
+                string text = value.Substring(start, length);
+                var size = graphics.MeasureString(text, textFont, new SizeF(bounds.Width, _available), _wrapped, out int fit, out _);
+                if (fit <= 0) return;
+                start += fit;
+                if (page != _page) continue;
+                if (_measuring)
+                {
+                    _height = Math.Max(_height, (float)Math.Ceiling(size.Height) + 1);
+                    HasMore |= start < value.Length;
+                }
+                else graphics.DrawString(text, textFont, CanvasPaint.Brush(color), bounds, _wrapped);
+            }
         }
 
         internal void DrawNumber(Graphics graphics, string value, Color color, RectangleF bounds, bool rightAligned = true) =>

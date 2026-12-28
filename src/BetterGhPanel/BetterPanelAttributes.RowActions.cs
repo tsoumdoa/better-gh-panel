@@ -19,7 +19,6 @@ namespace BetterGhPanel
         private int _rowMenuHovered = -1;
         private CanvasRowAction[] _rowMenuActions = Array.Empty<CanvasRowAction>();
         private CanvasRowAction[] _rowMenuPendingActions = Array.Empty<CanvasRowAction>();
-        private int _rowMenuSourcePosition = -1;
         private string? _rowMenuPath;
         private string? _rowMenuColumnPath;
         private DateTime _copiedUntil;
@@ -165,7 +164,6 @@ namespace BetterGhPanel
                     _rowMenuColumnPath = heading.Path;
                     ShowRowMenu(canvas, result, new[] {
                         new CanvasRowAction(PanelRowAction.CopyValues, "Copy value · " + PanelOwner.TableHeaderTitle(_activeTableColumn + 1), "Copy this cell's summary."),
-                        new CanvasRowAction(PanelRowAction.ViewFullValue, "View full value", "View all values represented by this cell.")
                     }, e.CanvasLocation);
                     canvas.Invalidate();
                     return GH_ObjectResponse.Handled;
@@ -195,12 +193,11 @@ namespace BetterGhPanel
                 var options = PanelOwner.Session.Options;
                 bool filtered = options.Search.Length > 0 || options.TypeName != null || options.OnlyInvalid || options.BranchPath != null;
                 _rowMenuPath = null;
-                _rowMenuSourcePosition = hit.SourcePosition;
                 var actions = CanvasRowActions.Create(_selection.Count, _selection.Indices(result), filtered,
                     PanelOwner.SelectionHasGeometry(_selection.OrderedPositions(result)), !Rhino.Runtime.HostUtils.RunningOnOSX,
                     result.DisplaySet != null && !result.DisplaySet.IsBranchSet && PanelOwner.OutputValues == PanelOutputValues.Items,
                     EffectiveTableVisible && _activeTableColumn != NoColumn ? PanelOwner.TableHeaderTitle(_activeTableColumn + 1) : null);
-                if (_activeTableColumn == NoColumn) actions = actions.Where(action => action.Action is not (PanelRowAction.CopyValues or PanelRowAction.ViewFullValue)).ToArray();
+                if (_activeTableColumn == NoColumn) actions = actions.Where(action => action.Action != PanelRowAction.CopyValues).ToArray();
                 ShowRowMenu(canvas, result, actions, e.CanvasLocation);
                 canvas.Invalidate();
                 return GH_ObjectResponse.Handled;
@@ -244,12 +241,10 @@ namespace BetterGhPanel
             if (_rowMenuColumnPath != null)
             {
                 if (action == PanelRowAction.CopyValues) CopySelectedValues(result, canvas, columnBranch: _rowMenuColumnPath);
-                else if (action == PanelRowAction.ViewFullValue) ViewFullBranchCell(result, _rowMenuColumnPath);
                 return;
             }
             if (positions.Count == 0) return;
-            if (action == PanelRowAction.ViewFullValue) ViewFullValue(result, _rowMenuSourcePosition);
-            else if (action == PanelRowAction.FrameSelection)
+            if (action == PanelRowAction.FrameSelection)
             {
                 InvalidateCopyStatus();
                 long before = PanelGeometryActions.FrameGeneration;
@@ -283,41 +278,6 @@ namespace BetterGhPanel
 
         // Opened from the row menu; the row must be selected.
         // A column cell without an item has no value to show.
-        private void ViewFullValue(PanelQueryResult result, int position)
-        {
-            if (!PanelOwner.CapturedSnapshotCurrent(result.Snapshot)) return;
-            if (position < 0 || position >= result.Snapshot.Rows.Count || !_selection.Contains(position)) return;
-            var row = result.Snapshot.Rows[position];
-            bool projected = result.DisplaySet?.Values.ContainsKey(position) == true;
-            string? columnValue = null;
-            if (EffectiveTableVisible && _activeTableColumn >= 0 && _activeTableColumn < PanelOwner.TableColumns.Count)
-            {
-                var column = PanelOwner.TableColumns[_activeTableColumn];
-                if (result.DisplaySet != null && !column.SummaryCurrent(result)) return;
-                if (column.Row(position) == null && result.DisplaySet == null) return;
-                columnValue = column.Cell(result, position, PanelOwner.UnitConversion, PanelOwner.DecimalPlaces, PanelOwner.RoundUpFactor, raw: true);
-            }
-            string value = !projected && !PanelOwner.Session.Options.DisplaysDataFilterValue && row.StringValue != null
-                ? row.StringValue : PanelOwner.DisplayValue(result.Snapshot, row, position);
-            try { PanelFullValueWindow.Show(columnValue ?? value); }
-            catch (Exception)
-            {
-                _actionStatus = "Could not open the full value.";
-                _copiedUntil = DateTime.UtcNow.AddSeconds(5);
-            }
-        }
-
-        private void ViewFullBranchCell(PanelQueryResult result, string path)
-        {
-            if (!EffectiveTableVisible || _activeTableColumn < 0 || _activeTableColumn >= PanelOwner.TableColumns.Count ||
-                !result.ContainsBranchPath(path) || !PanelOwner.CapturedSnapshotCurrent(result.Snapshot)) return;
-            var column = PanelOwner.TableColumns[_activeTableColumn];
-            if (!column.SummaryCurrent(result)) return;
-            try { PanelFullValueWindow.Show(column.BranchCell(result, path, PanelOwner.UnitConversion,
-                PanelOwner.DecimalPlaces, PanelOwner.RoundUpFactor, raw: true)); }
-            catch (Exception) { _actionStatus = "Could not open the full value."; _copiedUntil = DateTime.UtcNow.AddSeconds(5); }
-        }
-
         private void SelectAcrossBranches(PanelQueryResult result, int[] indices, GH_Canvas canvas)
         {
             InvalidateCopyStatus();
@@ -376,7 +336,7 @@ namespace BetterGhPanel
             {
                 var action = _rowMenuActions[index];
                 e.Title = action.Label;
-                e.Text = action.Action == PanelRowAction.ViewFullValue ? "The row you right-clicked" : System.FormattableString.Invariant($"{_selection.Count:N0} selected");
+                e.Text = System.FormattableString.Invariant($"{_selection.Count:N0} selected");
                 e.Description = PanelTextPreview.ForTooltip(action.Enabled ? action.Description : "Unavailable: " + action.DisabledReason);
             }
         }

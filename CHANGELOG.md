@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1-beta
+
+- Wrapped rows grow with their contents. Scroll through taller values inside the panel. Removed the separate full-value window.
+- Click the triangle on any sortable column to cycle sorting. Click the title to search.
+
 ## 0.9.0-beta
 
 - Click a table header to search its column, including inputs added with **+**. Shift-click cycles sorting.
