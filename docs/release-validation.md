@@ -1,5 +1,13 @@
 # Release validation records
 
+## 0.9.1-beta
+
+[PR #134](https://github.com/tsoumdoa/better-gh-panel/pull/134) expanded wrapped rows, removed the full-value window and restored sorting triangles. The release branch passed `npm run check` with 95 tests on each of net48 and net8.0, the packaging test, both runtime builds and the smoke host build. Both packaged assemblies report `0.9.1-beta+90d9ba568b38c6635fd14d2566ec91da5ef688f7`.
+
+The extracted net7.0 plugin passed managed capture checks and all three windowless Rhino 8.36 fixtures on Windows. Capture safety passed 18 checks, preview safety 54 and standalone compatibility 27. Drawing checks covered six explicit lines, continuation pages and automatic wrapping. Interactive mouse and menu behavior, installation through Yak, Mac and the Windows .NET Framework host remain untested.
+
+Yak lists the public prerelease. A fresh [GitHub prerelease](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.9.1-beta) download of `panel-plus-0.9.1-beta-rh8_0-any.yak` matched the validated archive SHA-256 `4eabf193f86671164dcbd16342c4d981e00daa570680dff6525fff17801d22ea`.
+
 ## 0.8.1-beta
 
 Fixes panels that emptied when the model units or tolerance changed twice with no new input (#130). It also ships the test cleanup (#127, #128), which removed plugin code only the tests used. A second model reviewed the cleanup and its findings were fixed. The units fix was not reviewed by a second model.
