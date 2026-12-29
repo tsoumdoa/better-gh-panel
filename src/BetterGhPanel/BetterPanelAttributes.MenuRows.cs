@@ -430,8 +430,8 @@ namespace BetterGhPanel
                 {
                     var picks = PanelOwner.StatKinds ^ stat;
                     if (picks == 0) ShowNotice(canvas, "Keep at least one stat, or use Turn off");
-                    else if (options.CreateSet && !options.GroupByPaired && !options.ShowsDataListLength && PanelOwner.PairedUnavailableReason == null)
-                        PanelOwner.SetStatsGrouping(true, picks, false, true);
+                    else if (options.CreateSet && !options.ShowsDataListLength && PanelOwner.PairedUnavailableReason == null)
+                        PanelOwner.SetStatsGrouping(true, picks, options.GroupByPaired, !options.GroupByPaired);
                     else PanelOwner.SetBranchStats(true, picks);
                     canvas.Invalidate();
                 }) { Tail = bit == 6 ? "max − min" : bit == 7 ? "population" : "" });

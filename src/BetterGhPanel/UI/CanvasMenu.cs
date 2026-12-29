@@ -125,7 +125,7 @@ namespace BetterGhPanel.UI
         internal CanvasMenuRow Row(int index) => _rowAt(index);
         internal void SetRows(IReadOnlyList<CanvasMenuRow> rows) { _rowCount = rows.Count; _rowAt = index => rows[index]; }
         internal void SetRows(Func<int, CanvasMenuRow> rowAt) { _rowCount = 0; _rowAt = rowAt; }
-        private int RowLimit => Kind == CanvasMenuKind.Units ? Count : MaximumRows;
+        private int RowLimit => Kind is CanvasMenuKind.Units or CanvasMenuKind.BranchStats ? Count : MaximumRows;
         internal int Visible => Math.Min(Count, Math.Max(1, (int)(Bounds.Height / 20) - (Count * 20 > Bounds.Height ? 1 : 0)));
         internal bool HasPaintedTargets => Kind != CanvasMenuKind.None && _paintedKind == Kind &&
             _paintedBounds == Bounds && _paintedOffset == Offset && _paintedVisible == Visible &&

@@ -54,7 +54,7 @@ namespace BetterGhPanel.Runtime
         internal bool ShowCellTypes => PanelTableText.ShowCellTypes(Snapshot);
         internal bool Numeric => PanelTableText.NumericColumn(Snapshot);
         internal PanelTableColumn(IGH_Param input, PanelPairedData? pair, GH_Structure<IGH_Goo>? tree, string? error, GH_Structure<IGH_Goo>? liveTree)
-        { Input = input; Pair = tree?.DataCount == 0 ? null : pair; Tree = tree; LiveTree = liveTree; Error = error; }
+        { Input = input; Pair = pair; Tree = tree; LiveTree = liveTree; Error = error; }
         internal PanelRow? Row(int position) => Pair?.ItemAt(position) is int item ? Snapshot?.Rows[item] : null;
         internal void Capture(string units)
         {

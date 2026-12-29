@@ -443,7 +443,7 @@ namespace BetterGhPanel
             Instances.ActiveCanvas?.Invalidate();
         }
 
-        internal void SetBranchStats(bool enabled, PanelStatKinds? picks = null) => SetStatsGrouping(enabled, picks, GroupByPaired, PairedStatsByData);
+        internal void SetBranchStats(bool enabled, PanelStatKinds? picks = null) => SetStatsGrouping(enabled, picks, BranchStatsTree && GroupByPaired, BranchStatsTree && PairedStatsByData);
 
         internal void SetStatsGrouping(bool enabled, PanelStatKinds? picks, bool byPaired, bool pairedStatsByData = false)
         {

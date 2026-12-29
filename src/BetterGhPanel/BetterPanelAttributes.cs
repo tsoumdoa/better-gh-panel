@@ -1693,12 +1693,13 @@ namespace BetterGhPanel
                         {
                             var result = PanelOwner.Session.Result;
                             var group = result.StatGroups?[hit.Path];
-                            e.Title = group == null ? hit.Path : hit.Path + " " + PanelTextPreview.ForTooltip(group.Key.Text);
-                            e.Text = group == null ? CanvasStatistics.BranchCount(result, hit.Path) : group.Count + (group.Count == 1 ? " item" : " items");
+                            e.Title = group == null ? hit.Path : hit.Path + " " + PanelTextPreview.ForTooltip(PanelValuePresentation.Visualize(group.Key.Text));
+                            e.Text = group == null ? CanvasStatistics.BranchCount(result, hit.Path) : System.FormattableString.Invariant($"{group.Count:N0} {(group.Count == 1 ? "item" : "items")}");
+                            if (branchStats.Note.Length > 0) e.Text += " · " + branchStats.Note;
                             e.Description = result.PairedStatsByData && branchStats.Mixed
                                 ? "F mixes different kinds of numbers. Use one kind per group." : branchStats.Details;
                             if (group != null && PanelOwner.PairedData?.ExtraItems is int extra && extra > 0)
-                                e.Description += $" Across the input, {extra} extra F items have no D partner and are excluded.";
+                                e.Description += extra == 1 ? " One extra F item has no D partner." : $" Across the input, {extra} extra F items have no D partner.";
                             return;
                         }
                         e.Title = "Select branch " + hit.Path;

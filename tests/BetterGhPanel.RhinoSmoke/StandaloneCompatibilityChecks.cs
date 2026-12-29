@@ -74,6 +74,19 @@ internal static class StandaloneCompatibilityChecks
         await fixture.Ready(() => fixture.Output.OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 14d, 7d }));
         Check(panel.Params.Output[3].VolatileData.AllData(false).All(item => item is GH_Curve),
             "F curve lengths contribute to grouped sums with the table closed and F still sends curves");
+
+        partner.PersistentData.Clear();
+        partner.PersistentData.EnsurePath(new Grasshopper.Kernel.Data.GH_Path(0));
+        partner.ExpireSolution(false);
+        fixture.Solve();
+        Call(panel, "SetStatsGrouping", true, PanelStatKinds.Count | PanelStatKinds.Sum, false, true);
+        await fixture.Ready(() => fixture.Result.StatKinds == (PanelStatKinds.Count | PanelStatKinds.Sum));
+        Check(fixture.Result.BranchStats?.Count == 2 && fixture.Result.BranchStats.Values.All(stats =>
+            stats.Value(PanelStatKinds.Count) == 0 && stats.Value(PanelStatKinds.Sum) == null),
+            "empty F preserves D groups with zero counts and unavailable sums");
+        Call(panel, "SetStatsGrouping", true, PanelStatKinds.Count, true, false);
+        await fixture.Ready(() => fixture.Result.StatKinds == PanelStatKinds.Count);
+        Check(fixture.Result.BranchStats?.Count == 1, "empty F still produces a single missing-key group for D stats");
     }
 
     private static async Task MetricsAndOutput(Assembly assembly)

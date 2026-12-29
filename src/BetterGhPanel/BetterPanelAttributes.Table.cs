@@ -140,7 +140,7 @@ namespace BetterGhPanel
             {
                 if (index == 0 ? statsResult.HasFormulaValues : PanelOwner.TableColumns[index - 1].Formula != null) title += " ƒ";
                 if (statsResult.StatRows.Any(kind => kind != PanelStatKinds.Count))
-                    title += index == (statsResult.PairedStatsByData ? 1 : 0) ? statsResult.StatHeaderSuffix :
+                    title += (statsResult.PairedStatsByData ? index == 1 && PanelOwner.PairedColumn != null : index == 0) ? statsResult.StatHeaderSuffix :
                         statsResult.ColumnStatHeaderSuffixes.TryGetValue(ColumnId(index), out var suffix) ? suffix : "";
                 return title;
             }
