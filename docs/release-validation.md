@@ -1,5 +1,13 @@
 # Release validation records
 
+## 0.10.0-beta
+
+[PR #136](https://github.com/tsoumdoa/better-gh-panel/pull/136) adds F statistics grouped by displayed D keys. Both packaged assemblies report `0.10.0-beta+14e1815d96daa466f679c163ac51a0328826d35c`. The archive `panel-plus-0.10.0-beta-rh8_0-any.yak` has SHA-256 `fd97005ed132498de811d557b44af38fd0141b65159bf93ec6382bff5d78b6e2`.
+
+`npm run check` passed with 98 tests each on net48 and net8.0, the packaging test, both builds and the smoke host. The extracted net7.0 plugin passed managed capture checks and all three windowless Rhino 8.36 fixtures on Windows. Capture safety passed 18 checks, preview safety 55 and standalone compatibility 33.
+
+The checks cover save and reload, generated path copy to the clipboard, grouped D and F outputs, table copy with an added column, F curve measurements with the table closed and empty F branches in both grouping directions. Interactive mouse and menu behavior, installation through Yak, Mac and the Windows .NET Framework host remain untested.
+
 ## 0.9.1-beta
 
 [PR #134](https://github.com/tsoumdoa/better-gh-panel/pull/134) expanded wrapped rows, removed the full-value window and restored sorting triangles. The release branch passed `npm run check` with 95 tests on each of net48 and net8.0, the packaging test, both runtime builds and the smoke host build. Both packaged assemblies report `0.9.1-beta+90d9ba568b38c6635fd14d2566ec91da5ef688f7`.
