@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0-beta
+
+- Choose **Σ → F stats · per D value** to total F by the labels in D. D sends the statistics and F sends the original partners on matching paths.
+
 ## 0.9.1-beta
 
 - Wrapped rows grow with their contents. Scroll through taller values inside the panel. Removed the separate full-value window.

@@ -16,6 +16,7 @@ namespace BetterGhPanel.Core
         private readonly PanelStatKinds _picks;
         private List<double>? _median;
         private int _count, _kinds, _precision = 6, _min = -1, _max = -1;
+        private int _missing;
         private int _nulls, _invalid, _unverified, _notNumbers, _unavailable, _nonfinite;
         private double _sum, _mean, _deviation, _medianValue;
         private double _minimum = double.PositiveInfinity, _maximum = double.NegativeInfinity;
@@ -24,12 +25,13 @@ namespace BetterGhPanel.Core
         internal PanelBranchStats(PanelStatKinds picks = Default) => _picks = Normalize(picks);
         private bool Wants(PanelStatKinds kind) => (_picks & kind) != 0;
         public bool Measuring { get; private set; }
-        public int Skipped => _nulls + _invalid + _unverified + _notNumbers + _unavailable + _nonfinite;
+        internal void MissingPartner() => _missing++;
+        public int Skipped => _missing + _nulls + _invalid + _unverified + _notNumbers + _unavailable + _nonfinite;
         public bool Mixed => (_kinds & (_kinds - 1)) != 0;
         private static readonly string[] Kinds = { "N", "L", "A", "V", "Angle" };
         private IEnumerable<string> KindNames => Kinds.Where((_, index) => (_kinds & (1 << index)) != 0);
         public string MixedLabel => "mixed " + string.Join(" / ", KindNames);
-        public string Note => Mixed ? MixedLabel : Skipped > 0 ? Skipped + " skipped" : "";
+        public string Note => Mixed ? MixedLabel : _missing > 0 && _missing == Skipped ? _missing + " without F" : Skipped > 0 ? Skipped + " skipped" : "";
         public string HeaderSuffix => Mixed || !_hasUnits ? "" : (_kinds == 1 ? "" : " · " + string.Join(" / ", KindNames)) + (_units.Length > 0 ? " · " + _units : "");
         internal static string CommonHeaderSuffix(IEnumerable<PanelBranchStats> branches)
         {
@@ -46,6 +48,7 @@ namespace BetterGhPanel.Core
             string.Join(", ", SkipReasons()) + ": not numbers; left out of the stats.";
         private IEnumerable<string> SkipReasons()
         {
+            if (_missing > 0) yield return _missing + " without F";
             if (_nulls > 0) yield return _nulls + " null";
             if (_invalid > 0) yield return _invalid + " invalid";
             if (_unverified > 0) yield return _unverified + " unverified";
@@ -82,10 +85,19 @@ namespace BetterGhPanel.Core
             PanelUnits.Format(Value(kind)!.Value, PanelUnitConversion.None, decimals, _precision == 6 ? "G6" : "G12") + (includeUnits && _units.Length > 0 ? " " + _units : "");
 
         // Columns show their own primary values, with D's units/rounding and no D formula.
+        internal static PanelQueryOptions ColumnOptions(PanelQueryOptions options, PanelFormula? formula)
+        {
+            var query = options.Clone();
+            query.Formula = formula;
+            query.SearchMode = PanelSearchMode.Text;
+            query.DisplayFilterValue = false;
+            return query;
+        }
+
         internal static IReadOnlyDictionary<string, PanelBranchStats> Column(PanelQueryResult data, PanelSnapshot snapshot,
             Func<int, int?> partner, PanelQueryOptions options, IReadOnlyDictionary<int, PanelGeometryInfo?>? measurements, CancellationToken token, PanelFormula? formula = null)
         {
-            var query = options.Clone(); query.Formula = formula; query.SearchMode = PanelSearchMode.Text; query.DisplayFilterValue = false;
+            var query = ColumnOptions(options, formula);
             var stats = data.StatPaths.ToDictionary(path => path, path => new PanelBranchStats(query.StatKinds), StringComparer.Ordinal);
             foreach (int position in data.RowPositions)
             {

@@ -40,6 +40,9 @@ namespace BetterGhPanel.Core
             // Capture options now, before either execution or handoff can be deferred.
             var query = options.Clone();
             if (query.ShowsDataListLength) query.GroupByPaired = false;
+            query.PairedStatsByData &= query.BranchStats && !query.GroupByPaired;
+            if (query.PairedStatsByData && (query.PairedSource == null || query.ShowsDataListLength))
+                query.PairedGroupingUnavailable = true;
             return new PanelQueryWork(work => ExecuteSteps(snapshot, query, cancellationToken, measuredGeometry, work).GetEnumerator());
         }
 
@@ -51,7 +54,8 @@ namespace BetterGhPanel.Core
             var search = new PanelSearchFilter(query);
             var scope = new PanelQueryScope(snapshot, query, search);
             var statBranches = query.BranchStats ? new Dictionary<string, PanelBranchStats>(StringComparer.Ordinal) : null;
-            var pairedStats = query.BranchStats && query.GroupByPaired ? new PanelPairedGroups(snapshot, query) : null;
+            var pairedValues = query.PairedStatsByData ? PanelBranchStats.ColumnOptions(query, query.PairedFormula) : null;
+            var pairedStats = query.BranchStats && (query.GroupByPaired || query.PairedStatsByData) ? new PanelPairedGroups(snapshot, query) : null;
             var statPaths = pairedStats == null ? null : new List<string>();
             var statGroups = pairedStats == null ? null : new Dictionary<string, PanelPairedGroups.Group>(StringComparer.Ordinal);
             var statGroupPositions = pairedStats == null ? null : new Dictionary<int, string>();
@@ -139,7 +143,7 @@ namespace BetterGhPanel.Core
 
                 if (statBranches != null)
                 {
-                    var group = pairedStats?.Add(i);
+                    var group = pairedStats?.Add(i, measured);
                     string statPath = group?.Path ?? row.Path;
                     if (!statBranches.TryGetValue(statPath, out var stats))
                     {
@@ -147,7 +151,11 @@ namespace BetterGhPanel.Core
                         if (group != null) { statPaths!.Add(statPath); statGroups!.Add(statPath, group); }
                     }
                     statGroupPositions?.Add(i, statPath);
-                    stats.Add(snapshot, row, i, query, measured);
+                    if (pairedValues == null) stats.Add(snapshot, row, i, query, measured);
+                    else if (query.PairedSource is PanelPairedQuerySource source && source.PositionAt(i) is int item)
+                        // Min/Max selections refer to D positions, even when F is reordered.
+                        stats.Add(source.Snapshot, source.Snapshot.Rows[item], i, pairedValues, source.GeometryAt(i), snapshot.UnitConversion);
+                    else stats.MissingPartner();
                 }
                 rowPositions.Add(i);
                 outputValues?.Add(i, PanelFilterValue.OutputValue(snapshot, row, query.SearchMode, measured,
@@ -281,6 +289,7 @@ namespace BetterGhPanel.Core
                 result.BranchStats = new ReadOnlyDictionary<string, PanelBranchStats>(statBranches);
                 result.GroupedStatPaths = statPaths?.AsReadOnly();
                 result.StatGroups = statGroups;
+                result.PairedStatsByData = query.PairedStatsByData;
                 result.StatGroupByPosition = statGroupPositions;
                 result.StatSources = sources;
                 result.StatRows = new List<PanelStatKinds>(PanelBranchStats.Picks(query.StatKinds)).AsReadOnly();
@@ -305,7 +314,7 @@ namespace BetterGhPanel.Core
             PanelPairedQuerySource source, CancellationToken token)
         {
             var search = new PanelSearchFilter(options);
-            bool grouping = options.GroupByPaired;
+            bool grouping = options.GroupByPaired || options.PairedStatsByData;
             if (!grouping && (!search.HasFilter || !search.IsGeometry && !search.UsesDisplayText)) yield break;
             var scope = new PanelQueryScope(snapshot, options, search);
             for (int position = 0; position < snapshot.Rows.Count; position++)
@@ -369,7 +378,7 @@ namespace BetterGhPanel.Core
             {
                 CheckCancellation(index, cancellationToken);
                 var row = snapshot.Rows[index];
-                bool forSet = !query.BranchStats && setGeometry && (!query.DisplayFilterValue || row.GeometryInfo != null && PanelFilterValue.MatchesGeometry(query.SearchMode, row.GeometryInfo));
+                bool forSet = (!query.BranchStats || query.PairedStatsByData) && setGeometry && (!query.DisplayFilterValue || row.GeometryInfo != null && PanelFilterValue.MatchesGeometry(query.SearchMode, row.GeometryInfo));
                 bool propertySummary = PanelProperties.IsProperty(query.SearchMode) && !query.DisplayFilterValue && (sorting || forSet);
                 bool forQuery = (filter.HasFilter || sorting || forSet) && filter.CanMeasure(row, sorting || forSet, propertySummary);
                 bool forStats = query.BranchStats && PanelBranchStats.NeedsMeasurement(row, query) && filter.CanMeasure(row, forSorting: true);

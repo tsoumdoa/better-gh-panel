@@ -360,6 +360,7 @@ namespace BetterGhPanel.Core
         public bool CreateSet { get; set; }
         public bool BranchStats { get; set; }
         public bool GroupByPaired { get; set; }
+        public bool PairedStatsByData { get; set; }
         internal bool PairedGroupingUnavailable { get; set; }
         public PanelStatKinds StatKinds { get; set; } = PanelBranchStats.Default;
         /// <summary>Prepare typed displayed values for D/S, including offscreen measurements.</summary>
@@ -411,6 +412,7 @@ namespace BetterGhPanel.Core
         public IReadOnlyDictionary<string, PanelBranchStats>? BranchStats { get; internal set; }
         internal IReadOnlyList<string>? GroupedStatPaths { get; set; }
         internal IReadOnlyList<string> StatPaths => GroupedStatPaths ?? BranchPaths;
+        internal bool PairedStatsByData { get; set; }
         internal Dictionary<string, PanelPairedGroups.Group>? StatGroups { get; set; }
         internal Dictionary<int, string>? StatGroupByPosition { get; set; }
         internal string StatPathAt(int position) => StatGroupByPosition?.TryGetValue(position, out string path) == true ? path : Snapshot.Rows[position].Path;

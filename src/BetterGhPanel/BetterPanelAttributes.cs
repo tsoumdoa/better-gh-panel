@@ -989,7 +989,8 @@ namespace BetterGhPanel
             var session = PanelOwner.Session;
             int selected = PanelOwner.Locked || !session.HasCurrentResult ? 0 : DisplayListLengths ? _selection.BranchPaths(result).Count : _selection.Count;
             return PanelOwner.Locked ? "Disabled" : session.Error != null ? "Query failed: " + Short(session.Error, 150) : session.IsBusy ? "Recomputing…" :
-                session.Options.GroupByPaired && PanelOwner.PairedUnavailableReason is string reason ? reason :
+                session.Options.PairedStatsByData && session.Options.ShowsDataListLength ? "Turn off List length to group by D value." :
+                (session.Options.GroupByPaired || session.Options.PairedStatsByData) && PanelOwner.PairedUnavailableReason is string reason ? reason :
                 _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus :
                 PanelOwner.Multiline && !ShowingStats && !DisplayListLengths && _pageResult == result && _pageOffset == _offset &&
                     (_moreText || _textPage > 0) ? $"Text page {_textPage + 1} · {(_moreText ? "scroll for more" : "end of row")}" :
@@ -1121,7 +1122,7 @@ namespace BetterGhPanel
             _menu.GroupingChoices = kind == CanvasMenuKind.ShowValues ? ShowValuesHasSourceMenu : pairedPresent || (kind switch
             {
                 CanvasMenuKind.ValuePalette => PanelOwner.ColourByPaired,
-                CanvasMenuKind.BranchStats => PanelOwner.BranchStatsTree && PanelOwner.GroupByPaired,
+                CanvasMenuKind.BranchStats => PanelOwner.BranchStatsTree && (PanelOwner.GroupByPaired || PanelOwner.PairedStatsByData),
                 _ => false
             });
             var modes = kind == CanvasMenuKind.SearchMode

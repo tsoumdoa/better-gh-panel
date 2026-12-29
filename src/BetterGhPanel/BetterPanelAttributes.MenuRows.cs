@@ -415,10 +415,12 @@ namespace BetterGhPanel
             var rows = new List<CanvasMenuRow> { new CanvasMenuRow("Turn off", choose: CloseMenuAnd(canvas => PanelOwner.SetBranchStats(false))) };
             if (grouping)
             {
-                Action<GH_Canvas> Per(bool paired) => canvas => { PanelOwner.SetStatsGrouping(true, null, paired); canvas.Invalidate(); };
-                rows.Add(new CanvasMenuRow(_menu.Flattened ? "Stats per · All items" : "Stats per · Branch", options.BranchStats && !options.GroupByPaired, Per(false))
+                Action<GH_Canvas> Per(bool paired, bool fromF = false) => canvas => { PanelOwner.SetStatsGrouping(true, null, paired, fromF); canvas.Invalidate(); };
+                rows.Add(new CanvasMenuRow(_menu.Flattened ? "D stats · all items" : "D stats · per branch", options.BranchStats && !options.GroupByPaired && !options.PairedStatsByData, Per(false))
                 { Section = true });
-                rows.Add(PairedRow(new CanvasMenuRow("Stats per · F value", options.BranchStats && options.GroupByPaired, Per(true)), PairedGroupingUnavailable(options)));
+                rows.Add(PairedRow(new CanvasMenuRow("D stats · per F value", options.BranchStats && options.GroupByPaired, Per(true)), PairedGroupingUnavailable(options)));
+                rows.Add(PairedRow(new CanvasMenuRow("F stats · per D value", options.PairedStatsByData, Per(false, true)),
+                    options.ShowsDataListLength ? "Turn off List length to group by D value." : PanelOwner.PairedUnavailableReason));
             }
             rows.Add(new CanvasMenuRow(grouping ? "Rows in this order" : "Rows per branch, in this order") { Section = true, Heading = true, Enabled = false });
             for (int bit = 0; bit < 8; bit++)
@@ -428,6 +430,8 @@ namespace BetterGhPanel
                 {
                     var picks = PanelOwner.StatKinds ^ stat;
                     if (picks == 0) ShowNotice(canvas, "Keep at least one stat, or use Turn off");
+                    else if (options.CreateSet && !options.GroupByPaired && !options.ShowsDataListLength && PanelOwner.PairedUnavailableReason == null)
+                        PanelOwner.SetStatsGrouping(true, picks, false, true);
                     else PanelOwner.SetBranchStats(true, picks);
                     canvas.Invalidate();
                 }) { Tail = bit == 6 ? "max − min" : bit == 7 ? "population" : "" });

@@ -91,7 +91,7 @@ namespace BetterGhPanel
                 if (_session == null)
                 {
                     _session = new PanelSession(() => Instances.ActiveCanvas?.Invalidate(), () => DecimalPlaces, () => RoundUpFactor,
-                        () => PresentedFormula, () => CreateSetTree, () => GroupByPaired, () => BranchStatsTree, () => StatKinds,
+                        () => PresentedFormula, () => CreateSetTree, () => GroupByPaired, () => PairedStatsByData, () => BranchStatsTree, () => StatKinds,
                         () => OutputValues == PanelOutputValues.Values, PrepareCapturedGeometry, MeasurementSourceCurrent, CapturedSnapshotCurrent);
                     _session.PreviewMeasurementsChanged += (_, __) => _highlight.InvalidateValues();
                     if (Locked) _session.InvalidateInput(suspended: true);

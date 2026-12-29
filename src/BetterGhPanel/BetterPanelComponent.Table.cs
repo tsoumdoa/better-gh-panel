@@ -19,7 +19,7 @@ namespace BetterGhPanel
         internal IReadOnlyList<PanelTableColumn> TableColumns => _tableColumns;
         internal PanelTableColumn? PairedColumn => _tableColumns.Count > 0 && _tableColumns[0].Input == Params.Input[1] ? _tableColumns[0] : null;
         // The colour menu needs F's captured type even while colour is off.
-        private bool KeepPairedPresentation(PanelQueryOptions options) => options.SearchPaired && options.SearchColumn == Guid.Empty || GroupByPaired ||
+        private bool KeepPairedPresentation(PanelQueryOptions options) => options.SearchPaired && options.SearchColumn == Guid.Empty || GroupByPaired || PairedStatsByData ||
             LabelSource >= PanelLabelSource.Paired || ColourByPaired;
         private bool UsesPairedPreviewValues => LabelSource >= PanelLabelSource.Paired || ColourByPaired && ActiveValuePalette != PanelValuePalette.Off;
 
@@ -237,9 +237,9 @@ namespace BetterGhPanel
             // A column without one shared metric/unit keeps the unit in each cell.
             var suffixes = new[] { result.StatHeaderSuffix }.Concat(columns.Select(column => result.ColumnBranchStats.TryGetValue(column.Input.InstanceGuid, out var branches)
                 ? PanelBranchStats.CommonHeaderSuffix(branches.Values) : "")).ToArray();
-            var titles = new[] { TableHeaderTitle(0) }.Concat(columns.Select(column => HeaderTitleForInput(column.Input)))
+            var titles = new[] { result.PairedStatsByData ? HeaderTitleForInput(Params.Input[1]) : TableHeaderTitle(0) }.Concat(columns.Select(column => HeaderTitleForInput(column.Input)))
                 .Select((title, index) => title + (countOnly ? "" : suffixes[index]));
-            string keyHeader = result.StatGroups == null ? "" : PanelTableTsv.Escape(HeaderTitleForInput(Params.Input[1])) + "\t";
+            string keyHeader = result.StatGroups == null ? "" : PanelTableTsv.Escape(result.PairedStatsByData ? TableHeaderTitle(0) : HeaderTitleForInput(Params.Input[1])) + "\t";
             var text = new System.Text.StringBuilder("Path\t" + keyHeader + "Stat\t" + string.Join("\t", titles.Select(PanelTableTsv.Escape)) + Environment.NewLine);
             foreach (string path in result.StatPaths)
                 foreach (var kind in result.StatRows)

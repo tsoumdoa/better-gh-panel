@@ -10,6 +10,7 @@ description: >
   New in 0.8: selected rows preview when Grasshopper shows selected components only, a + button adds inputs, tables fit their columns, and big lists solve faster.
   0.9.0-beta adds column search and formulas, wrapped text, wider panels and baking to the current layer.
   0.9.1-beta expands wrapped rows, removes the full-value window and restores sorting triangles.
+  0.10.0-beta adds F statistics grouped by D value, with aligned output and table copy.
 url: https://github.com/tsoumdoa/better-gh-panel
 icon: icon.png
 keywords:

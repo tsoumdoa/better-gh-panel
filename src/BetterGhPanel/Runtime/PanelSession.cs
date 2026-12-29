@@ -24,7 +24,7 @@ namespace BetterGhPanel.Runtime
         private readonly Func<int> _decimalPlaces;
         private readonly Func<double> _roundUpFactor;
         private readonly Func<PanelFormula?> _formula;
-        private readonly Func<bool> _createSet, _groupByPaired, _branchStats, _outputValues;
+        private readonly Func<bool> _createSet, _groupByPaired, _pairedStatsByData, _branchStats, _outputValues;
         private readonly Func<PanelStatKinds> _statKinds;
         private readonly Func<int, PreparedMeasurement<PanelGeometryInfo>?> _prepareGeometry;
         private readonly Func<PanelSnapshot, int, bool> _geometrySourceCurrent;
@@ -36,13 +36,13 @@ namespace BetterGhPanel.Runtime
         private bool _disposed;
 
         internal PanelSession(Action invalidate, Func<int> decimalPlaces, Func<double> roundUpFactor, Func<PanelFormula?> formula,
-            Func<bool> createSet, Func<bool> groupByPaired, Func<bool> branchStats, Func<PanelStatKinds> statKinds, Func<bool> outputValues,
+            Func<bool> createSet, Func<bool> groupByPaired, Func<bool> pairedStatsByData, Func<bool> branchStats, Func<PanelStatKinds> statKinds, Func<bool> outputValues,
             Func<int, PreparedMeasurement<PanelGeometryInfo>?> prepareGeometry, Func<PanelSnapshot, int, bool> geometrySourceCurrent,
             Func<PanelSnapshot, bool> captureCurrent)
         {
             _invalidate = invalidate;
             _decimalPlaces = decimalPlaces; _roundUpFactor = roundUpFactor; _formula = formula;
-            _createSet = createSet; _groupByPaired = groupByPaired; _branchStats = branchStats; _statKinds = statKinds;
+            _createSet = createSet; _groupByPaired = groupByPaired; _pairedStatsByData = pairedStatsByData; _branchStats = branchStats; _statKinds = statKinds;
             _outputValues = outputValues; _prepareGeometry = prepareGeometry;
             _geometrySourceCurrent = geometrySourceCurrent; _captureCurrent = captureCurrent;
             _geometryScheduler = new GeometryMeasurementScheduler(action => RhinoApp.InvokeOnUiThread(action));
@@ -243,6 +243,7 @@ namespace BetterGhPanel.Runtime
             next.Formula = _formula();
             next.BranchStats = _branchStats();
             next.StatKinds = _statKinds();
+            next.PairedStatsByData = _pairedStatsByData();
             next.CreateSet = _createSet();
             next.GroupByPaired = _groupByPaired() && !next.ShowsDataListLength;
             next.OutputValues = _outputValues() && (next.DisplaysDataFilterValue || next.CreateSet);
@@ -273,7 +274,8 @@ namespace BetterGhPanel.Runtime
             var token = cancellation.Token;
             var snapshot = Snapshot;
             var options = _options.Clone();
-            options.PairedGroupingUnavailable = options.GroupByPaired &&
+            bool needsPaired = options.GroupByPaired || options.PairedStatsByData;
+            options.PairedGroupingUnavailable = needsPaired &&
                 (_pairedColumn == null || _pairedColumn.Error != null);
             var searchColumn = options.SearchPaired ? SearchTarget : null;
             options.SearchFormula = searchColumn?.Formula;
@@ -283,7 +285,7 @@ namespace BetterGhPanel.Runtime
             var searchQueue = searchColumn?.Geometry;
             bool measureColumn = options.ColumnSearchSource?.Snapshot.HasMeasurableGeometry == true && searchQueue != null &&
                 !options.DisplayFilterValue && !string.IsNullOrWhiteSpace(options.Search);
-            var paired = options.SearchPaired && options.SearchColumn == Guid.Empty || options.GroupByPaired ? _pairedColumn : null;
+            var paired = options.SearchPaired && options.SearchColumn == Guid.Empty || needsPaired ? _pairedColumn : null;
             var pairedSnapshot = paired?.Snapshot;
             var pairedQueue = paired?.Geometry;
             if (pairedSnapshot != null && paired?.Pair is PanelPairedData pair)
@@ -291,7 +293,7 @@ namespace BetterGhPanel.Runtime
             options.SortPairedKey = options.CreateSet && options.GroupByPaired && paired != null &&
                 paired.Input.InstanceGuid == options.SortColumn;
             bool measurePaired = pairedSnapshot?.HasMeasurableGeometry == true && pairedQueue != null &&
-                (options.GroupByPaired || options.SearchPaired && !options.DisplayFilterValue && (PanelQueryEngine.UsesDisplayedText(options) ||
+                (needsPaired || options.SearchPaired && !options.DisplayFilterValue && (PanelQueryEngine.UsesDisplayedText(options) ||
                     !string.IsNullOrWhiteSpace(options.Search) &&
                     (options.SearchMode >= PanelSearchMode.Length && options.SearchMode <= PanelSearchMode.Volume || PanelProperties.IsProperty(options.SearchMode))));
             bool measureGeometry = !options.PairedGroupingUnavailable && snapshot.HasMeasurableGeometry && PanelQueryEngine.RequiresGeometryMeasurements(options);
@@ -378,7 +380,7 @@ namespace BetterGhPanel.Runtime
                     if (measureColumn && options.ColumnSearchSource is PanelPairedQuerySource target)
                     {
                         var filter = options.Clone();
-                        filter.GroupByPaired = false;
+                        filter.GroupByPaired = filter.PairedStatsByData = false;
                         var candidates = PanelQueryEngine.PairedGeometryCandidates(snapshot, filter, target, token).ToArray();
                         if (candidates.Length > 0)
                         {

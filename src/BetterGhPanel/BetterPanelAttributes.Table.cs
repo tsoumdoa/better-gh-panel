@@ -140,7 +140,7 @@ namespace BetterGhPanel
             {
                 if (index == 0 ? statsResult.HasFormulaValues : PanelOwner.TableColumns[index - 1].Formula != null) title += " ƒ";
                 if (statsResult.StatRows.Any(kind => kind != PanelStatKinds.Count))
-                    title += index == 0 ? statsResult.StatHeaderSuffix :
+                    title += index == (statsResult.PairedStatsByData ? 1 : 0) ? statsResult.StatHeaderSuffix :
                         statsResult.ColumnStatHeaderSuffixes.TryGetValue(ColumnId(index), out var suffix) ? suffix : "";
                 return title;
             }
@@ -241,7 +241,7 @@ namespace BetterGhPanel
                     (statuses.VerifiedInvalid > 0 || statuses.Unverified > 0 ? 12 : 0);
             }
             var widths = new float[PanelOwner.TableColumns.Count + 1];
-            int view = result.BranchStats != null ? 1 : DisplayListLengths ? 2 : result.DisplaySet != null ? result.DisplaySet.IsPaired ? 4 : 3 :
+            int view = result.PairedStatsByData ? 5 : result.BranchStats != null ? 1 : DisplayListLengths ? 2 : result.DisplaySet != null ? result.DisplaySet.IsPaired ? 4 : 3 :
                 options.DisplayFilterValue ? (options.SearchPaired ? 200 : 100) + (int)options.SearchMode : 0;
             var key = (result.Snapshot, view, string.Join("\n", widths.Select((_, index) => PanelOwner.TableHeaderTitle(index))));
             if (_autoWidthKey != key)
@@ -284,7 +284,9 @@ namespace BetterGhPanel
                 foreach (string path in result.StatPaths.Skip(_offset / (result.StatRows.Count + 1)).Take(16))
                     foreach (var kind in result.StatRows)
                     {
-                        widths[0] = Math.Max(widths[0], Measure(result.BranchStats[path].Format(kind, result.StatDecimals), true) + 100);
+                        int primary = result.PairedStatsByData && PanelOwner.PairedColumn != null ? 1 : 0;
+                        widths[primary] = Math.Max(widths[primary], Measure(result.BranchStats[path].Format(kind, result.StatDecimals), true) + (primary == 0 ? 100 : 24));
+                        if (primary == 1) widths[0] = Math.Max(widths[0], 72);
                         for (int column = 0; column < PanelOwner.TableColumns.Count; column++)
                             if (result.ColumnBranchStats.TryGetValue(PanelOwner.TableColumns[column].Input.InstanceGuid, out var branches))
                                 widths[column + 1] = Math.Max(widths[column + 1], Measure(branches[path].Format(kind, result.StatDecimals), true) + 100);
