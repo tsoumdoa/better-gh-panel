@@ -240,7 +240,7 @@ namespace BetterGhPanel
                 if (column == PanelOwner.PairedColumn) continue;
                 var id = column.Input.InstanceGuid;
                 rows.Add(new CanvasMenuRow("Search in · " + PanelOwner.HeaderTitleForInput(column.Input), options.SearchColumn == id,
-                    CloseMenuAnd(canvas => SetSearchTarget(canvas, true, id, PanelOwner.ColumnSnapshot(column)))) { Enabled = column.Pair != null });
+                    CloseMenuAnd(canvas => SetSearchTarget(canvas, true, id, PanelOwner.ColumnSnapshot(column)))) { Enabled = column.HasPairedItems });
             }
             foreach (var choice in _menu.SearchChoicesShown)
                 rows.Add(new CanvasMenuRow(choice.Label, choice.Value == options.SearchMode, CloseMenuAnd(canvas => ChooseSearchMode(canvas, choice.Value))));

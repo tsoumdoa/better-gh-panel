@@ -14,6 +14,8 @@ namespace BetterGhPanel.Runtime
         internal readonly IGH_Param Input;
         internal PanelFormula? Formula { get; set; }
         internal readonly PanelPairedData? Pair;
+        // Empty matched branches still carry grouping paths but have no cells to search or sort.
+        internal bool HasPairedItems => Pair != null && Tree?.DataCount > 0;
         internal readonly GH_Structure<IGH_Goo>? Tree, LiveTree;
         internal readonly string? Error;
         internal PanelSnapshot? Snapshot { get; private set; }

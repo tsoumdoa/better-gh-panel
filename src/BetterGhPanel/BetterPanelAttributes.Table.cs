@@ -789,7 +789,7 @@ namespace BetterGhPanel
             (_list.Width > 0 ? _list.Width : PanelOwner.DisplayWidth - 33) - PanelTableText.MinimumColumnWidth -
             (_columnRects.Count > 0 ? _frozenWidth - _columnRects[0].Width : 24));
         private bool HeaderCanSort(int index) => !ShowingStats && (index == 0 || index > 0 && index <= PanelOwner.TableColumns.Count &&
-            PanelOwner.TableColumns[index - 1].Pair != null);
+            PanelOwner.TableColumns[index - 1].HasPairedItems);
         private bool HeaderSortEnabled
         {
             get
@@ -873,7 +873,7 @@ namespace BetterGhPanel
                 if (!column.ShowCellTypes && column.Snapshot?.TypeCounts.Count == 1)
                     e.Text = column.Snapshot.TypeCounts.Keys.First();
                 if (column.HomogeneousMetric) e.Text = column.MetricTooltip(PanelOwner.UnitConversion);
-                if (column.Pair == null) e.Description = column.Tree == null || column.Tree.DataCount == 0 ? PanelOwner.TableHeaderTitle(index) + " has no usable data. Sorting is unavailable." :
+                if (!column.HasPairedItems) e.Description = column.Tree == null || column.Tree.DataCount == 0 ? PanelOwner.TableHeaderTitle(index) + " has no usable data. Sorting is unavailable." :
                     PanelOwner.TableHeaderTitle(index) + " has " + column.Tree.PathCount + " branches; " + PanelOwner.TableHeaderTitle(0) + " has " + PanelOwner.InputBranchCount + ". Sorting is unavailable.";
             }
             if (PanelOwner.HasHeaderTitle(index))
