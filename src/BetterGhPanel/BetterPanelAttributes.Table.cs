@@ -197,7 +197,7 @@ namespace BetterGhPanel
         private (float Left, float Right, bool Numeric) HeaderInsets(int index)
         {
             var result = DisplayResult;
-            if (result.BranchStats != null) return (4, 9, true);
+            if (result.BranchStats != null) return (4, 9, index != 0 || !result.PairedStatsByData);
             var options = PanelOwner.Session.Options;
             bool plain = result.DisplaySet == null && !DisplayListLengths;
             if (index == 0)

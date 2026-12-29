@@ -45,7 +45,7 @@ namespace BetterGhPanel.Core
             return suffix ?? "";
         }
         public string Details => Skipped == 0 && !Mixed ? "Stats use the shown input numbers." : Mixed ? "Rows show different kinds of numbers. Choose one numeric Search mode, such as Length, Area or Volume, to show one kind." :
-            string.Join(", ", SkipReasons()) + ": not numbers; left out of the stats.";
+            "Skipped " + string.Join(", ", SkipReasons()) + ".";
         private IEnumerable<string> SkipReasons()
         {
             if (_missing > 0) yield return _missing + " without F";

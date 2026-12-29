@@ -369,9 +369,12 @@ namespace BetterGhPanel
 
         private void TooltipBranchStats(PointF point, GH_TooltipDisplayEventArgs e)
         {
-            e.Title = PanelOwner.PairedStatsByData ? "F stats per D value" : PanelOwner.GroupByPaired ? "D stats per F value" : "Stats per branch";
+            e.Title = PanelOwner.PairedStatsByData ? "F stats per D value" : PanelOwner.BranchStatsTree && PanelOwner.GroupByPaired ? "D stats per F value" : "Stats per branch";
             e.Text = PanelOwner.BranchStatsTree ? string.Join(" · ", PanelBranchStats.Picks(PanelOwner.StatKinds).Select(PanelBranchStats.Name)) : "Off · Changes output";
-            e.Description = "Choose D or F as the group key. D sends the statistics of the other input. Flatten to combine matching keys across branches.";
+            e.Description = PanelOwner.PairedStatsByData ? "D sends F statistics for each D value. Flatten to combine matching keys across branches." :
+                PanelOwner.BranchStatsTree && PanelOwner.GroupByPaired ? "D sends its statistics for each F value. Flatten to combine matching keys across branches." :
+                PanelOwner.PairedInputPresent() ? "Summarize D per branch or group one input by the other. D sends the chosen statistics." :
+                "D sends the chosen statistics per branch. Flatten to combine all branches.";
         }
 
         private void TooltipSearchClear(PointF point, GH_TooltipDisplayEventArgs e)

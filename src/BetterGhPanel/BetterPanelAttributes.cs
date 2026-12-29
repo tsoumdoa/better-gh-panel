@@ -829,7 +829,7 @@ namespace BetterGhPanel
         // What D sends, in one "D …" vocabulary shared by both footer modes.
         private string OutputLabel(PanelQueryResult result)
         {
-            if (result.BranchStats != null) return "D: stats";
+            if (result.BranchStats != null) return result.PairedStatsByData ? "D: F stats" : "D: stats";
             int filters = ActiveFilterCount();
             if (filters > 0) return filters == 1 ? "D: 1 filter" : "D: " + filters + " filters";
             if (result.RowPositions.Count != result.Snapshot.Rows.Count || result.Statistics.BranchCount != result.Snapshot.Branches.Count)
@@ -843,7 +843,7 @@ namespace BetterGhPanel
         private string OutputPartLabel(PanelQueryResult result)
         {
             var options = PanelOwner.Session.Options;
-            if (result.BranchStats != null) return "D: stats";
+            if (result.BranchStats != null) return result.PairedStatsByData ? "D: F stats" : "D: stats";
             if (!BetterPanelComponent.HasFilters(options)) return OutputLabel(result);
             if (ActiveFilterCount() > 0) return OutputLabel(result) +
                 (options.SortMode != PanelSortMode.SourceOrder && SortedColumnName(options) != null ? " · " + SortChipLabel(options) : "");
@@ -1690,7 +1690,17 @@ namespace BetterGhPanel
                     if (hit.Bounds.Contains(point))
                     {
                         if (PanelOwner.Session.Result.BranchStats?.TryGetValue(hit.Path, out var branchStats) == true)
-                        { e.Title = hit.Path; e.Text = CanvasStatistics.BranchCount(PanelOwner.Session.Result, hit.Path) + (branchStats.Note.Length > 0 ? " · " + branchStats.Note : ""); e.Description = branchStats.Details; return; }
+                        {
+                            var result = PanelOwner.Session.Result;
+                            var group = result.StatGroups?[hit.Path];
+                            e.Title = group == null ? hit.Path : hit.Path + " " + PanelTextPreview.ForTooltip(group.Key.Text);
+                            e.Text = group == null ? CanvasStatistics.BranchCount(result, hit.Path) : group.Count + (group.Count == 1 ? " item" : " items");
+                            e.Description = result.PairedStatsByData && branchStats.Mixed
+                                ? "F mixes different kinds of numbers. Use one kind per group." : branchStats.Details;
+                            if (group != null && PanelOwner.PairedData?.ExtraItems is int extra && extra > 0)
+                                e.Description += $" Across the input, {extra} extra F items have no D partner and are excluded.";
+                            return;
+                        }
                         e.Title = "Select branch " + hit.Path;
                         e.Text = CanvasStatistics.BranchCount(PanelOwner.Session.Result, hit.Path);
                         e.Description = hit.CopyBounds.Contains(point) ? "Copy " + hit.Path : "Select this branch's results.";

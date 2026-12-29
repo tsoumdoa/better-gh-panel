@@ -275,15 +275,15 @@ namespace BetterGhPanel.Runtime
             var snapshot = Snapshot;
             var options = _options.Clone();
             bool needsPaired = options.GroupByPaired || options.PairedStatsByData;
-            options.PairedGroupingUnavailable = needsPaired &&
-                (_pairedColumn == null || _pairedColumn.Error != null);
+            options.PairedGroupingUnavailable = needsPaired && (_pairedColumn?.Pair == null ||
+                _pairedColumn.Error != null || options.PairedStatsByData && options.ShowsDataListLength);
             var searchColumn = options.SearchPaired ? SearchTarget : null;
             options.SearchFormula = searchColumn?.Formula;
             options.PairedFormula = _pairedColumn?.Formula;
             if (options.SearchColumn != Guid.Empty && searchColumn?.Snapshot is PanelSnapshot columnSnapshot && searchColumn.Pair is PanelPairedData map)
                 options.ColumnSearchSource = new PanelPairedQuerySource(columnSnapshot, map.ItemAt, map.Flattened);
             var searchQueue = searchColumn?.Geometry;
-            bool measureColumn = options.ColumnSearchSource?.Snapshot.HasMeasurableGeometry == true && searchQueue != null &&
+            bool measureColumn = !options.PairedGroupingUnavailable && options.ColumnSearchSource?.Snapshot.HasMeasurableGeometry == true && searchQueue != null &&
                 !options.DisplayFilterValue && !string.IsNullOrWhiteSpace(options.Search);
             var paired = options.SearchPaired && options.SearchColumn == Guid.Empty || needsPaired ? _pairedColumn : null;
             var pairedSnapshot = paired?.Snapshot;
@@ -292,7 +292,7 @@ namespace BetterGhPanel.Runtime
                 options.PairedSource = new PanelPairedQuerySource(pairedSnapshot, pair.ItemAt, pair.Flattened);
             options.SortPairedKey = options.CreateSet && options.GroupByPaired && paired != null &&
                 paired.Input.InstanceGuid == options.SortColumn;
-            bool measurePaired = pairedSnapshot?.HasMeasurableGeometry == true && pairedQueue != null &&
+            bool measurePaired = !options.PairedGroupingUnavailable && pairedSnapshot?.HasMeasurableGeometry == true && pairedQueue != null &&
                 (needsPaired || options.SearchPaired && !options.DisplayFilterValue && (PanelQueryEngine.UsesDisplayedText(options) ||
                     !string.IsNullOrWhiteSpace(options.Search) &&
                     (options.SearchMode >= PanelSearchMode.Length && options.SearchMode <= PanelSearchMode.Volume || PanelProperties.IsProperty(options.SearchMode))));

@@ -3,6 +3,7 @@
 ## 0.10.0-beta
 
 - Choose **Σ → F stats · per D value** to total F by the labels in D. D sends the statistics and F sends the original partners on matching paths.
+- With Create set active and F paired, changing a statistic in Σ keeps the key and summarizes the other input. The menu names both inputs in each grouping option.
 
 ## 0.9.1-beta
 

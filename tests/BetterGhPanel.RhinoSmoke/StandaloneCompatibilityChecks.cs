@@ -24,12 +24,56 @@ internal static class StandaloneCompatibilityChecks
         try
         {
             await MetricsAndOutput(assembly);
+            await GroupedOutput(assembly);
             await GeometryReplacedWhileMeasuring(assembly);
             await CallbackException(assembly);
             await DocumentUnitsAndTolerance(assembly);
             await ReferencedGeometry(assembly);
         }
         finally { HookedUserData.Hook = null; setEditor.Invoke(null, new object?[] { previous }); }
+    }
+
+    private static async Task GroupedOutput(Assembly assembly)
+    {
+        using var fixture = await PanelFixture.Solve(assembly, new GH_String("Wall"), new GH_String("Beam"), new GH_String("Wall"));
+        var panel = fixture.Component;
+        var partner = (Grasshopper.Kernel.Parameters.Param_GenericObject)panel.Params.Input[1];
+        partner.PersistentData.AppendRange(new IGH_Goo[] { new GH_Number(2), new GH_Number(7), new GH_Number(3) },
+            new Grasshopper.Kernel.Data.GH_Path(0));
+        partner.ExpireSolution(false);
+        fixture.Solve();
+        await fixture.Ready(() => panel.Params.Output[3].VolatileData.DataCount == 3);
+        Call(panel, "SetStatsGrouping", true, PanelStatKinds.Sum, false, true);
+        await fixture.Ready(() => fixture.Output.Length == 2);
+        Check(fixture.Output.OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 5d, 7d }) &&
+            panel.Params.Output[3].VolatileData.AllData(false).OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 2d, 3d, 7d }) &&
+            panel.Params.Output[0].VolatileData.Paths.Select(path => path.ToString()).SequenceEqual(panel.Params.Output[3].VolatileData.Paths.Select(path => path.ToString())),
+            "D sends one sum per member key and F keeps its raw partners on the same paths");
+        var text = (string)Call(panel, "StatsTsv", fixture.Result, false)!;
+        Check(text.Contains("Wall\tSum\t5") && text.Contains("Beam\tSum\t7"), "copied stats retain the D keys and F totals");
+
+        Call(panel, "AddColumn");
+        var extra = (Grasshopper.Kernel.Parameters.Param_GenericObject)panel.Params.Input[2];
+        extra.PersistentData.AppendRange(new IGH_Goo[] { new GH_Number(11), new GH_Number(9), new GH_Number(1) },
+            new Grasshopper.Kernel.Data.GH_Path(0));
+        extra.ExpireSolution(false);
+        fixture.Solve();
+        await fixture.Ready(() => fixture.Output.Length == 2);
+        Call(panel, "SetPanelSplit", true);
+        await fixture.Ready(() => PropertyValue<bool>(panel, "TableSummariesCurrent"));
+        var table = (string)Call(panel, "StatsTsv", fixture.Result, true)!;
+        Check(table.Contains("Wall\tSum\t5\t12") && table.Contains("Beam\tSum\t7\t9"),
+            "table copy uses each added column's own numbers in D key order");
+        Call(panel, "SetPanelSplit", false);
+
+        partner.PersistentData.Clear();
+        partner.PersistentData.AppendRange(new IGH_Goo[] { new GH_Curve(Poly()), new GH_Curve(Poly()), new GH_Curve(Poly()) },
+            new Grasshopper.Kernel.Data.GH_Path(0));
+        partner.ExpireSolution(false);
+        fixture.Solve();
+        await fixture.Ready(() => fixture.Output.OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 14d, 7d }));
+        Check(panel.Params.Output[3].VolatileData.AllData(false).All(item => item is GH_Curve),
+            "F curve lengths contribute to grouped sums with the table closed and F still sends curves");
     }
 
     private static async Task MetricsAndOutput(Assembly assembly)

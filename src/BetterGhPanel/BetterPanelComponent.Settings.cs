@@ -447,6 +447,7 @@ namespace BetterGhPanel
 
         internal void SetStatsGrouping(bool enabled, PanelStatKinds? picks, bool byPaired, bool pairedStatsByData = false)
         {
+            if (!enabled && !BranchStatsTree) return;
             var kinds = PanelBranchStats.Normalize(picks ?? StatKinds);
             byPaired &= enabled;
             pairedStatsByData &= enabled && !byPaired;

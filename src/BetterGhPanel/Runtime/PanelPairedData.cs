@@ -12,6 +12,7 @@ namespace BetterGhPanel.Runtime
     {
         internal IReadOnlyList<PanelBranchPair> Pairs { get; }
         internal bool HasUnequal { get; }
+        internal int ExtraItems { get; }
         internal bool Flattened { get; }
         internal readonly struct PairHeading
         {
@@ -61,6 +62,7 @@ namespace BetterGhPanel.Runtime
             foreach (var pair in Pairs)
             {
                 if (!pair.RetainedAfterClean(clean)) continue;
+                ExtraItems += Math.Max(0, pair.Paired.ItemCount - pair.Data.ItemCount);
                 string path = destinations[pair.Data.Path];
                 if (!_byDestination.TryGetValue(path, out var branches)) _byDestination.Add(path, branches = new List<PanelBranchPair>());
                 branches.Add(pair);
