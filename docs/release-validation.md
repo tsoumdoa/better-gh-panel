@@ -2,7 +2,7 @@
 
 ## 0.10.0-beta
 
-[PR #136](https://github.com/tsoumdoa/better-gh-panel/pull/136) adds F statistics grouped by displayed D keys. Both packaged assemblies report `0.10.0-beta+14e1815d96daa466f679c163ac51a0328826d35c`. The archive `panel-plus-0.10.0-beta-rh8_0-any.yak` has SHA-256 `fd97005ed132498de811d557b44af38fd0141b65159bf93ec6382bff5d78b6e2`.
+[PR #136](https://github.com/tsoumdoa/better-gh-panel/pull/136) adds F statistics grouped by displayed D keys. Both packaged assemblies report `0.10.0-beta+2df6147904ae2f9b9a564342d032ea4cdb91d73f`. The archive `panel-plus-0.10.0-beta-rh8_0-any.yak` has SHA-256 `2439478f06cbffc3e819c0bf1f4d2322bee4c653f1e846c055a99b17732ccbb1`.
 
 `npm run check` passed with 98 tests each on net48 and net8.0, the packaging test, both builds and the smoke host. The extracted net7.0 plugin passed managed capture checks and all three windowless Rhino 8.36 fixtures on Windows. Capture safety passed 18 checks, preview safety 55 and standalone compatibility 33.
 
