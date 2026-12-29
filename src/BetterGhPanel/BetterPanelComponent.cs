@@ -91,7 +91,7 @@ namespace BetterGhPanel
                 if (_session == null)
                 {
                     _session = new PanelSession(() => Instances.ActiveCanvas?.Invalidate(), () => DecimalPlaces, () => RoundUpFactor,
-                        () => PresentedFormula, () => CreateSetTree, () => GroupByPaired, () => BranchStatsTree, () => StatKinds,
+                        () => PresentedFormula, () => CreateSetTree, () => GroupByPaired, () => PairedStatsByData, () => BranchStatsTree, () => StatKinds,
                         () => OutputValues == PanelOutputValues.Values, PrepareCapturedGeometry, MeasurementSourceCurrent, CapturedSnapshotCurrent);
                     _session.PreviewMeasurementsChanged += (_, __) => _highlight.InvalidateValues();
                     if (Locked) _session.InvalidateInput(suspended: true);
@@ -168,7 +168,7 @@ namespace BetterGhPanel
 
         protected override void RegisterOutputParams(GH_OutputParamManager p)
         {
-            p.AddGenericParameter("Data", "D", "Matching Items or displayed Values after tree tools, units, formula and filters. Stats: chosen per-branch numbers, with nulls for unavailable stats. Set Items: all members in {path;k} ({k} when flattened); list-length sets use {k;path}. Set Values: unique values at displayed precision. Values use the shown rounding; unavailable values are null. Sorting changes only the view.", GH_ParamAccess.tree);
+            p.AddGenericParameter("Data", "D", "Matching Items or displayed Values after tree tools, units, formula and filters. Stats: chosen numbers per branch or key, including F statistics grouped by D value. Unavailable stats are null. Set Items: all members in {path;k} ({k} when flattened); list-length sets use {k;path}. Set Values: unique values at displayed precision. Values use the shown rounding; unavailable values are null. Sorting changes only the view.", GH_ParamAccess.tree);
             p.AddGenericParameter("Selected data", "S", "Selected Items or Values in tree order. Stats: selected Min/Max values at their branch paths. Set Items include every member and keep the same group paths as D. Empty when no rows are selected.", GH_ParamAccess.tree);
             p.AddBooleanParameter("Membership mask", "B", MaskDescription, GH_ParamAccess.tree);
             p.AddGenericParameter("Paired results", "F", PairedDescription, GH_ParamAccess.tree);

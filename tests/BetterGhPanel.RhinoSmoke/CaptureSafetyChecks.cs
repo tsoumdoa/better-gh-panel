@@ -231,11 +231,13 @@ internal static class CaptureSafetyChecks
             if (!archive.AppendObject(component, "Panel")) throw new InvalidOperationException("The panel was not saved");
             return archive.Serialize_Xml();
         }
+        Call(panel, "SetStatsGrouping", true, PanelStatKinds.Sum | PanelStatKinds.Max, false, true);
         string saved = Save(panel);
         var loaded = new GH_Archive();
         Check(loaded.Deserialize_Xml(saved) && loaded.ExtractObject(restored, "Panel"), "A saved panel loads");
         var options = PropertyValue<PanelQueryOptions>(PropertyValue<object>(restored, "Session"), "Options");
-        Check(options.Search == query.Search && options.SearchMode == query.SearchMode && options.TypeName == query.TypeName &&
+        Check(options.PairedStatsByData && options.BranchStats && !options.GroupByPaired && options.StatKinds == (PanelStatKinds.Sum | PanelStatKinds.Max) &&
+            options.Search == query.Search && options.SearchMode == query.SearchMode && options.TypeName == query.TypeName &&
             options.BranchPath == query.BranchPath && options.BranchPrefix && options.OnlyInvalid && options.SortMode == query.SortMode &&
             options.DecimalPlaces == 3 && PropertyValue<PanelUnitConversion>(restored, "UnitConversion") == PanelUnitConversion.MillimetersToMeters &&
             Save(restored) == saved, "A loaded panel has the same filters and units and saves the same file again");

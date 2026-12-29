@@ -15,7 +15,7 @@ Created in [T3 Code](https://t3.codes).
 Panel+ is published on Yak as **`panel-plus`** (beta). In Rhino 8, run `PackageManager`, tick **Include pre-releases**, search for `panel-plus` and install. Or close Rhino and run:
 
 ```text
-yak install panel-plus 0.9.1-beta
+yak install panel-plus 0.10.0-beta
 ```
 
 If the earlier `better-gh-panel` package is installed, remove it first so the two copies don't both load. Find **Panel+** in **Params → Util** and connect a tree to **D**. Release notes for every version are on [GitHub Releases](https://github.com/tsoumdoa/better-gh-panel/releases).
@@ -27,6 +27,11 @@ If the earlier `better-gh-panel` package is installed, remove it first so the tw
 <sub>Captioned, silent, illustrated sample data. [MP4](docs/demo/panel-plus-demo.mp4) · [日本語版 / Japanese](docs/demo/panel-plus-demo-ja.mp4) · run `npm run demo` for the editable animation ([source and recording notes](docs/demo/README.md)).</sub>
 
 ## What's new
+
+**0.10.0-beta**
+
+- Choose **Σ → F stats · per D value** to total F by the labels in D. D sends the statistics and F sends the original partners on matching paths.
+- With Create set active and F paired, changing a statistic in Σ keeps the key and summarizes the other input. The menu names both inputs in each grouping option.
 
 **[`0.9.1-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.9.1-beta)**
 
@@ -125,7 +130,8 @@ The footer's tree tools run in a fixed order — **Clean → Simplify → Trim �
 - **Create set** groups equal displayed values per branch (or across the tree with Flatten). Rows use set index **k**. **Out Items** sends all members in **{path;k}** branches (**{k}** when flattened); **Out Values** sends each unique value once at displayed precision. List-length sets group original branches as **{k;path}**. An occurrence badge such as **9×** shows how often the value occurs; its tooltip adds how many input branches it spans.
 - With F connected, choose **Group by · F value** in Create set. The F cell shows the key and its occurrence count, and the D cell summarizes the members. Sort on F to order groups by their key, or on D to order them by their first member. A shared D geometry metric appears in the header, with compact numbers in the cells. **Out Values** sends one key per group at **{path;k}**, or **{k}** with Flatten. D rows without a partner form a separate group with a null key.
 - **Σ** replaces each branch's rows with its stats, and D sends exactly those numbers per branch. Tick the stats in its picker; they always appear in this order: Count, Sum, Avg, Median, Min, Max, Range, Std dev (population). Add **Flatten** for stats across all branches.
-  - With F connected, choose **Stats per · F value** for one heading and one output branch per key. Each group uses D's shown numbers and the same group paths as Create set by F. Extra F items without a D partner are skipped.
+  - With F connected, choose **D stats · per F value** for one heading and one output branch per key. Each group uses D's shown numbers and the same group paths as Create set by F. Extra F items without a D partner are skipped.
+  - Choose **F stats · per D value** for the reverse. With D = A, B, A and F = 2, 7, 3, Sum gives A = 5 and B = 7. Groups match Create set on D after filtering. Flatten to combine keys across branches. Each D item uses its own F partner. Missing partners are skipped, extra F items are ignored, and an empty group gives Count 0 and null for other statistics. F uses its own formula and main metric. D outputs the statistics, F keeps the raw partners and added table columns follow the same groups. Click Min or Max in F to select the matching D item.
   - Stats use each row's shown number after filters: the Search value with Show values on, otherwise the row's own number or main metric. Automatic uses the displayed precision.
   - Text, null, invalid and unverified items are skipped, and the heading says **N skipped**. A branch that mixes kinds (for example lengths with areas, or plain numbers with lengths) shows **mixed L / A** and no stats; choose one numeric Search mode. Branches with no numbers give Count 0 and null for the other stats, so every branch keeps the same length.
   - Click Min or Max to select the item it came from. S sends the selected Min/Max values; B and F keep their usual scope over the source items.

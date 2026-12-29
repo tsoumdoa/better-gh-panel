@@ -233,7 +233,7 @@ namespace BetterGhPanel
 
         private GH_ObjectResponse? ClickBranchStats(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
-            if (!PanelOwner.BranchStatsTree && !PanelOwner.PairedInputPresent()) PanelOwner.SetBranchStats(true);
+            if (!PanelOwner.BranchStatsTree && !PanelOwner.PairedInputPresent()) PanelOwner.SetStatsGrouping(true, null, false);
             OpenMenu(CanvasMenuKind.BranchStats, sender);
             return GH_ObjectResponse.Handled;
         }
@@ -369,9 +369,12 @@ namespace BetterGhPanel
 
         private void TooltipBranchStats(PointF point, GH_TooltipDisplayEventArgs e)
         {
-            e.Title = "Stats per branch";
+            e.Title = PanelOwner.PairedStatsByData ? "F stats per D value" : PanelOwner.BranchStatsTree && PanelOwner.Session.Options.GroupByPaired ? "D stats per F value" : "Stats per branch";
             e.Text = PanelOwner.BranchStatsTree ? string.Join(" · ", PanelBranchStats.Picks(PanelOwner.StatKinds).Select(PanelBranchStats.Name)) : "Off · Changes output";
-            e.Description = "Each branch's rows become its stats, and D sends them. Flatten for stats across all branches. Create set and Stats are either/or.";
+            e.Description = PanelOwner.PairedStatsByData ? "D sends F statistics for each D value. Flatten to combine matching keys across branches." :
+                PanelOwner.BranchStatsTree && PanelOwner.Session.Options.GroupByPaired ? "D sends its statistics for each F value. Flatten to combine matching keys across branches." :
+                PanelOwner.PairedInputPresent() ? "Summarize D per branch or group one input by the other. D sends the chosen statistics." :
+                "D sends the chosen statistics per branch. Flatten to combine all branches.";
         }
 
         private void TooltipSearchClear(PointF point, GH_TooltipDisplayEventArgs e)

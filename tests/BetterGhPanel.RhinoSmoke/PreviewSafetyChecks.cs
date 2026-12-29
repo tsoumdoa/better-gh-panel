@@ -38,6 +38,7 @@ internal static class PreviewSafetyChecks
             await VerifyDrawing(assembly);
             VerifyWrappedText(assembly);
             await VerifyColumnSearch(assembly);
+            await VerifyGroupPathCopy(assembly);
         }
         finally { if (clipboard == null) Forms.Clipboard.Clear(); else Forms.Clipboard.SetDataObject(clipboard, true); }
     }
@@ -304,6 +305,22 @@ internal static class PreviewSafetyChecks
         Highlight();
         Check(GreenPixels(view) == 0, "clearing the selection removes it from the viewport");
         document.Properties.KeepOpen = false;
+    }
+
+    private static async Task VerifyGroupPathCopy(Assembly assembly)
+    {
+        using var fixture = await PanelFixture.Solve(assembly, new GH_String("A"));
+        var panel = fixture.Component;
+        var partner = (Grasshopper.Kernel.Parameters.Param_GenericObject)panel.Params.Input[1];
+        partner.PersistentData.Append(new GH_Number(4), new Grasshopper.Kernel.Data.GH_Path(0));
+        partner.ExpireSolution(false);
+        fixture.Solve();
+        Call(panel, "SetStatsGrouping", true, PanelStatKinds.Sum, false, true);
+        await fixture.Ready(() => fixture.Result.BranchStats?.ContainsKey("{0;0}") == true);
+        var action = Enum.Parse(typeof(PanelQueryOptions).Assembly.GetType("BetterGhPanel.Core.PanelRowAction", true)!, "CopyPath");
+        var copy = (Task<string>)Call(panel, "CopyAddressesAsync", fixture.Snapshot, Array.Empty<int>(), action, "{0;0}")!;
+        await PanelFixture.Wait(() => copy.IsCompleted);
+        Check(Forms.Clipboard.GetText() == "{0;0}", "Copy path accepts a generated statistics path outside the source tree: " + await copy);
     }
 
     private static async Task VerifyColumnSearch(Assembly assembly)

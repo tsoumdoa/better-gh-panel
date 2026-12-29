@@ -176,8 +176,11 @@ namespace BetterGhPanel
                     new CanvasRowAction(PanelRowAction.CopyPathBare, "Copy path as " + copyPath.Trim('{', '}'), "Copy without braces.")
                 };
                 if (_selection.Count > 0) choices.Add(new CanvasRowAction(PanelRowAction.CopyPaths, "Copy paths of selected rows", "Unique paths in tree order, one per line."));
-                choices.Add(new CanvasRowAction(PanelRowAction.Separator, "", ""));
-                choices.Add(new CanvasRowAction(PanelRowAction.ShowBranch, "Show only this branch", "Filter Paths to this branch."));
+                if (result.StatGroups == null)
+                {
+                    choices.Add(new CanvasRowAction(PanelRowAction.Separator, "", ""));
+                    choices.Add(new CanvasRowAction(PanelRowAction.ShowBranch, "Show only this branch", "Filter Paths to this branch."));
+                }
                 ShowRowMenu(canvas, result, choices.ToArray(), e.CanvasLocation);
                 canvas.Invalidate();
                 return GH_ObjectResponse.Handled;

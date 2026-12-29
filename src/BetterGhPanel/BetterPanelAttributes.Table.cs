@@ -140,7 +140,7 @@ namespace BetterGhPanel
             {
                 if (index == 0 ? statsResult.HasFormulaValues : PanelOwner.TableColumns[index - 1].Formula != null) title += " ƒ";
                 if (statsResult.StatRows.Any(kind => kind != PanelStatKinds.Count))
-                    title += index == 0 ? statsResult.StatHeaderSuffix :
+                    title += (statsResult.PairedStatsByData ? index == 1 && PanelOwner.PairedColumn != null : index == 0) ? statsResult.StatHeaderSuffix :
                         statsResult.ColumnStatHeaderSuffixes.TryGetValue(ColumnId(index), out var suffix) ? suffix : "";
                 return title;
             }
@@ -197,7 +197,7 @@ namespace BetterGhPanel
         private (float Left, float Right, bool Numeric) HeaderInsets(int index)
         {
             var result = DisplayResult;
-            if (result.BranchStats != null) return (4, 9, true);
+            if (result.BranchStats != null) return (4, 9, index != 0 || !result.PairedStatsByData);
             var options = PanelOwner.Session.Options;
             bool plain = result.DisplaySet == null && !DisplayListLengths;
             if (index == 0)
@@ -241,7 +241,7 @@ namespace BetterGhPanel
                     (statuses.VerifiedInvalid > 0 || statuses.Unverified > 0 ? 12 : 0);
             }
             var widths = new float[PanelOwner.TableColumns.Count + 1];
-            int view = result.BranchStats != null ? 1 : DisplayListLengths ? 2 : result.DisplaySet != null ? result.DisplaySet.IsPaired ? 4 : 3 :
+            int view = result.PairedStatsByData ? 5 : result.BranchStats != null ? 1 : DisplayListLengths ? 2 : result.DisplaySet != null ? result.DisplaySet.IsPaired ? 4 : 3 :
                 options.DisplayFilterValue ? (options.SearchPaired ? 200 : 100) + (int)options.SearchMode : 0;
             var key = (result.Snapshot, view, string.Join("\n", widths.Select((_, index) => PanelOwner.TableHeaderTitle(index))));
             if (_autoWidthKey != key)
@@ -284,7 +284,9 @@ namespace BetterGhPanel
                 foreach (string path in result.StatPaths.Skip(_offset / (result.StatRows.Count + 1)).Take(16))
                     foreach (var kind in result.StatRows)
                     {
-                        widths[0] = Math.Max(widths[0], Measure(result.BranchStats[path].Format(kind, result.StatDecimals), true) + 100);
+                        int primary = result.PairedStatsByData && PanelOwner.PairedColumn != null ? 1 : 0;
+                        widths[primary] = Math.Max(widths[primary], Measure(result.BranchStats[path].Format(kind, result.StatDecimals), true) + (primary == 0 ? 100 : 24));
+                        if (primary == 1) widths[0] = Math.Max(widths[0], 72);
                         for (int column = 0; column < PanelOwner.TableColumns.Count; column++)
                             if (result.ColumnBranchStats.TryGetValue(PanelOwner.TableColumns[column].Input.InstanceGuid, out var branches))
                                 widths[column + 1] = Math.Max(widths[column + 1], Measure(branches[path].Format(kind, result.StatDecimals), true) + 100);
@@ -787,7 +789,7 @@ namespace BetterGhPanel
             (_list.Width > 0 ? _list.Width : PanelOwner.DisplayWidth - 33) - PanelTableText.MinimumColumnWidth -
             (_columnRects.Count > 0 ? _frozenWidth - _columnRects[0].Width : 24));
         private bool HeaderCanSort(int index) => !ShowingStats && (index == 0 || index > 0 && index <= PanelOwner.TableColumns.Count &&
-            PanelOwner.TableColumns[index - 1].Pair != null);
+            PanelOwner.TableColumns[index - 1].HasPairedItems);
         private bool HeaderSortEnabled
         {
             get
@@ -871,7 +873,7 @@ namespace BetterGhPanel
                 if (!column.ShowCellTypes && column.Snapshot?.TypeCounts.Count == 1)
                     e.Text = column.Snapshot.TypeCounts.Keys.First();
                 if (column.HomogeneousMetric) e.Text = column.MetricTooltip(PanelOwner.UnitConversion);
-                if (column.Pair == null) e.Description = column.Tree == null || column.Tree.DataCount == 0 ? PanelOwner.TableHeaderTitle(index) + " has no usable data. Sorting is unavailable." :
+                if (!column.HasPairedItems) e.Description = column.Tree == null || column.Tree.DataCount == 0 ? PanelOwner.TableHeaderTitle(index) + " has no usable data. Sorting is unavailable." :
                     PanelOwner.TableHeaderTitle(index) + " has " + column.Tree.PathCount + " branches; " + PanelOwner.TableHeaderTitle(0) + " has " + PanelOwner.InputBranchCount + ". Sorting is unavailable.";
             }
             if (PanelOwner.HasHeaderTitle(index))

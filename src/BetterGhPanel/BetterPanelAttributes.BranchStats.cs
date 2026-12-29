@@ -54,7 +54,9 @@ namespace BetterGhPanel
                         string count = group == null ? CanvasStatistics.BranchCount(result, path) :
                             System.FormattableString.Invariant($"{group.Count:N0} {(group.Count == 1 ? "item" : "items")}");
                         string heading = group == null ? path : path + " " + PanelValuePresentation.Visualize(group.Key.Text);
+                        if (result.PairedStatsByData && !TableVisible) heading = "F · " + heading;
                         string note = stats.Note.Length > 0 ? " · " + stats.Note : "";
+                        if (group != null && PanelOwner.PairedData?.ExtraItems > 0) note += " · extra F";
                         float width = g.MeasureString(count + note, small).Width + 8;
                         Text(g, heading, mono, Accent, new RectangleF(bounds.X + 6, y, Math.Max(0, bounds.Width - width - 12), bounds.Height), trim);
                         Text(g, count, small, Muted, new RectangleF(bounds.Right - width, y, width, bounds.Height), trim);
@@ -67,6 +69,7 @@ namespace BetterGhPanel
                             g.DrawLine(pen, noteBounds.Left + 7, noteBounds.Bottom - 4, noteBounds.Right - 6, noteBounds.Bottom - 4);
                         }
                         if (group == null) DrawBranchExtras(g, result, bounds, path, mono, small, trim);
+                        else if (interactive && TargetPainted(g, bounds)) AddBranchHit(bounds, path);
                     }
                     else
                     {
@@ -77,10 +80,18 @@ namespace BetterGhPanel
                         renderer.DrawAddress(g, bounds, index + 1, index, false, selected);
                         if (TableVisible)
                         {
-                            PaintColumn(g, 0, y, RowHeight, cell => DrawStatCell(g, cell, stats, kind, small, mono, trim, result.StatDecimals));
+                            if (result.PairedStatsByData)
+                                PaintColumn(g, 0, y, RowHeight, cell => Text(g, PanelBranchStats.Name(kind), small, Muted,
+                                    new RectangleF(cell.X + 4, cell.Y, Math.Max(0, cell.Width - 8), cell.Height), trim));
+                            else PaintColumn(g, 0, y, RowHeight, cell => DrawStatCell(g, cell, stats, kind, small, mono, trim, result.StatDecimals));
                             for (int column = 0; column < PanelOwner.TableColumns.Count; column++)
                             {
-                                if (result.StatGroups != null && PanelOwner.TableColumns[column] == PanelOwner.PairedColumn) continue;
+                                if (result.StatGroups != null && PanelOwner.TableColumns[column] == PanelOwner.PairedColumn)
+                                {
+                                    if (result.PairedStatsByData)
+                                        PaintColumn(g, column + 1, y, RowHeight, cell => DrawStatCell(g, cell, stats, kind, small, mono, trim, result.StatDecimals, showName: false));
+                                    continue;
+                                }
                                 result.ColumnBranchStats.TryGetValue(PanelOwner.TableColumns[column].Input.InstanceGuid, out var branches);
                                 PanelBranchStats? cellStats = null;
                                 branches?.TryGetValue(path, out cellStats);
@@ -89,7 +100,8 @@ namespace BetterGhPanel
                             }
                         }
                         else DrawStatCell(g, new RectangleF(bounds.X + gutter, y, bounds.Width - gutter, RowHeight), stats, kind, small, mono, trim, result.StatDecimals);
-                        var hitBounds = TableVisible ? RectangleF.Intersect(bounds, ColumnClip(0, y, RowHeight)) : bounds;
+                        var hitBounds = !TableVisible ? bounds : result.PairedStatsByData
+                            ? ColumnArea(1, y, RowHeight) : RectangleF.Intersect(bounds, ColumnClip(0, y, RowHeight));
                         if (interactive && source >= 0 && TargetPainted(g, hitBounds) && result.TryGetViewIndex(source, out int viewIndex))
                             if (!_rowHits.Any(hit => hit.Bounds == hitBounds && hit.SourcePosition == source))
                                 _rowHits.Add(new RowHit(hitBounds, source, viewIndex + 1));

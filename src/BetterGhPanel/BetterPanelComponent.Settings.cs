@@ -167,6 +167,7 @@ namespace BetterGhPanel
         internal bool CreateSetTree { get; private set; }
         internal bool BranchStatsTree { get; private set; }
         internal bool GroupByPaired { get; private set; }
+        internal bool PairedStatsByData { get; private set; }
         internal PanelStatKinds StatKinds { get; private set; } = PanelBranchStats.Default;
         internal bool HasTreeOperations => BranchStatsTree || TrimDepth > 0 || FlattenTree || ReverseTree || CleanTree || SimplifyTree || CreateSetTree;
         internal PanelUnitConversion UnitConversion { get; private set; }
@@ -352,7 +353,7 @@ namespace BetterGhPanel
             if (settingsChanged) RecordUndoEvent("Panel+ reset all");
             TrimDepth = 0;
             FlattenTree = ReverseTree = CleanTree = SimplifyTree = CreateSetTree = BranchStatsTree = false;
-            GroupByPaired = false;
+            GroupByPaired = PairedStatsByData = false;
             UnitConversion = PanelUnitConversion.None;
             RoundUpFactor = 0;
             Formula = null;
@@ -410,7 +411,7 @@ namespace BetterGhPanel
             CleanTree = clean;
             CreateSetTree = createSet;
             GroupByPaired = groupByPaired;
-            if (createSet) BranchStatsTree = false;
+            if (createSet) BranchStatsTree = PairedStatsByData = false;
             if (!CanOutputValues) OutputValues = PanelOutputValues.Items;
             if (!recapture)
             {
@@ -442,16 +443,19 @@ namespace BetterGhPanel
             Instances.ActiveCanvas?.Invalidate();
         }
 
-        internal void SetBranchStats(bool enabled, PanelStatKinds? picks = null) => SetStatsGrouping(enabled, picks, BranchStatsTree && GroupByPaired);
+        internal void SetBranchStats(bool enabled, PanelStatKinds? picks = null) => SetStatsGrouping(enabled, picks, BranchStatsTree && GroupByPaired, BranchStatsTree && PairedStatsByData);
 
-        internal void SetStatsGrouping(bool enabled, PanelStatKinds? picks, bool byPaired)
+        internal void SetStatsGrouping(bool enabled, PanelStatKinds? picks, bool byPaired, bool pairedStatsByData = false)
         {
+            if (!enabled && !BranchStatsTree) return;
             var kinds = PanelBranchStats.Normalize(picks ?? StatKinds);
             byPaired &= enabled;
-            if (enabled == BranchStatsTree && kinds == StatKinds && byPaired == GroupByPaired) return;
+            pairedStatsByData &= enabled && !byPaired;
+            if (enabled == BranchStatsTree && kinds == StatKinds && byPaired == GroupByPaired && pairedStatsByData == PairedStatsByData) return;
             RecordUndoEvent("Panel+ branch stats");
             BranchStatsTree = enabled;
             GroupByPaired = byPaired;
+            PairedStatsByData = pairedStatsByData;
             StatKinds = kinds;
             if (enabled) CreateSetTree = false;
             RowSelection.Clear();
@@ -699,6 +703,7 @@ namespace BetterGhPanel
             if (CleanTree) writer.SetBoolean("PanelClean", true);
             writer.SetBoolean("PanelCreateSet", CreateSetTree);
             writer.SetBoolean("PanelBranchStats", BranchStatsTree);
+            if (PairedStatsByData) writer.SetBoolean("PanelPairedStatsByData", true);
             if (GroupByPaired) writer.SetBoolean("PanelGroupByPaired", true);
             writer.SetInt32("PanelStatKinds", (int)StatKinds);
             writer.SetInt32("PanelUnitConversion", (int)UnitConversion);
@@ -833,6 +838,7 @@ namespace BetterGhPanel
             CleanTree = ReadBool(reader, "PanelClean");
             CreateSetTree = createSet && !BranchStatsTree;
             GroupByPaired = ReadBool(reader, "PanelGroupByPaired") && (CreateSetTree || BranchStatsTree);
+            PairedStatsByData = BranchStatsTree && !GroupByPaired && ReadBool(reader, "PanelPairedStatsByData");
             // Without PanelOutputValues, a saved set sends values.
             OutputValues = ReadEnum(reader, "PanelOutputValues", PanelOutputValues.Items,
                 createSet ? (int)PanelOutputValues.Values : (int)PanelOutputValues.Items);
