@@ -233,7 +233,7 @@ namespace BetterGhPanel
 
         private GH_ObjectResponse? ClickBranchStats(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
-            if (!PanelOwner.BranchStatsTree && !PanelOwner.PairedInputPresent()) PanelOwner.SetBranchStats(true);
+            if (!PanelOwner.BranchStatsTree && !PanelOwner.PairedInputPresent()) PanelOwner.SetStatsGrouping(true, null, false);
             OpenMenu(CanvasMenuKind.BranchStats, sender);
             return GH_ObjectResponse.Handled;
         }

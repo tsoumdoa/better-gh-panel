@@ -365,7 +365,7 @@ namespace BetterGhPanel
                         (action != PanelRowAction.CopyTable || includeColumns == EffectiveTableVisible) &&
                         (tableColumn == null || EffectiveTableVisible && TableColumns.Contains(tableColumn)) &&
                         (!(includeColumns || tableColumn != null) || SummariesCurrent(result)) &&
-                        RowSelection.Version == selectionVersion && (path == null || result.ContainsBranchPath(path)) &&
+                        RowSelection.Version == selectionVersion && (path == null || result.ContainsBranchPath(path) || result.StatGroups?.ContainsKey(path) == true) &&
                         (columnBranch == null || result.ContainsBranchPath(columnBranch));
                     if (!measured || !SelectionCurrent()) Finish(PanelCommitOutcome.Stale);
                     else
