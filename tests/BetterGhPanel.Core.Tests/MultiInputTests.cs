@@ -74,6 +74,43 @@ public sealed class MultiInputTests
     }
 
     [Fact]
+    public void HiddenColumnStatisticsMeasureDataOnlyWhenUsed()
+    {
+        var geometry = new PanelGeometryInfo("Curve", canMeasure: true);
+        var data = new PanelSnapshot(new[] { new PanelRow(0, "{0}", "Curve", "Curve", null, geometryInfo: geometry) },
+            new[] { new PanelBranch("{0}", 1) });
+        var options = new PanelQueryOptions
+        {
+            BranchStats = true, StatsColumn = Guid.NewGuid(), StatsSource = Source(Numbers(1)),
+            GroupByPaired = true, GroupColumn = Guid.NewGuid(), PairedSource = Source(Numbers(2)),
+            SortMode = PanelSortMode.ValueAscending
+        };
+        void ExpectMeasurement(bool needed)
+        {
+            Assert.Equal(needed, PanelQueryEngine.RequiresGeometryMeasurements(options));
+            Assert.Equal(needed ? new[] { 0 } : Array.Empty<int>(), PanelQueryEngine.GeometryCandidates(data, options));
+        }
+        ExpectMeasurement(false);
+        options.TableSource = new PanelTableSource(2, null);
+        ExpectMeasurement(true);
+        options.TableSource = null;
+        options.SearchMode = PanelSearchMode.Condition;
+        options.Search = "C1 > C2";
+        ExpectMeasurement(false);
+        options.Search = "D > C2";
+        ExpectMeasurement(true);
+        options.Search = "";
+        options.GroupColumn = Guid.Empty;
+        options.GroupByPaired = false;
+        ExpectMeasurement(false);
+        options.GroupByData = true;
+        ExpectMeasurement(true);
+        options.GroupByData = false;
+        options.StatsColumn = Guid.Empty;
+        ExpectMeasurement(true);
+    }
+
+    [Fact]
     public void IndependentGroupAndStatsSourcesUseTheirOwnMapsAndFormulas()
     {
         Assert.True(PanelFormula.TryCompile("x*2", out var twice, out _));

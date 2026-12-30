@@ -517,9 +517,10 @@ namespace BetterGhPanel
             Instances.ActiveCanvas?.Invalidate();
         }
 
+        // Showing list lengths temporarily suppresses an item key in the query. Keep the saved choice when editing stats.
+        internal Guid? StatsKey => BranchStatsTree && (GroupByData || GroupByPaired) ? GroupColumn : (Guid?)null;
         internal void SetBranchStats(bool enabled, PanelStatKinds? picks = null) =>
-            SetAnalysis(enabled, picks, BranchStatsTree ? StatsColumn : Guid.Empty,
-                BranchStatsTree && (GroupByData || GroupByPaired) ? GroupColumn : (Guid?)null);
+            SetAnalysis(enabled, picks, BranchStatsTree ? StatsColumn : Guid.Empty, StatsKey);
 
         internal void SetStatsGrouping(bool enabled, PanelStatKinds? picks, bool byPaired, bool pairedStatsByData = false) =>
             SetAnalysis(enabled, picks, pairedStatsByData ? Params.Input[1].InstanceGuid : Guid.Empty,

@@ -12,6 +12,18 @@ namespace BetterGhPanel
     {
         private int StatViewCount(PanelQueryResult result) => result.StatPaths.Count * (result.StatRows.Count + 1);
 
+        private string GroupExtras(PanelQueryResult result, bool details)
+        {
+            if (result.StatGroups == null) return "";
+            string Note(Guid id)
+            {
+                if (id == Guid.Empty || PanelOwner.Column(id)?.Pair?.ExtraItems is not int count || count == 0) return "";
+                string title = PanelOwner.AnalysisTitle(id);
+                return details ? $" Unpaired items in {title} · {count}." : " · extra " + title;
+            }
+            return Note(result.GroupColumn) + (result.StatsColumn == result.GroupColumn ? "" : Note(result.StatsColumn));
+        }
+
         private void DrawStatCell(Graphics g, RectangleF cell, PanelBranchStats? stats, PanelStatKinds kind, Font small, Font mono, StringFormat trim, int decimals, bool showName = true, bool measuring = false)
         {
             float label = showName ? 48 : 0;
@@ -25,6 +37,7 @@ namespace BetterGhPanel
         private void RenderBranchStats(Graphics g, PanelQueryResult result, Font font, Font small, Font mono, StringFormat trim, bool interactive = true)
         {
             var picks = result.StatRows;
+            string extras = GroupExtras(result, details: false);
             int total = StatViewCount(result);
             if (interactive && TableVisible) PanelOwner.Session.EnsureBranchStatColumns(result);
             using var renderer = new CanvasRowRenderer(g, picks.Count, false);
@@ -56,8 +69,7 @@ namespace BetterGhPanel
                         string heading = group == null ? path : path + " " + PanelValuePresentation.Visualize(group.Key.Text);
                         if (result.ColumnStats && !TableVisible) heading = PanelOwner.AnalysisTitle(result.StatsColumn) + " · " + heading;
                         string note = stats.Note.Length > 0 ? " · " + stats.Note : "";
-                        if (group != null && PanelOwner.Column(result.GroupColumn)?.Pair?.ExtraItems > 0)
-                            note += " · extra " + PanelOwner.AnalysisTitle(result.GroupColumn);
+                        note += extras;
                         float width = g.MeasureString(count + note, small).Width + 8;
                         Text(g, heading, mono, Accent, new RectangleF(bounds.X + 6, y, Math.Max(0, bounds.Width - width - 12), bounds.Height), trim);
                         Text(g, count, small, Muted, new RectangleF(bounds.Right - width, y, width, bounds.Height), trim);

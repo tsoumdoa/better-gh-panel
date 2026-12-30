@@ -67,8 +67,9 @@ namespace BetterGhPanel
         }
         internal PanelTableColumn? SearchTarget => Session.Options.SearchColumn == Guid.Empty ? PairedColumn :
             _tableColumns.Find(c => c.Input.InstanceGuid == Session.Options.SearchColumn);
-        internal string? SearchUnavailableReason => Session.Options.SearchColumn == Guid.Empty ? PairedUnavailableReason :
-            SearchTarget?.Pair == null ? "Search input is missing or cannot be paired with D." : null;
+        internal string? SearchUnavailableReason(PanelQueryOptions options) => !options.SearchPaired ? Session.ConditionWarning :
+            options.SearchColumn == Guid.Empty ? PairedUnavailableReason :
+            Column(options.SearchColumn)?.Pair == null ? "Search input is missing or cannot be paired with D." : null;
         internal PanelSnapshot ColumnSnapshot(PanelTableColumn? column)
         {
             column?.Capture(_geometryUnits);

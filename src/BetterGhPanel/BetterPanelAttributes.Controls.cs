@@ -464,6 +464,8 @@ namespace BetterGhPanel
             }
             string inputDiagnostic = PanelQueryPolicy.InputDiagnostic(PanelOwner.Session.Snapshot, options);
             if (_layout.Type.Contains(point) && inputDiagnostic.Length > 0) e.Description += "\n\n" + inputDiagnostic;
+            if (_layout.Type.Contains(point) && PanelOwner.Session.TypeWarning is string typeWarning) e.Description = typeWarning + "\n" + e.Description;
+            if (_layout.Branch.Contains(point) && PanelOwner.Session.PathWarning is string pathWarning) e.Description = pathWarning + "\n" + e.Description;
         }
 
         private void TooltipReset(PointF point, GH_TooltipDisplayEventArgs e)
@@ -498,10 +500,8 @@ namespace BetterGhPanel
                     "n/a means none. Click the search field to filter by it.";
             else if (!CanvasMenu.HasValueChoices(options.SearchMode)) e.Description += " Rows update as you type. Enter applies, Esc cancels.";
             if (options.SearchPaired)
-            {
                 e.Description = "Search tests each D item's paired value. Types and Paths have their own input choices. " + e.Description;
-                if (PanelOwner.SearchUnavailableReason is string reason) e.Description = reason + " " + e.Description;
-            }
+            if (PanelOwner.SearchUnavailableReason(options) is string reason) e.Description = reason + " " + e.Description;
             if (PanelOwner.Session.Error != null) e.Description = PanelOwner.Session.Error + "\n\n" + e.Description;
         }
 
@@ -527,9 +527,9 @@ namespace BetterGhPanel
             e.Title = "Search mode";
             var options = PanelOwner.Session.Options;
             e.Text = (options.SearchPaired ? SearchLabel + " · " : "") + CanvasMenu.SearchModeLabel(options.SearchMode);
-            if (options.SearchPaired && PanelOwner.SearchUnavailableReason is string reason)
+            if (PanelOwner.SearchUnavailableReason(options) is string reason)
             {
-                e.Description = reason + " Choose D in Search in to use D values.";
+                e.Description = reason + (options.SearchPaired ? " Choose D in Search in to use D values." : " Check the input names and branch counts.");
                 return;
             }
             e.Description = "Use Condition to compare inputs, or search one input by text, regular expression, number, geometry metric, list length or property.";
@@ -556,11 +556,11 @@ namespace BetterGhPanel
                 e.Description = "Rows and statistics will appear when the current data is ready.";
                 return;
             }
-            if (PanelOwner.Session.Error != null)
+            if ((PanelOwner.Session.Error ?? PanelOwner.Session.FilterWarning) is string message)
             {
                 e.Title = "Filter needs attention";
                 e.Text = CanvasMenu.SearchModeLabel(PanelOwner.Session.Options.SearchMode);
-                e.Description = PanelOwner.Session.Error + "\n\nEdit the filter or use Clear filters (right-click menu).";
+                e.Description = message + "\n\nEdit the filter or use Clear filters (right-click menu).";
                 return;
             }
             e.Title = "Row selection and copy";

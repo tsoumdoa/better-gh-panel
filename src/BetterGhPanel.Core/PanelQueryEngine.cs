@@ -382,7 +382,7 @@ namespace BetterGhPanel.Core
             if (hasSearch && (options.SearchMode == PanelSearchMode.Length ||
                 options.SearchMode == PanelSearchMode.Area || options.SearchMode == PanelSearchMode.Volume || PanelProperties.IsProperty(options.SearchMode))) return true;
             // Active scalar comparisons cannot return geometry or need geometry sort keys.
-            return !options.SortPairedKey && options.ColumnSortKeys == null && options.SortMode != PanelSortMode.SourceOrder &&
+            return !options.BranchStats && !options.SortPairedKey && options.ColumnSortKeys == null && options.SortMode != PanelSortMode.SourceOrder &&
                 (!hasSearch || options.SearchMode != PanelSearchMode.Value && options.SearchMode != PanelSearchMode.Text);
         }
 
@@ -418,7 +418,7 @@ namespace BetterGhPanel.Core
                 bool forSet = (!query.BranchStats || query.PairedStatsByData || query.GroupByData) && setGeometry && (!query.DisplayFilterValue || row.GeometryInfo != null && PanelFilterValue.MatchesGeometry(query.SearchMode, row.GeometryInfo));
                 bool propertySummary = PanelProperties.IsProperty(query.SearchMode) && !query.DisplayFilterValue && (sorting || forSet);
                 bool forQuery = (filter.HasFilter || sorting || forSet) && filter.CanMeasure(row, sorting || forSet, propertySummary);
-                bool forStats = query.BranchStats && PanelBranchStats.NeedsMeasurement(row, query) && filter.CanMeasure(row, forSorting: true);
+                bool forStats = query.BranchStats && setGeometry && PanelBranchStats.NeedsMeasurement(row, query) && filter.CanMeasure(row, forSorting: true);
                 if (!scope.MatchesRow(row, index) || !forQuery && !forStats) continue;
                 candidates.Add(index);
             }
@@ -426,9 +426,15 @@ namespace BetterGhPanel.Core
             return candidates.AsReadOnly();
         }
 
-        private static bool PresentationNeedsGeometry(PanelQueryOptions query) => (query.BranchStats || !query.GroupByPaired &&
-            (query.CreateSet || query.OutputValues && query.DisplayFilterValue)) &&
-            (query.BranchStats || !query.DisplayFilterValue || query.SearchMode >= PanelSearchMode.Length && query.SearchMode <= PanelSearchMode.Volume || PanelProperties.IsProperty(query.SearchMode));
+        private static bool PresentationNeedsGeometry(PanelQueryOptions query)
+        {
+            // A hidden table can use D solely for row identity when another input supplies the statistics.
+            if (query.BranchStats)
+                return query.StatsColumn == Guid.Empty || query.GroupByData || query.PairedStatsByData || query.TableSource != null;
+            return !query.GroupByPaired && (query.CreateSet || query.OutputValues && query.DisplayFilterValue) &&
+                (!query.DisplayFilterValue || query.SearchMode >= PanelSearchMode.Length && query.SearchMode <= PanelSearchMode.Volume ||
+                    PanelProperties.IsProperty(query.SearchMode));
+        }
 
         /// <summary>Accepts a semicolon-separated path with or without braces. Blank means all branches.</summary>
         public static string? NormalizeBranchPath(string? path)

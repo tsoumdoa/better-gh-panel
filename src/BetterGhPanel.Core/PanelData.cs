@@ -358,11 +358,15 @@ namespace BetterGhPanel.Core
         }
         internal PanelCondition? Condition => SearchMode == PanelSearchMode.Condition && !string.IsNullOrWhiteSpace(Search)
             ? _condition ??= PanelCondition.Parse(Search) : null;
-        internal bool ConditionUses(string symbol)
+        internal PanelCondition? ValidCondition
         {
-            try { return Condition?.Symbols.Contains(symbol) == true; }
-            catch (ArgumentException) { return false; } // The filter reports invalid syntax at query time.
+            get
+            {
+                try { return Condition; }
+                catch (ArgumentException) { return null; } // The filter reports invalid syntax at query time.
+            }
         }
+        internal bool ConditionUses(string symbol) => ValidCondition?.Symbols.Contains(symbol) == true;
         public PanelSearchMode SearchMode { get; set; } = PanelSearchMode.Text;
         public bool SearchPaired { get; set; }
         public Guid SearchColumn { get; set; }

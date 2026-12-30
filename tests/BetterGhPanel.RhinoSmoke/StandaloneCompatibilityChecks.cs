@@ -73,17 +73,30 @@ internal static class StandaloneCompatibilityChecks
         Check(PropertyValue<PanelQueryOptions>(fixture.Session, "Options").PathColumn == Guid.Empty &&
             fixture.Result.RowPositions.Count == 4, "A D branch heading resets the path source even when the path text is unchanged");
 
+        fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Condition, Search = "C9 > 5 OR D < 2" });
+        await fixture.Ready(() => fixture.Output.Length == 1);
+        Check(PropertyValue<string?>(fixture.Session, "ConditionWarning")?.Contains("C9") == true &&
+            fixture.Result.RowPositions.SequenceEqual(new[] { 0 }), "An unavailable condition input warns without disabling the other OR operand");
         fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Condition, Search = "C1 = \"A\" AND C2 > C3" });
         await fixture.Ready(() => fixture.Output.Length == 1);
         Check(fixture.Result.RowPositions.SequenceEqual(new[] { 0 }), "A renamed text column keeps its original condition symbol");
         fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Condition, Search = "C2 > C3 AND D <= 3" });
         await fixture.Ready(() => fixture.Output.Length == 2);
-        Check(fixture.Result.RowPositions.SequenceEqual(new[] { 0, 1 }), "Condition compares added columns without F and excludes missing partners");
+        Check(fixture.Result.RowPositions.SequenceEqual(new[] { 0, 1 }) && PropertyValue<string?>(fixture.Session, "FilterWarning") == null,
+            "A short column excludes missing partners without warning that the input is unavailable");
         Call(panel, "SetAnalysis", true, PanelStatKinds.Sum, values.InstanceGuid, keys.InstanceGuid);
         await fixture.Ready(() => fixture.Output.OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 5d, 8d }));
         Check(((string)Call(panel, "StatsTsv", fixture.Result, false)!).Contains("A\tSum\t5"), "Hidden table groups C2 by C1 after filtering");
         Call(panel, "ClearFilters");
         await fixture.Ready(() => fixture.Output.OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 22d, 8d }));
+        fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.ListLength, DisplayFilterValue = true });
+        Call(panel, "SetBranchStats", true, PanelStatKinds.Sum | PanelStatKinds.Median);
+        Call(panel, "ClearFilters");
+        await fixture.Ready(() => fixture.Output.Length == 4);
+        Check(fixture.Output.OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 22d, 7d, 8d, 8d }),
+            "Changing stats during List length preserves the saved grouping key");
+        Call(panel, "SetBranchStats", true, PanelStatKinds.Sum);
+        await fixture.Ready(() => fixture.Output.Length == 2);
         Call(panel, "SetPanelSplit", true);
         await fixture.Ready(() => PropertyValue<bool>(panel, "TableSummariesCurrent"));
         var table = (string)Call(panel, "StatsTsv", fixture.Result, true)!;
@@ -105,6 +118,16 @@ internal static class StandaloneCompatibilityChecks
         Call(panel, "SetAnalysis", true, PanelStatKinds.Sum, values.InstanceGuid, null);
         await fixture.Ready(() => fixture.Output.OfType<GH_Number>().SingleOrDefault()?.Value == 5);
         Check(fixture.Result.BranchStats!.ContainsKey("{0}"), "A paired input can supply stats without a grouping key");
+        Call(panel, "SetBranchStats", false, null);
+        limits.PersistentData.Append(new GH_Number(3), new Grasshopper.Kernel.Data.GH_Path(1));
+        limits.ExpireSolution(false);
+        fixture.Solve();
+        fixture.Query(new PanelQueryOptions { TypeColumn = limits.InstanceGuid, TypeName = "Number",
+            PathColumn = limits.InstanceGuid, BranchPath = "{0}", SearchMode = PanelSearchMode.Condition, Search = "C3 > 0" });
+        await fixture.Ready(() => fixture.Output.Length == 0);
+        Check(PropertyValue<string?>(fixture.Session, "ConditionWarning")?.Contains("C3") == true &&
+            PropertyValue<string?>(fixture.Session, "TypeWarning") != null && PropertyValue<string?>(fixture.Session, "PathWarning") != null,
+            "A branch mismatch flags all filters using the unavailable input");
     }
 
     private static async Task GroupedOutput(Assembly assembly)
@@ -125,6 +148,13 @@ internal static class StandaloneCompatibilityChecks
             "D sends one sum per member key and F keeps its raw partners on the same paths");
         var text = (string)Call(panel, "StatsTsv", fixture.Result, false)!;
         Check(text.Contains("Wall\tSum\t5") && text.Contains("Beam\tSum\t7"), "copied stats retain the D keys and F totals");
+        partner.PersistentData.Append(new GH_Number(100), new Grasshopper.Kernel.Data.GH_Path(0));
+        partner.ExpireSolution(false);
+        fixture.Solve();
+        await fixture.Ready(() => fixture.Output.Length == 2);
+        Check(fixture.Output.OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 5d, 7d }) &&
+            !string.IsNullOrEmpty((string?)Call(panel.Attributes, "GroupExtras", fixture.Result, true)),
+            "Grouped stats report and exclude surplus numbers from the statistics input");
 
         Call(panel, "AddColumn");
         var extra = (Grasshopper.Kernel.Parameters.Param_GenericObject)panel.Params.Input[2];

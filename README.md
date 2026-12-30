@@ -109,6 +109,7 @@ For a filter across several inputs, choose **Condition · compare inputs** in th
 - Refer to inputs as `D`, `F`, `C1`, `C2`, etc. The search menu shows these names alongside any custom titles. You can leave F unwired when comparing other columns.
 - Compare numbers, primary geometry measurements, Booleans (`true` or `false`) or double-quoted text with `=`, `!=`, `<`, `<=`, `>` or `>=`. Numeric comparisons use each input’s formula, conversion and rounding. Text is case-sensitive. Use two double quotes for a literal quote.
 - Combine comparisons with `AND` and `OR` (or `&&` and `||`). AND runs first unless you use parentheses. A missing, null, invalid or incompatible value makes that comparison false, including for `!=`.
+- An amber **Condition** chip flags an entire input that is missing or cannot pair with D. Hover to see which input needs attention. Other comparisons still run, so `C9 > 5 OR D < 2` can match rows through D even when C9 is unwired.
 
 With Table hidden, **Show values · no filter** on F adds the paired value beside each D row, for example `F 2.50 m`. Copying the row still copies its D value.
 

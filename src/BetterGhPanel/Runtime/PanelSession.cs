@@ -76,6 +76,10 @@ namespace BetterGhPanel.Runtime
         internal bool IsDisposed => _disposed;
         public bool HasCurrentResult => !_disposed && !_awaitingSnapshot && !IsBusy && Error == null && ReferenceEquals(Result.Snapshot, Snapshot);
         public string? Error { get; private set; }
+        internal string? ConditionWarning { get; private set; }
+        internal string? TypeWarning { get; private set; }
+        internal string? PathWarning { get; private set; }
+        internal string? FilterWarning => ConditionWarning ?? TypeWarning ?? PathWarning;
         public event EventHandler? QueryChanged;
         public event EventHandler? ResultChanged;
         internal event EventHandler? PreviewMeasurementsChanged;
@@ -163,6 +167,7 @@ namespace BetterGhPanel.Runtime
             _inputSuspended = suspended;
             IsBusy = !suspended;
             Error = null;
+            ConditionWarning = TypeWarning = PathWarning = null;
             Notify();
         }
 
@@ -299,13 +304,23 @@ namespace BetterGhPanel.Runtime
             options.PairedSource = Source(key, true);
             options.PairedFormula = key?.Formula;
             options.SortPairedKey = options.CreateSet && options.GroupByPaired && options.GroupColumn == options.SortColumn;
-            if (options.SearchMode == PanelSearchMode.Condition && !string.IsNullOrWhiteSpace(options.Search))
+            TypeWarning = options.TypeColumn != Guid.Empty && options.TypeSource == null
+                ? "Type filter input is missing or cannot pair with D." : null;
+            PathWarning = options.PathColumn != Guid.Empty && options.PathSource == null
+                ? "Path filter input is missing or cannot pair with D." : null;
+            ConditionWarning = null;
+            if (options.ValidCondition is PanelCondition condition)
             {
                 var inputs = new Dictionary<string, PanelCondition.Input>();
                 foreach (var column in _columns)
-                    if (options.ConditionUses(column.Symbol) && Source(column, true) is PanelPairedQuerySource source)
+                    if (condition.Symbols.Contains(column.Symbol) && Source(column, true) is PanelPairedQuerySource source)
                         inputs[column.Symbol] = new PanelCondition.Input(source, column.Formula);
                 options.ConditionInputs = inputs;
+                // An absent input affects every comparison that names it. A short branch only affects individual rows.
+                var missing = condition.Symbols.Where(symbol => symbol != "D" && !inputs.ContainsKey(symbol)).ToArray();
+                if (missing.Length > 0)
+                    ConditionWarning = string.Join(", ", missing) + (missing.Length == 1 ? " is" : " are") +
+                        " missing or cannot pair with D. Affected comparisons are false.";
             }
             var measurementsNeeded = sources.Where(entry => !options.MissingAnalysisInput && entry.Value.Snapshot.HasMeasurableGeometry &&
                 entry.Key.Geometry != null && (presentation.Contains(entry.Key) || entry.Key == searchColumn && !options.DisplayFilterValue &&

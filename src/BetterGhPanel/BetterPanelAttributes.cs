@@ -462,11 +462,12 @@ namespace BetterGhPanel
                     if (options.TypeColumn != Guid.Empty)
                         typeHint = PanelOwner.AnalysisTitle(options.TypeColumn) + " · " + (options.OnlyInvalid ? "Invalid" : options.TypeName ?? "Types");
                     DropdownControl(graphics, _layout.Type, typeHint, small, trim, options.TypeName != null || options.OnlyInvalid,
-                        warning: PanelQueryPolicy.InputDiagnostic(session.Snapshot, options).Length > 0);
+                        warning: session.TypeWarning != null || PanelQueryPolicy.InputDiagnostic(session.Snapshot, options).Length > 0);
                     DropdownControl(graphics, _layout.Sort, ShowingStats ? "Sort" : SortChipLabel(options), small, trim,
                         !ShowingStats && options.SortMode != PanelSortMode.SourceOrder, enabled: !ShowingStats);
                     // Only an active path is a path; the placeholder reads like Types and Sort.
-                    DropdownControl(graphics, _layout.Branch, Short((options.PathColumn == Guid.Empty ? "" : PanelOwner.AnalysisTitle(options.PathColumn) + " · ") + (options.BranchPath ?? "Paths"), 80), options.BranchPath != null ? mono : small, trim, options.BranchPath != null, branchClear ? _layout.BranchClear.Width : 0);
+                    DropdownControl(graphics, _layout.Branch, Short((options.PathColumn == Guid.Empty ? "" : PanelOwner.AnalysisTitle(options.PathColumn) + " · ") + (options.BranchPath ?? "Paths"), 80),
+                        options.BranchPath != null ? mono : small, trim, options.BranchPath != null, branchClear ? _layout.BranchClear.Width : 0, warning: session.PathWarning != null);
                     if (branchClear) DrawClear(graphics, _layout.BranchClear);
                     RenderWarnings(graphics, result, small);
                     RenderRows(graphics, result, visibleRegion, font, small, mono, trim);
@@ -998,6 +999,7 @@ namespace BetterGhPanel
                 session.Options.GroupByData && session.Options.ShowsDataListLength ? "Turn off List length to group by D value." :
                 session.Options.GroupByPaired && PanelOwner.Column(session.Options.GroupColumn)?.Pair == null ? "Grouping input is missing or cannot pair with D." :
                 session.Options.StatsColumn != Guid.Empty && PanelOwner.Column(session.Options.StatsColumn)?.Pair == null ? "Statistics input is missing or cannot pair with D." :
+                session.FilterWarning is string warning ? warning :
                 _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus :
                 DateTime.UtcNow < _referenceStatusUntil ? _referenceStatus :
                 PanelOwner.Multiline && !ShowingStats && !DisplayListLengths && _pageResult == result && _pageOffset == _offset &&
@@ -1709,8 +1711,7 @@ namespace BetterGhPanel
                             if (branchStats.Note.Length > 0) e.Text += " · " + branchStats.Note;
                             e.Description = result.ColumnStats && branchStats.Mixed
                                 ? PanelOwner.AnalysisTitle(result.StatsColumn) + " mixes different kinds of numbers. Use one kind per group." : branchStats.Details;
-                            if (group != null && PanelOwner.Column(result.GroupColumn)?.Pair?.ExtraItems is int extra && extra > 0)
-                                e.Description += $" Unpaired items in {PanelOwner.AnalysisTitle(result.GroupColumn)} · {extra}.";
+                            e.Description += GroupExtras(result, details: true);
                             return;
                         }
                         e.Title = "Select branch " + hit.Path;
@@ -1859,7 +1860,7 @@ namespace BetterGhPanel
             var chip = _layout.Filter;
             bool mode = options.SearchMode != PanelSearchMode.Text || options.SearchPaired, placeholder = string.IsNullOrEmpty(options.Search) || options.DisplayFilterValue;
             Control(g, search, "", small, trim, !placeholder);
-            bool unavailable = options.SearchPaired && PanelOwner.SearchUnavailableReason != null;
+            bool unavailable = PanelOwner.SearchUnavailableReason(options) != null;
             var modeColor = unavailable ? PanelTheme.PairingWarning : mode ? Accent : Muted;
             if (unavailable)
             {

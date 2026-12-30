@@ -475,8 +475,7 @@ namespace BetterGhPanel
         {
             bool grouping = _menu.GroupingChoices;
             var rows = new List<CanvasMenuRow> { new CanvasMenuRow("Turn off", choose: CloseMenuAnd(canvas => PanelOwner.SetBranchStats(false))) };
-            Guid? key = options.GroupByPaired || options.GroupByData || options.CreateSet && !options.ShowsDataListLength
-                ? options.GroupColumn : (Guid?)null;
+            Guid? key = options.CreateSet && !options.ShowsDataListLength ? options.GroupColumn : PanelOwner.StatsKey;
             var values = options.StatsColumn;
             if (grouping)
             {
