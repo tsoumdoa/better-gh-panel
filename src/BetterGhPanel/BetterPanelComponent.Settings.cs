@@ -682,11 +682,7 @@ namespace BetterGhPanel
                 if (_autoTableWidth) TableWidthScale = 1; // The plain width until there is a result to fit.
             }
             else (Attributes as BetterPanelAttributes)?.ClearTableWidths();
-            foreach (var column in _tableColumns)
-            {
-                if (column.Target != PanelInputType.Automatic || split || UsesAnalysisInput(column, Session.Options) || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || column == PairedColumn && KeepPairedPresentation(Session.Options)) column.Capture(_geometryUnits);
-                else column.ReleasePresentation();
-            }
+            RefreshColumnPresentation(Session.Options, split);
             if (ContextFenced && !GeometryContextCurrent(_geometryContext) && _session != null)
             {
                 _captureRetries = 0;

@@ -224,7 +224,7 @@ namespace BetterGhPanel
                 string typed = _menu.BranchFilter;
                 _menu.Close();
                 if (typed.Length > 0) SetBranchFilter(typed);
-                else ShowQueryEditor(canvas, _layout.Branch, PanelOwner.Session.Options.BranchPath ?? "{0}", SetBranchFilter, valid: text =>
+                else ShowQueryEditor(canvas, _layout.Branch, PanelOwner.Session.Options.BranchPath ?? "{0}", value => SetBranchFilter(value), valid: text =>
                 {
                     var query = PanelOwner.Session.Options;
                     query.BranchPath = text;

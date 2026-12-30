@@ -13,6 +13,18 @@ public sealed class MultiInputTests
     private static PanelPairedQuerySource Source(PanelSnapshot values) =>
         new PanelPairedQuerySource(values, i => i < values.Rows.Count ? i : null);
 
+    [Fact]
+    public void DecimalEqualityMatchesOrdinarySearchOnBothRuntimes()
+    {
+        var data = Numbers(6977741.854024, 6977741.854025);
+        var query = new PanelQueryOptions { SearchMode = PanelSearchMode.Value, Search = "= 6977741.854024", DecimalPlaces = 6 };
+        var ordinary = PanelQueryEngine.Execute(data, query);
+        Assert.Equal(new[] { 0 }, ordinary.RowPositions);
+        query.SearchMode = PanelSearchMode.Condition;
+        query.Search = "D " + query.Search;
+        Assert.Equal(ordinary.RowPositions.ToArray(), PanelQueryEngine.Execute(data, query).RowPositions);
+    }
+
     [Theory]
     [InlineData("C1 > F AND D <= 2", "0")]
     [InlineData("c1 > f && d <= 2 || D = 4", "0,3")]

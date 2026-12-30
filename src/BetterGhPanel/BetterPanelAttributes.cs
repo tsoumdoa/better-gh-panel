@@ -286,10 +286,11 @@ namespace BetterGhPanel
             else if (Grasshopper.Instances.ActiveCanvas is GH_Canvas canvas) TrackSelectionCanvas(canvas);
         }
 
-        private void SetBranchFilter(string? path)
+        private void SetBranchFilter(string? path, bool dataHeading = false)
         {
             var session = PanelOwner.Session;
             var options = session.Options;
+            if (dataHeading) options.PathColumn = Guid.Empty;
             options.BranchPath = string.IsNullOrWhiteSpace(path) ? null : path!.Trim();
             options.BranchPrefix = false;
             try { options.BranchPath = PanelQueryEngine.NormalizeBranchPath(options.BranchPath); }

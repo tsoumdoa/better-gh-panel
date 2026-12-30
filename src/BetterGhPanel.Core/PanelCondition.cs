@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace BetterGhPanel.Core
@@ -161,7 +160,7 @@ namespace BetterGhPanel.Core
                 var text = new Value(token.Substring(1, token.Length - 2).Replace("\"\"", "\""));
                 return _ => text;
             }
-            if (!double.TryParse(token, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) ||
+            if (!PanelUnits.TryParseOperand(token, out double n) ||
                 double.IsNaN(n) || double.IsInfinity(n)) throw Syntax();
             return _ => new Value(n);
         }

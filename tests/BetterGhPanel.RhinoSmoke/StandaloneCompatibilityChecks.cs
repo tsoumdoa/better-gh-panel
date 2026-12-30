@@ -55,6 +55,24 @@ internal static class StandaloneCompatibilityChecks
         fixture.Solve();
         await fixture.Ready(() => fixture.Output.Length == 4);
         Call(panel, "SetPanelSplit", false);
+        var search = new PanelQueryOptions { SearchPaired = true, SearchColumn = values.InstanceGuid, SearchMode = PanelSearchMode.Value, Search = "> 7" };
+        Call(panel, "UpdateSearchTarget", search);
+        await fixture.Ready(() => fixture.Output.Length == 2);
+        Call(panel, "BeginQueryPreview");
+        fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Condition, Search = "D > 0" });
+        await fixture.Ready(() => fixture.Result.RowPositions.Count == 4);
+        fixture.Query(search);
+        Call(panel, "EndQueryPreview", false);
+        await fixture.Ready(() => true);
+        Check(fixture.Result.RowPositions.SequenceEqual(new[] { 1, 3 }), "Cancelling a condition preview restores the hidden search column");
+
+        fixture.Query(new PanelQueryOptions { PathColumn = limits.InstanceGuid, BranchPath = "{0}" });
+        await fixture.Ready(() => fixture.Output.Length == 3);
+        Call(panel.Attributes, "SetBranchFilter", "{0}", true);
+        await fixture.Ready(() => true);
+        Check(PropertyValue<PanelQueryOptions>(fixture.Session, "Options").PathColumn == Guid.Empty &&
+            fixture.Result.RowPositions.Count == 4, "A D branch heading resets the path source even when the path text is unchanged");
+
         fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Condition, Search = "C1 = \"A\" AND C2 > C3" });
         await fixture.Ready(() => fixture.Output.Length == 1);
         Check(fixture.Result.RowPositions.SequenceEqual(new[] { 0 }), "A renamed text column keeps its original condition symbol");

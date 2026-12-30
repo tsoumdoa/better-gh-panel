@@ -102,10 +102,8 @@ namespace BetterGhPanel
                         if (!PanelSplit)
                         {
                             var query = _session.Options;
-                            ReleaseInactiveColumns(query);
-                            foreach (var column in _tableColumns)
-                                if (UsesAnalysisInput(column, query)) column.Capture(_geometryUnits);
-                            if (_session.Options.SortMode == PanelSortMode.SourceOrder || _session.Options.SortColumn == Guid.Empty)
+                            RefreshColumnPresentation(query, split: false);
+                            if (query.SortMode == PanelSortMode.SourceOrder || query.SortColumn == Guid.Empty)
                                 _session.PrepareColumnSort(Guid.Empty, null);
                             ConfigureColumnGeometry();
                         }
