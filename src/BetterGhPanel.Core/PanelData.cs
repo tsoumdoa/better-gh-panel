@@ -339,8 +339,12 @@ namespace BetterGhPanel.Core
         DotFontSize, FontFace,
         Latitude, Longitude, CultureName, EnglishName, RowCount, ColumnCount, PathDepth,
         PatternIndex, PatternScale, PatternRotation,
-        DefinitionId, Projection, ProjectionLocked, PageToModelRatio, DimensionAngle
+        DefinitionId, Projection, ProjectionLocked, PageToModelRatio, DimensionAngle,
+        ObjectId, ObjectName, ObjectType, ObjectState, ObjectHidden, ObjectLocked, ObjectColour,
+        LayerName, LayerPath, LayerId, LayerIndex, LayerColour, LayerVisible, LayerLocked
     }
+
+    public enum PanelInputType { Automatic, Number, Integer, Boolean, Text, Arc, Circle, Line }
 
     public sealed class PanelQueryOptions
     {

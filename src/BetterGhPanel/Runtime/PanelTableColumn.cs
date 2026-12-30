@@ -13,6 +13,10 @@ namespace BetterGhPanel.Runtime
     {
         internal readonly IGH_Param Input;
         internal PanelFormula? Formula { get; set; }
+        internal PanelInputType Target { get; set; }
+        private PanelInputCast? _cast;
+        internal string? CastWarning => _cast?.Warning;
+        internal CaptureGraphWitness[] SourceGraphs => _cast?.SourceGraphs ?? Graphs;
         internal readonly PanelPairedData? Pair;
         // Empty matched branches still carry grouping paths but have no cells to search or sort.
         internal bool HasPairedItems => Pair != null && Tree?.DataCount > 0;
@@ -61,8 +65,9 @@ namespace BetterGhPanel.Runtime
         internal void Capture(string units)
         {
             if (Snapshot != null || Pair == null || Tree == null) return;
-            Snapshot = SnapshotCapture.CaptureForMeasurements(Tree, out var sources, out var measurements, out var graphs,
-                PanelUnitConversion.None, units, null, null, null);
+            _cast = Target == PanelInputType.Automatic ? null : new PanelInputCast(Tree, Target);
+            Snapshot = SnapshotCapture.CaptureForMeasurements(_cast?.Tree ?? Tree, out var sources, out var measurements, out var graphs,
+                PanelUnitConversion.None, units, null, null, null, _cast);
             Sources = sources; Measurements = measurements; Graphs = graphs;
             HasGeometry = Snapshot.Rows.Any(row => row.GeometryInfo != null || row.Components != null);
             _headerMetric = PanelTableText.CommonGeometryMetric(Snapshot);
@@ -72,13 +77,14 @@ namespace BetterGhPanel.Runtime
             var retired = Geometry; Geometry = null;
             _headerMetric = null;
             Snapshot = null;
+            _cast = null;
             Sources = Array.Empty<IGH_Goo?>(); Measurements = Array.Empty<CapturedMeasurementSource?>(); Graphs = Array.Empty<CaptureGraphWitness>();
             HasGeometry = false;
             retired?.Dispose();
         }
         internal bool Current()
         {
-            if (!PanelTreeOperations.StructureStillMatches(LiveTree, Tree)) return false;
+            if (!PanelTreeOperations.StructureStillMatches(LiveTree, Tree) || _cast?.Current() == false) return false;
             var snapshot = Snapshot;
             if (snapshot == null) return true;
             return SnapshotCapture.MeasurementSourcesCurrent(Sources, Measurements) && SnapshotCapture.GraphSourcesCurrent(Graphs) &&
@@ -113,8 +119,9 @@ namespace BetterGhPanel.Runtime
             if (!row.IsValid)
                 return value + "\n" + (string.IsNullOrWhiteSpace(row.InvalidReason)
                     ? row.Validity == PanelValidity.VerifiedInvalid ? "Geometry or value is invalid." : "Validity could not be verified." : row.InvalidReason);
-            return geometry == null ? value : geometry.Description + "\n" + geometry.FormatDetails(conversion, decimals, factor) +
-                (Measuring(item) ? "\nCalculating measurement\u2026" : geometry.MeasurementUnavailable ? "\nMeasurement unavailable." : "");
+            return (geometry == null ? value : geometry.Description + "\n" + geometry.FormatDetails(conversion, decimals, factor) +
+                (Measuring(item) ? "\nCalculating measurement\u2026" : geometry.MeasurementUnavailable ? "\nMeasurement unavailable." : "")) +
+                RhinoReferenceProperties.Tooltip(row);
         }
         internal string Cell(PanelQueryResult result, int position, PanelUnitConversion conversion, int decimals, double factor, bool raw = false)
         {

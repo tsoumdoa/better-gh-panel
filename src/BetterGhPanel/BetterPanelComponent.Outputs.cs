@@ -109,8 +109,10 @@ namespace BetterGhPanel
 
         private void ClearOutputSources()
         {
+            WatchReferences(false);
             (Attributes as BetterPanelAttributes)?.ClearTableWidths();
             _inputTree = _preConversionTree = null;
+            _dataCast = null;
             CleanedEmptyBranches = 0;
             _liveInputTree = _itemOutputTree = null;
             _captureGraphs = Array.Empty<CaptureGraphWitness>();

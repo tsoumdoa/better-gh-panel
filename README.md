@@ -72,8 +72,17 @@ See [CHANGELOG](CHANGELOG.md) for earlier releases.
 - **Typed rows grouped by branch.** Branch headings show their path and item count; rows show compact type labels (**Pt**, **Crv**, **Srf**, **Brep**, **Mesh**, **Num**, …), empty branches, `<empty>` text and geometry-group names with their object counts.
 - **Geometry metrics, automatically.** Visible curves, surfaces, Breps and meshes are measured in the background — length, area, volume and shape hints such as **Srf · untrimmed · planar · A 100 mm²**. Rows show **measuring…** until ready, and Panel+ never moves the camera.
 - **Invalid and unverified values are marked** with a label, a **!** or **?** badge and the reason in the tooltip.
+- **Rhino references.** Hover a referenced geometry or Rhino 8 Model Object row to see its object and layer details. Choose **Object · state**, **Layer · full path** or another property in the search menu to inspect, filter or output it. For example, use **Layer · locked → True** to find objects on locked layers. Object state describes the object's own mode. Layer visibility and locking are separate.
 - **Data checks.** A quiet, clickable **Check:** line flags null, invalid and unverified items and strong branch-length outliers before search filters; every warning segment is amber. Healthy trees use no extra space.
 - **Counts and Stats.** The footer shows matched/total items and branches. **Σ** replaces each branch’s rows with chosen stats and sends those numbers to D.
+
+### Cast an input
+
+Open **Types** on D or right-click a table header and choose **Cast to Number**, **Integer**, **Boolean**, **Text**, **Arc**, **Circle** or **Line**. Each input has its own setting. **Cast off** restores the original types. Casts save with the panel and support Undo and Reset all.
+
+- Number accepts numeric text such as `1.25e3`, integers and Booleans. Use a decimal point and omit thousands separators. Integer requires a whole 32-bit value. Boolean accepts True, False, 0 and 1. Text accepts text, numbers, Booleans, GUIDs and times.
+- **Cast to Arc** checks the curve's shape, including curves stored as NURBS. A circular arc exposes radius and angle. A bent polyline fails the cast. Circle requires a full circle and Line requires a straight curve.
+- Casts run before units, formulas and filters. D and S **Items** send converted data. A failed cast marks the row invalid, shows the reason on hover and sends a null item at that position. **Invalid only** shows the failures. Grasshopper reports the count and first failing address for each affected input. F and added columns use casts for inspection and filtering. F output keeps its original data.
 
 ### Search, filter and sort
 
@@ -99,6 +108,7 @@ Comparisons test the numbers shown after unit conversion, factor rounding and an
 
 | Input | Properties |
 | --- | --- |
+| Referenced Rhino geometry and Model Objects | Object ID, name, type, state, hidden, locked and display colour. Layer name, full path, ID, index, colour, visible and locked. Colours use `#RRGGBB`. |
 | Curves, lines, arcs, circles | Degree, closed, shape and planar; polyline segment count; radius and arc angle |
 | Breps / meshes | Face and vertex counts, closed; Brep edge count and solid; planarity for single-face Breps |
 | Surfaces | Face count; trimmed, U/V degree and planar for single-face surfaces |
@@ -124,7 +134,7 @@ Unsupported properties show `n/a`. Text comparisons are exact; quote text to kee
 
 ### Reshape the tree
 
-The footer's tree tools run in a fixed order — **Clean → Simplify → Trim → Flatten → Reverse** — then units, formula and rounding, filters, and **Create set** or **Σ**. An active Trim shows its depth as a small badge on its icon.
+The footer's tree tools run in a fixed order — **Clean → Simplify → Trim → Flatten → Reverse** — then casting, units, formula and rounding, filters, and **Create set** or **Σ**. An active Trim shows its depth as a small badge on its icon.
 
 - **Clean** removes empty input branches from the rows and from D. Null items stay, B keeps the original tree shape, and F follows the remaining D paths. The footer counts the empty branches Clean removed. Panel+ pairs D and F before Clean, so the original branch counts must match.
 - **Create set** groups equal displayed values per branch (or across the tree with Flatten). Rows use set index **k**. **Out Items** sends all members in **{path;k}** branches (**{k}** when flattened); **Out Values** sends each unique value once at displayed precision. List-length sets group original branches as **{k;path}**. An occurrence badge such as **9×** shows how often the value occurs; its tooltip adds how many input branches it spans.

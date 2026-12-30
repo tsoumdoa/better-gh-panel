@@ -179,6 +179,22 @@ namespace BetterGhPanel
         internal PanelFormula? PresentedFormula => FormulaEditing ? _formulaPreview : Formula;
 
         private readonly Dictionary<Guid, PanelFormula> _columnFormulas = new Dictionary<Guid, PanelFormula>();
+        private readonly Dictionary<Guid, PanelInputType> _inputTypes = new Dictionary<Guid, PanelInputType>();
+
+        internal PanelInputType InputType(Guid id) => _inputTypes.TryGetValue(id, out var type) ? type : PanelInputType.Automatic;
+
+        internal void SetInputType(Guid id, PanelInputType target)
+        {
+            if (!Enum.IsDefined(typeof(PanelInputType), target) || InputType(id) == target ||
+                id != Guid.Empty && !Params.Input.Any(input => input.InstanceGuid == id && IsTableDataInput(input))) return;
+            RecordUndoEvent("Panel+ input type");
+            if (target == PanelInputType.Automatic) _inputTypes.Remove(id);
+            else _inputTypes[id] = target;
+            CancelPendingCopy();
+            _tableFitPending = true;
+            OnPingDocument()?.Modified();
+            ExpireSolution(true);
+        }
 
         internal void SetColumnFormula(Guid id, PanelFormula? formula)
         {
@@ -346,7 +362,7 @@ namespace BetterGhPanel
             CanvasTextInput.CompletePending();
             _discardViewRestore = true;
             var options = Session.Options;
-            bool outputChanged = _columnFormulas.Count > 0 || HasTreeOperations || UnitConversion != PanelUnitConversion.None || RoundUpFactor > 0 || Formula != null || DecimalPlaces >= 0;
+            bool outputChanged = _inputTypes.Count > 0 || _columnFormulas.Count > 0 || HasTreeOperations || UnitConversion != PanelUnitConversion.None || RoundUpFactor > 0 || Formula != null || DecimalPlaces >= 0;
             bool settingsChanged = outputChanged || OutputScope != PanelOutputScope.Filtered || OutputValues != PanelOutputValues.Items || DecimalPlaces != PanelUnits.AutomaticDecimals ||
                 !string.IsNullOrEmpty(options.Search) || options.SearchMode != PanelSearchMode.Text || options.SearchPaired || options.TypeName != null || options.BranchPath != null ||
                 options.BranchPrefix || options.OnlyInvalid || options.SortMode != PanelSortMode.SourceOrder;
@@ -358,6 +374,7 @@ namespace BetterGhPanel
             RoundUpFactor = 0;
             Formula = null;
             _columnFormulas.Clear();
+            _inputTypes.Clear();
             DecimalPlaces = PanelUnits.AutomaticDecimals;
             OutputScope = PanelOutputScope.Filtered;
             UpdateOutputDescriptions();
@@ -499,6 +516,7 @@ namespace BetterGhPanel
             bool present = InputPresent(input);
             bool sorted = Session.Options.SortColumn == input.InstanceGuid;
             _columnFormulas.Remove(input.InstanceGuid);
+            _inputTypes.Remove(input.InstanceGuid);
             ColumnWidths.Remove(input.InstanceGuid); _columnInputIndices.Clear();
             if (sorted)
             {
@@ -598,7 +616,7 @@ namespace BetterGhPanel
             else (Attributes as BetterPanelAttributes)?.ClearTableWidths();
             foreach (var column in _tableColumns)
             {
-                if (split || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || column == PairedColumn && KeepPairedPresentation(Session.Options)) column.Capture(_geometryUnits);
+                if (column.Target != PanelInputType.Automatic || split || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || column == PairedColumn && KeepPairedPresentation(Session.Options)) column.Capture(_geometryUnits);
                 else column.ReleasePresentation();
             }
             if (ContextFenced && !GeometryContextCurrent(_geometryContext) && _session != null)
@@ -710,9 +728,11 @@ namespace BetterGhPanel
             writer.SetInt32("PanelDecimalPlaces", DecimalPlaces);
             writer.SetDouble("PanelRoundUpFactor", RoundUpFactor);
             writer.SetString("PanelFormula", Formula?.Text ?? "");
-            for (int index = 1; index < Params.Input.Count; index++)
+            for (int index = 0; index < Params.Input.Count; index++)
             {
-                var id = Params.Input[index].InstanceGuid;
+                var id = index == 0 ? Guid.Empty : Params.Input[index].InstanceGuid;
+                if (_inputTypes.TryGetValue(id, out var target)) writer.SetInt32("PanelInputType" + index, (int)target);
+                if (index == 0) continue;
                 if (_columnFormulas.TryGetValue(id, out var setting))
                     writer.SetString("PanelColumnFormula" + index, setting.Text);
                 if (options.SearchColumn == id) writer.SetInt32("PanelSearchInputIndex", index);
@@ -877,6 +897,7 @@ namespace BetterGhPanel
             VariableParameterMaintenance();
             ColumnWidths.Clear(); _columnInputIndices.Clear();
             _columnFormulas.Clear();
+            _inputTypes.Clear();
             int searchIndex = -1;
             if (reader.TryGetInt32("PanelSearchInputIndex", ref searchIndex) && searchIndex >= 2 &&
                 searchIndex < Params.Input.Count && !IsHeaderInput(Params.Input[searchIndex]))
@@ -886,6 +907,8 @@ namespace BetterGhPanel
             {
                 var input = Params.Input[index];
                 if (IsHeaderInput(input)) continue;
+                var target = ReadEnum(reader, "PanelInputType" + index, PanelInputType.Automatic);
+                if (target != PanelInputType.Automatic) _inputTypes[index == 0 ? Guid.Empty : input.InstanceGuid] = target;
                 string expression = "";
                 if (index > 0 && reader.TryGetString("PanelColumnFormula" + index, ref expression) &&
                     PanelFormula.TryCompile(expression, out var parsed, out _) && PanelFormula.NormalizeSetting(parsed) is PanelFormula setting)

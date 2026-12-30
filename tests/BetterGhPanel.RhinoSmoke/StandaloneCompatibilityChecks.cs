@@ -29,6 +29,7 @@ internal static class StandaloneCompatibilityChecks
             await CallbackException(assembly);
             await DocumentUnitsAndTolerance(assembly);
             await ReferencedGeometry(assembly);
+            await ReferencePropertiesAndCasts(assembly);
         }
         finally { HookedUserData.Hook = null; setEditor.Invoke(null, new object?[] { previous }); }
     }
@@ -235,6 +236,66 @@ internal static class StandaloneCompatibilityChecks
         source.ReferenceID = otherCurve;
         Check(ReferenceEquals(source.Value, value) && !fixture.Has(recovered, 0) && fixture.Details(recovered, 0) == null,
             "pointing a reference at another object hides the old measurement");
+    }
+
+    private static async Task ReferencePropertiesAndCasts(Assembly assembly)
+    {
+        var doc = Rhino.RhinoDoc.ActiveDoc;
+        int layer = doc.Layers.Add("Panel cast test", System.Drawing.Color.Coral);
+        using var attributes = new Rhino.DocObjects.ObjectAttributes { Name = "Arch", LayerIndex = layer };
+        var arc = new Arc(Plane.WorldXY, 5, Math.PI);
+        var id = doc.Objects.AddArc(arc, attributes);
+        var curve = new GH_Curve(id);
+        Check(curve.LoadGeometry(doc), "a referenced arc loads");
+        using var fixture = await PanelFixture.Solve(assembly, curve, new GH_Curve(Poly()),
+            new GH_Curve(arc.ToNurbsCurve()), new Grasshopper.Rhinoceros.Model.ModelObject(id));
+        var original = fixture.Snapshot;
+        var reference = original.Rows[0].Properties;
+        Check(reference[PanelSearchMode.ObjectName]!.Text == "Arch" && reference[PanelSearchMode.LayerPath]!.Text == "Panel cast test" &&
+            reference[PanelSearchMode.LayerColour]!.Text == "#FF7F50" && reference[PanelSearchMode.LayerVisible]!.Number == 1 &&
+            reference[PanelSearchMode.ObjectState]!.Text == "Normal" && !original.Rows[1].Properties.ContainsKey(PanelSearchMode.LayerName),
+            "Rhino attributes and layer properties are available only on references");
+        Check(original.Rows[3].Properties.TryGetValue(PanelSearchMode.ObjectId, out var objectId) && objectId!.Text == id.ToString(),
+            "a referenced Rhino Model Object exposes the same document metadata");
+        fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.LayerName, Search = "= Panel cast test" });
+        await fixture.Ready(() => fixture.Result.RowPositions.SequenceEqual(new[] { 0, 3 }));
+        fixture.Query(new PanelQueryOptions());
+        await fixture.Ready(() => fixture.Output.Length == 4);
+        Call(fixture.Component, "SetInputType", Guid.Empty, PanelInputType.Arc);
+        await fixture.Ready(() => fixture.Output.FirstOrDefault() is GH_Arc);
+        Check(fixture.Output[1] == null && fixture.Output[2] is GH_Arc && fixture.Output[3] is GH_Arc && fixture.Snapshot.Rows[1].Validity == PanelValidity.VerifiedInvalid &&
+            fixture.Snapshot.Rows[1].InvalidReason.Contains("circular arc") && fixture.Snapshot.Rows[0].Properties[PanelSearchMode.Radius]!.Number == 5 &&
+            fixture.Snapshot.Rows[0].Properties[PanelSearchMode.ObjectName]!.Text == "Arch" &&
+            fixture.Component.RuntimeMessages(Grasshopper.Kernel.GH_RuntimeMessageLevel.Warning).Any(message => message.Contains("Curve to Arc")),
+            "cast checks the curve shape, preserves metadata and reports failures without shifting outputs");
+        attributes.Name = "Renamed";
+        Check(doc.Objects.ModifyAttributes(id, attributes, true), "the referenced object's attributes change");
+        // Windowless Rhino does not raise the attribute and layer events here.
+        Call(fixture.Component, "RefreshReferences", doc, id);
+        await fixture.Ready(() => fixture.Snapshot.Rows[0].Properties[PanelSearchMode.ObjectName]!.Text == "Renamed");
+        var changedLayer = doc.Layers[layer];
+        changedLayer.Name = "Arches";
+        Check(doc.Layers.Modify(changedLayer, layer, true), "the reference layer changes");
+        Call(fixture.Component, "RefreshReferences", doc, null);
+        await fixture.Ready(() => fixture.Snapshot.Rows[0].Properties[PanelSearchMode.LayerName]!.Text == "Arches");
+
+        using var numbers = await PanelFixture.Solve(assembly, new GH_String(" 1.25e3 "), new GH_String("1,25"), new GH_String("NaN"), new GH_Integer(3));
+        Call(numbers.Component, "SetInputType", Guid.Empty, PanelInputType.Number);
+        numbers.Units(PanelUnitConversion.MillimetersToMeters);
+        await numbers.Ready(() => numbers.Output.FirstOrDefault() is GH_Number value && Near(value.Value, 1.25));
+        Check(numbers.Output[1] == null && numbers.Output[2] == null && numbers.Output[3] is GH_Number last && Near(last.Value, 0.003),
+            "number casts use invariant syntax before unit conversion and reject malformed or nonfinite input");
+        Call(numbers.Component, "ResetAll");
+        await numbers.Ready(() => numbers.Output.FirstOrDefault() is GH_String && numbers.Output[3] is GH_Integer);
+        var partner = (Grasshopper.Kernel.Parameters.Param_GenericObject)numbers.Component.Params.Input[1];
+        partner.PersistentData.AppendRange(new IGH_Goo[] { new GH_String("2"), new GH_String("x"), new GH_String("8"), new GH_String("1") },
+            new Grasshopper.Kernel.Data.GH_Path(0));
+        partner.ExpireSolution(false);
+        Call(numbers.Component, "SetInputType", partner.InstanceGuid, PanelInputType.Number);
+        numbers.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Value, SearchPaired = true, Search = "> 5" });
+        await numbers.Ready(() => numbers.Result.RowPositions.SequenceEqual(new[] { 2 }) && numbers.Output.Length == 1);
+        Check(numbers.Component.Params.Output[3].VolatileData.AllData(false).Single() is GH_String { Value: "8" },
+            "F compares cast numbers and still sends original text");
     }
 
     private static PolyCurve Poly()

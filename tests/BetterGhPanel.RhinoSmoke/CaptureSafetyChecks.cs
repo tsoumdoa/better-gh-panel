@@ -232,9 +232,14 @@ internal static class CaptureSafetyChecks
             return archive.Serialize_Xml();
         }
         Call(panel, "SetStatsGrouping", true, PanelStatKinds.Sum | PanelStatKinds.Max, false, true);
+        Call(panel, "SetInputType", Guid.Empty, PanelInputType.Arc);
+        Call(panel, "SetInputType", panel.Params.Input[1].InstanceGuid, PanelInputType.Number);
         string saved = Save(panel);
         var loaded = new GH_Archive();
         Check(loaded.Deserialize_Xml(saved) && loaded.ExtractObject(restored, "Panel"), "A saved panel loads");
+        Check((PanelInputType)Call(restored, "InputType", Guid.Empty)! == PanelInputType.Arc &&
+            (PanelInputType)Call(restored, "InputType", restored.Params.Input[1].InstanceGuid)! == PanelInputType.Number,
+            "D and F retain independent casts across an archive round trip");
         var options = PropertyValue<PanelQueryOptions>(PropertyValue<object>(restored, "Session"), "Options");
         Check(options.PairedStatsByData && options.BranchStats && !options.GroupByPaired && options.StatKinds == (PanelStatKinds.Sum | PanelStatKinds.Max) &&
             options.Search == query.Search && options.SearchMode == query.SearchMode && options.TypeName == query.TypeName &&

@@ -105,7 +105,26 @@ namespace BetterGhPanel
                 rows.Add(new CanvasMenuRow(hint == name ? name : hint + " · " + name, name == options.TypeName,
                     ChangeQuery("Panel+ type filter", query => query.TypeName = name)));
             }
+            AddCastRows(rows, Guid.Empty);
             return rows;
+        }
+
+        private void AddCastRows(List<CanvasMenuRow> rows, Guid id)
+        {
+            var active = PanelOwner.InputType(id);
+            foreach (PanelInputType target in Enum.GetValues(typeof(PanelInputType)))
+            {
+                bool automatic = target == PanelInputType.Automatic;
+                rows.Add(new CanvasMenuRow(automatic ? "Cast off" : "Cast to " + target, target == active,
+                    CloseMenuAnd(canvas => PanelOwner.SetInputType(id, target)))
+                {
+                    Section = automatic,
+                    TooltipTitle = automatic ? "Keep input types" : "Cast to " + target,
+                    TooltipDescription = automatic ? "Use the original input data." : id == Guid.Empty
+                        ? "Convert D before filtering. Failed casts are marked invalid and send null items."
+                        : "Convert this column for display and filtering. Failed casts are marked invalid. F output stays original."
+                });
+            }
         }
 
         private List<CanvasMenuRow> SortMenuRows(PanelQueryOptions options)
@@ -136,6 +155,7 @@ namespace BetterGhPanel
             foreach (var choice in CanvasMenu.HeaderSortChoices)
                 rows.Add(new CanvasMenuRow(choice.Label, choice.Value == current,
                     CloseMenuAnd(canvas => PanelOwner.SetColumnSort(_headerSortColumn, choice.Value))) { Enabled = enabled });
+            AddCastRows(rows, id);
             return rows;
         }
 

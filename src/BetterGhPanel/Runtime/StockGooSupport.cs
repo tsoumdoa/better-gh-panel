@@ -33,6 +33,7 @@ namespace BetterGhPanel.Runtime
         private static readonly Entry[] Entries =
         {
             T(typeof(GH_GeometryGroup), "Group", StockTypeFacets.None),
+            T(typeof(Grasshopper.Rhinoceros.Model.ModelObject), "Model Object", StockTypeFacets.None),
             T(typeof(GH_Number), "Number", M),
             T(typeof(GH_Integer), "Integer", M),
             T(typeof(GH_String), "Text", M),

@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 using BetterGhPanel.Core;
+using BetterGhPanel.Runtime;
 using BetterGhPanel.UI;
 using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
@@ -834,6 +835,8 @@ namespace BetterGhPanel
             if (filters > 0) return filters == 1 ? "D: 1 filter" : "D: " + filters + " filters";
             if (result.RowPositions.Count != result.Snapshot.Rows.Count || result.Statistics.BranchCount != result.Snapshot.Branches.Count)
                 return "D: filtered";
+            var target = PanelOwner.InputType(Guid.Empty);
+            if (target != PanelInputType.Automatic && !PanelOwner.OutputsValues) return "D: " + target;
             return PanelOwner.HasTreeOperations || PanelOwner.UnitConversion != PanelUnitConversion.None || PanelOwner.RoundUpFactor > 0 || PanelOwner.Formula != null || PanelOwner.DecimalPlaces >= 0
                 ? "D: tools" : PanelOwner.OutputsValues ? "D: values" : "D = input";
         }
@@ -1792,7 +1795,7 @@ namespace BetterGhPanel
                         if (PanelOwner.OutputValues == PanelOutputValues.Items)
                             details += "\nD output branch: " + PanelItemOrder.Address(PanelOwner.Session.Result, hit.SourcePosition, true, PanelOwner.FlattenTree);
                     }
-                    e.Description = PanelTextPreview.ForTooltip(details);
+                    e.Description = PanelTextPreview.ForTooltip(details + RhinoReferenceProperties.Tooltip(row));
                     break;
                 }
             }
