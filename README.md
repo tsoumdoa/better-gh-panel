@@ -15,7 +15,7 @@ Created in [T3 Code](https://t3.codes).
 Panel+ is published on Yak as **`panel-plus`** (beta). In Rhino 8, run `PackageManager`, tick **Include pre-releases**, search for `panel-plus` and install. Or close Rhino and run:
 
 ```text
-yak install panel-plus 0.10.0-beta
+yak install panel-plus 0.11.0-beta
 ```
 
 If the earlier `better-gh-panel` package is installed, remove it first so the two copies don't both load. Find **Panel+** in **Params → Util** and connect a tree to **D**. Release notes for every version are on [GitHub Releases](https://github.com/tsoumdoa/better-gh-panel/releases).
@@ -28,7 +28,13 @@ If the earlier `better-gh-panel` package is installed, remove it first so the tw
 
 ## What's new
 
-**0.10.0-beta**
+**[`0.11.0-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.11.0-beta)**
+
+- Inspect a referenced Rhino object's name, state, colour and layer in the row tooltip. Filter by object or layer properties, including visibility and lock status.
+- Choose a cast for each input, such as **Number** or **Arc**. Hover over a failed cast to see why it failed. **Invalid only** isolates those rows, and the original Rhino references stay available.
+- Right-click rows and choose **Add to Rhino selection…** to select the original objects alongside your current selection. Unhiding objects, unlocking them, showing layers and unlocking layers are all optional. Layer changes can affect other objects and can be undone in Rhino.
+
+**[`0.10.0-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.10.0-beta)**
 
 - Choose **Σ → F stats · per D value** to total F by the labels in D. D sends the statistics and F sends the original partners on matching paths.
 - With Create set active and F paired, changing a statistic in Σ keeps the key and summarizes the other input. The menu names both inputs in each grouping option.
