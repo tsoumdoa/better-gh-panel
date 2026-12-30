@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0-beta
+
+- Choose any paired input for search, type and path filters, even with the table closed. Each filter can use a different input.
+- Choose **Condition · compare inputs** to combine comparisons. For example, `C1 > C2 AND F = "Wall"` keeps rows where C1 exceeds C2 and F says Wall.
+- **Create set** can group by any paired input. In **Σ**, choose the values and grouping key separately to sum C3 for each distinct C2 value, for example.
+
 ## 0.11.0-beta
 
 - Inspect a referenced Rhino object's name, state, colour and layer in the row tooltip. Filter by object or layer properties, including visibility and lock status.
