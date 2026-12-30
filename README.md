@@ -81,7 +81,8 @@ See [CHANGELOG](CHANGELOG.md) for earlier releases.
 Open **Types** on D or right-click a table header and choose **Cast to Number**, **Integer**, **Boolean**, **Text**, **Arc**, **Circle** or **Line**. Each input has its own setting. **Cast off** restores the original types. Casts save with the panel and support Undo and Reset all.
 
 - Number accepts numeric text such as `1.25e3`, integers and Booleans. Use a decimal point and omit thousands separators. Integer requires a whole 32-bit value. Boolean accepts True, False, 0 and 1. Text accepts text, numbers, Booleans, GUIDs and times.
-- **Cast to Arc** checks the curve's shape, including curves stored as NURBS. A circular arc exposes radius and angle. A bent polyline fails the cast. Circle requires a full circle and Line requires a straight curve.
+- **Cast to Arc** checks the curve's shape, including curves stored as NURBS. A circular arc exposes radius and angle. A bent polyline fails the cast. Circle requires a full circle and Line requires a straight curve. These shape checks use Rhino's strict `RhinoMath.ZeroTolerance`. Approximate curves can fail even within the model's absolute tolerance.
+- Null items stay null. Failed casts retain the source object's Rhino properties. For example, cast referenced curves to Arc and choose **Invalid only → Add to Rhino selection…** to locate the curves that failed.
 - Casts run before units, formulas and filters. D and S **Items** send converted data. A failed cast marks the row invalid, shows the reason on hover and sends a null item at that position. **Invalid only** shows the failures. Grasshopper reports the count and first failing address for each affected input. F and added columns use casts for inspection and filtering. F output keeps its original data.
 
 ### Search, filter and sort

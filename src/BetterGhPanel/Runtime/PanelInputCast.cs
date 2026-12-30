@@ -37,12 +37,12 @@ namespace BetterGhPanel.Runtime
                 for (int i = 0; i < input.Branches[b].Count; i++, position++)
                 {
                     var row = _original.Rows[position];
+                    if (row.IsNull) { branch.Add(null!); continue; }
                     IGH_Goo? result = null;
                     string? reason;
                     try
                     {
-                        if (row.IsNull) reason = "The input is null.";
-                        else if (!row.IsValid) reason = row.InvalidReason;
+                        if (!row.IsValid) reason = row.InvalidReason;
                         else result = ConvertItem(position, row, out reason);
                     }
                     catch (Exception) { reason = "The source could not be read safely."; }
@@ -67,13 +67,13 @@ namespace BetterGhPanel.Runtime
         {
             var source = _original.Rows[position];
             if (_errors.TryGetValue(position, out string? reason))
-                return new PanelRow(row.OriginalIndex, row.Path, source.TypeName, $"Cast failed · {source.TypeName} → {Target}",
+                row = new PanelRow(row.OriginalIndex, row.Path, source.TypeName, $"Cast failed · {source.TypeName} → {Target}",
                     null, PanelValidity.VerifiedInvalid, invalidReason: reason);
             if (!source.Properties.ContainsKey(PanelSearchMode.ObjectId)) return row;
             var properties = new Dictionary<PanelSearchMode, PanelPropertyValue?>();
             foreach (var pair in row.Properties) properties.Add(pair.Key, pair.Value);
             foreach (var pair in source.Properties)
-                if (pair.Key >= PanelSearchMode.ObjectId && pair.Key <= PanelSearchMode.LayerLocked) properties[pair.Key] = pair.Value;
+                if (PanelProperties.IsReference(pair.Key)) properties[pair.Key] = pair.Value;
             return new PanelRow(row.OriginalIndex, row.Path, row.TypeName, row.DisplayValue, row.NumericValue, row.Validity,
                 row.TypeIdentityAvailable, row.SearchCapabilities, row.IsNull, row.GeometryInfo, row.InvalidReason, row.StringValue,
                 row.GroupSummary, row.Components, properties, row.RawNumericValue, row.NumericSummary);
@@ -139,8 +139,8 @@ namespace BetterGhPanel.Runtime
                 var line = new Line(curve.PointAtStart, curve.PointAtEnd);
                 if (line.IsValid) return new GH_Line(line);
             }
-            reason = Target == PanelInputType.Arc ? "The curve is not a circular arc." :
-                Target == PanelInputType.Circle ? "The curve is not a full circle." : "The curve is not a straight line.";
+            string shape = Target == PanelInputType.Arc ? "a circular arc" : Target == PanelInputType.Circle ? "a full circle" : "a straight line";
+            reason = $"The curve does not match {shape} within Rhino's zero tolerance.";
             return null;
         }
     }

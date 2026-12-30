@@ -132,6 +132,13 @@ namespace BetterGhPanel.Runtime
                 staging.AllLayers.Add(layer);
                 var copy = staging.AllLayers.FindId(layer.Id);
                 if (copy == null || copy.ParentLayerId != layer.ParentLayerId || copy.Name != layer.Name) return false;
+                // File3dm remaps document table indices when the target tables
+                // are empty. Restore the original assignments before committing.
+                copy.LinetypeIndex = layer.LinetypeIndex;
+                copy.RenderMaterialIndex = layer.RenderMaterialIndex;
+                using var style = layer.GetCustomSectionStyle();
+                if (style != null) copy.SetCustomSectionStyle(style);
+                if (copy.LinetypeIndex != layer.LinetypeIndex || copy.RenderMaterialIndex != layer.RenderMaterialIndex) return false;
                 if (!copy.IsVisible) copy.IsVisible = true;
                 if (copy.IsLocked) copy.IsLocked = false;
                 if (!Current() || !target.Matches(doc) || !doc.Layers.Modify(copy, target.Layers[i], true)) return false;

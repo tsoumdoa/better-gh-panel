@@ -297,6 +297,20 @@ internal static class StandaloneCompatibilityChecks
         await numbers.Ready(() => numbers.Result.RowPositions.SequenceEqual(new[] { 2 }) && numbers.Output.Length == 1);
         Check(numbers.Component.Params.Output[3].VolatileData.AllData(false).Single() is GH_String { Value: "8" },
             "F compares cast numbers and still sends original text");
+
+        var bent = new GH_Curve(doc.Objects.AddCurve(Poly(), attributes));
+        Check(bent.LoadGeometry(doc), "the non-arc reference loads");
+        using var failures = await PanelFixture.Solve(assembly, bent, null!);
+        Call(failures.Component, "SetInputType", Guid.Empty, PanelInputType.Arc);
+        await failures.Ready(() => failures.Snapshot.Rows[0].Validity == PanelValidity.VerifiedInvalid);
+        Check(failures.Snapshot.Rows[1].IsNull && failures.Output.All(item => item == null) &&
+            failures.Component.RuntimeMessages(Grasshopper.Kernel.GH_RuntimeMessageLevel.Warning).Any(message => message.Contains("1 failed cast.")),
+            "null items remain null and do not contribute to cast warnings");
+        failures.Query(new PanelQueryOptions { OnlyInvalid = true, SearchMode = PanelSearchMode.LayerName, Search = "= Arches" });
+        await failures.Ready(() => failures.Result.RowPositions.SequenceEqual(new[] { 0 }));
+        var plan = Call(failures.Component, "PrepareReferenceSelection", failures.Snapshot, new[] { 0 }, null)!;
+        Call(plan, "Apply", Enum.Parse(assembly.GetType("BetterGhPanel.Runtime.ReferenceChanges", true)!, "None"));
+        Check(doc.Objects.FindId(bent.ReferenceID).IsSelected(false) > 0, "failed casts can be filtered by layer and selected in Rhino");
     }
 
     private static async Task SelectReferences(Assembly assembly)
@@ -305,6 +319,26 @@ internal static class StandaloneCompatibilityChecks
         var parent = doc.Layers.Add("Selection parent", System.Drawing.Color.Blue);
         using var child = new Rhino.DocObjects.Layer { Name = "Selection child", ParentLayerId = doc.Layers[parent].Id };
         int layer = doc.Layers.Add(child);
+        int line = doc.Linetypes.Add("Panel test dashed", new[] { 2.0, -1.0 });
+        using var section = new Rhino.DocObjects.SectionStyle { HatchScale = 12.5, HatchIndex = 0 };
+        var materials = new System.Collections.Generic.Dictionary<int, int>();
+        foreach (int index in new[] { parent, layer })
+        {
+            var styled = doc.Layers[index];
+            styled.LinetypeIndex = line;
+            styled.RenderMaterialIndex = doc.Materials.Add();
+            styled.SetCustomSectionStyle(section);
+            doc.Layers.Modify(styled, index, true);
+            materials[index] = doc.Layers[index].RenderMaterialIndex;
+        }
+        bool StylesIntact() => new[] { parent, layer }.All(index =>
+        {
+            var current = doc.Layers[index];
+            using var style = current.GetCustomSectionStyle();
+            return current.LinetypeIndex == line && current.RenderMaterialIndex == materials[index] &&
+                style?.HatchScale == section.HatchScale && style.HatchIndex == section.HatchIndex;
+        });
+        Check(line >= 0 && materials.Values.All(value => value >= 0) && StylesIntact(), "both layers have custom linetype and material assignments");
         using var attributes = new Rhino.DocObjects.ObjectAttributes { LayerIndex = layer };
         var existing = doc.Objects.AddPoint(Point3d.Origin);
         var ordinary = doc.Objects.AddCurve(Poly());
@@ -348,9 +382,11 @@ internal static class StandaloneCompatibilityChecks
             doc.Layers[parent].IsVisible && !doc.Layers[parent].IsLocked,
             "explicit changes reveal and select referenced objects across nested layers · " + result);
         await fixture.Replaced(snapshot);
+        Check(StylesIntact(), "revealing layers preserves linetype and material assignments");
         Check(doc.Layers[layer].GetUserString("Panel fixture") == "Keep" && doc.Layers[layer].ParentLayerId == doc.Layers[parent].Id,
             "showing a child preserves metadata and hierarchy");
         var undone = doc.Undo();
+        Check(StylesIntact(), "undoing the reveal preserves linetype and material assignments");
         Check(undone && doc.Objects.FindId(hidden).IsHidden && doc.Objects.FindId(locked).IsLocked &&
             !doc.Layers[parent].IsVisible && doc.Layers[parent].IsLocked, "one Rhino undo restores object and layer edits");
     }

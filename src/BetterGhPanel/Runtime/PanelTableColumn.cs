@@ -118,7 +118,8 @@ namespace BetterGhPanel.Runtime
             string value = PanelValuePresentation.FormatDisplay(row, conversion, decimals, geometry, roundUpFactor: factor, formula: Formula);
             if (!row.IsValid)
                 return value + "\n" + (string.IsNullOrWhiteSpace(row.InvalidReason)
-                    ? row.Validity == PanelValidity.VerifiedInvalid ? "Geometry or value is invalid." : "Validity could not be verified." : row.InvalidReason);
+                    ? row.Validity == PanelValidity.VerifiedInvalid ? "Geometry or value is invalid." : "Validity could not be verified." : row.InvalidReason) +
+                    RhinoReferenceProperties.Tooltip(row);
             return (geometry == null ? value : geometry.Description + "\n" + geometry.FormatDetails(conversion, decimals, factor) +
                 (Measuring(item) ? "\nCalculating measurement\u2026" : geometry.MeasurementUnavailable ? "\nMeasurement unavailable." : "")) +
                 RhinoReferenceProperties.Tooltip(row);

@@ -176,12 +176,6 @@ namespace BetterGhPanel.Runtime
                                 properties = stringValue != null ? PanelProperties.TextScalar : inspected.GetType() != typeof(GH_Boolean) ? null :
                                     display == "True" ? PanelProperties.BooleanTrue : PanelProperties.BooleanFalse;
                             else properties = PanelPropertyCapture.Scalar(inspected, geometryUnits);
-                            if (reference != null)
-                            {
-                                properties = reference.Merge(properties);
-                                references.Add(new CaptureGraphWitness(reference));
-                                if (inspected.GetType() == typeof(Grasshopper.Rhinoceros.Model.ModelObject)) display = reference.Summary;
-                            }
                             if (groupSummary != null) properties = new PanelProperties.Frozen(new Dictionary<PanelSearchMode, PanelPropertyValue?>
                             {
                                 [PanelSearchMode.GroupName] = PanelPropertyValue.String(groupSummary.Name),
@@ -193,6 +187,12 @@ namespace BetterGhPanel.Runtime
                             bool supported = capturedGeometry != null && hasReference && directLeaf.HasValue && directLeaf.Value.Trusted;
                             if (geometry?.CanMeasure == true && !supported) geometry = geometry.WithUnavailableMeasurement();
                             if (capturedGeometry is TextDot || capturedGeometry is TextEntity || capturedGeometry is Leader) stringValue = geometry?.Description;
+                        }
+                        if (reference != null)
+                        {
+                            properties = reference.Merge(properties);
+                            references.Add(new CaptureGraphWitness(reference));
+                            if (item?.GetType() == typeof(Grasshopper.Rhinoceros.Model.ModelObject)) display = reference.Summary;
                         }
                         capabilities = Capabilities(inspected, validity, capturedGeometry, geometry) | (components == null ? PanelSearchCapabilities.None : PanelSearchCapabilities.Components);
                         if (geometry != null || components != null) display = null;

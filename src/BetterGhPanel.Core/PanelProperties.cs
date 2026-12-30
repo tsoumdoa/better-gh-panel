@@ -78,6 +78,7 @@ namespace BetterGhPanel.Core
             return new Frozen(copy);
         }
         public static bool IsProperty(PanelSearchMode mode) => mode >= PanelSearchMode.Radius && Enum.IsDefined(typeof(PanelSearchMode), mode);
+        internal static bool IsReference(PanelSearchMode mode) => mode >= PanelSearchMode.ObjectId && mode <= PanelSearchMode.LayerLocked;
         public static bool IsMetadata(PanelSearchMode mode) => mode == PanelSearchMode.DataType || mode == PanelSearchMode.Validity || mode == PanelSearchMode.BranchPath || mode == PanelSearchMode.ItemIndex;
         public static PanelPropertyKind Kind(PanelSearchMode mode) => mode switch
         {
@@ -140,6 +141,9 @@ namespace BetterGhPanel.Core
                 _ => null
             };
             if (IsMetadata(mode)) return true;
+            // Document attributes belong to the reference, even when the
+            // geometric value is invalid or a requested cast failed.
+            if (IsReference(mode)) return row.Properties.TryGetValue(mode, out value);
             if (!row.IsValid || row.IsNull) return false;
             if (ReferenceEquals(row.Properties, TextScalar) && row.StringValue is string text &&
                 (mode == PanelSearchMode.TextValue || mode == PanelSearchMode.CharacterCount))
