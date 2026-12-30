@@ -1268,11 +1268,10 @@ namespace BetterGhPanel
                 int index = _rowMenuBounds.Contains(point) ? RowMenuIndex(point) : -1;
                 // Capture identity before closing releases the menu choices.
                 PanelRowAction? action = index >= 0 && index < _rowMenuActions.Length ? _rowMenuActions[index].Action : (PanelRowAction?)null;
-                string? disabled = index >= 0 && index < _rowMenuActions.Length ? _rowMenuActions[index].DisabledReason : null;
-                if (disabled != null) return GH_ObjectResponse.Handled; // Greyed-out actions keep the menu open.
+                if (action.HasValue && !_rowMenuActions[index].Enabled) return GH_ObjectResponse.Handled;
                 if (action.HasValue && HandleReferenceAction(action.Value, menuResult, sender))
                 {
-                    SuppressTrailingDoubleClick();
+                    if (ReferenceToggle(action.Value) == ReferenceChanges.None) SuppressTrailingDoubleClick();
                     sender.Invalidate();
                     return GH_ObjectResponse.Handled;
                 }
@@ -1734,7 +1733,7 @@ namespace BetterGhPanel
                         if (summaryColumn >= 0 && summaryColumn < PanelOwner.TableColumns.Count)
                         {
                             var column = PanelOwner.TableColumns[summaryColumn];
-                            if (column.HasGeometry)
+                            if (column.HasTooltipDetails)
                             {
                                 e.Title = PanelOwner.TableHeaderTitle(summaryColumn + 1);
                                 e.Text = ColumnBranchCell(hit.Path, summaryColumn);
@@ -1762,7 +1761,8 @@ namespace BetterGhPanel
                         {
                             var memberDetails = column.CellItems(PanelOwner.Session.Result, hit.SourcePosition)
                                 .Select(item => column.ItemTooltip(item, PanelOwner.UnitConversion, PanelOwner.DecimalPlaces, PanelOwner.RoundUpFactor));
-                            if (cell != null && (!cell.IsValid || cell.GeometryInfo != null) || column.HasGeometry && PanelOwner.Session.Result.DisplaySet != null)
+                            if (cell != null && (!cell.IsValid || cell.GeometryInfo != null || cell.Properties.ContainsKey(PanelSearchMode.ObjectId)) ||
+                                column.HasTooltipDetails && PanelOwner.Session.Result.DisplaySet != null)
                                 cellDetails = string.Join("\n\n", memberDetails);
                         }
                         e.Description = PanelTextPreview.ForTooltip(cellDetails);

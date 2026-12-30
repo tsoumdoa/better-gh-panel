@@ -27,6 +27,7 @@ namespace BetterGhPanel.Runtime
         internal CapturedMeasurementSource?[] Measurements { get; private set; } = Array.Empty<CapturedMeasurementSource?>();
         internal CaptureGraphWitness[] Graphs { get; private set; } = Array.Empty<CaptureGraphWitness>();
         internal bool HasGeometry { get; private set; }
+        internal bool HasTooltipDetails => HasGeometry || Snapshot?.SupportsSearchMode(PanelSearchMode.ObjectId) == true;
         internal GeometryMeasurementQueue<PanelSnapshot, PanelGeometryInfo>? Geometry;
         private PanelGeometryInfo? _headerMetric;
         internal bool HomogeneousMetric => _headerMetric != null && _headerMetric.MetricLabel.Length > 0;

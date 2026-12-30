@@ -280,6 +280,36 @@ internal static class StandaloneCompatibilityChecks
         Call(fixture.Component, "RefreshReferences", doc, null);
         await fixture.Ready(() => fixture.Snapshot.Rows[0].Properties[PanelSearchMode.LayerName]!.Text == "Arches");
 
+        using var unnamed = new Rhino.DocObjects.ObjectAttributes { LayerIndex = layer };
+        var pointId = doc.Objects.AddPoint(Point3d.Origin, unnamed);
+        using var table = await PanelFixture.Solve(assembly, new GH_Integer(1));
+        var paired = (Grasshopper.Kernel.Parameters.Param_GenericObject)table.Component.Params.Input[1];
+        paired.PersistentData.Append(new Grasshopper.Rhinoceros.Model.ModelObject(pointId), new Grasshopper.Kernel.Data.GH_Path(0));
+        paired.ExpireSolution(false);
+        table.Solve();
+        await table.Ready(() => table.Component.Params.Output[3].VolatileData.DataCount == 1);
+        Call(table.Component, "SetPanelSplit", true);
+        await table.Ready(() => PropertyValue<bool>(table.Component, "TableSummariesCurrent"));
+        var column = PropertyValue<System.Collections.IList>(table.Component, "TableColumns")[0]!;
+        var tooltip = (string)Call(column, "ItemTooltip", 0, PanelUnitConversion.None, -1, 0d)!;
+        Check(PropertyValue<bool>(column, "HasTooltipDetails") && tooltip.Contains("Object: Point (Normal)") && tooltip.Contains("Layer: Arches"),
+            "a paired Model Object without a name or measurement has object and layer tooltip details");
+
+        static GH_Curve Collinear(params double[] x) => new GH_Curve(new PolylineCurve(x.Select(t => new Point3d(t, 0, 0))));
+        using var shapes = await PanelFixture.Solve(assembly, Collinear(0, 10, 0), Collinear(0, 10, 2), Collinear(0, 8, 2, 10),
+            new GH_Arc(arc), new GH_Arc(new Arc(new Circle(5), 2 * Math.PI)),
+            new GH_Curve(Collinear(0, 8, 2, 10).Value.ToNurbsCurve()), Collinear(0, 2, 10));
+        Call(shapes.Component, "SetInputType", Guid.Empty, PanelInputType.Line);
+        await shapes.Ready(() => shapes.Output.LastOrDefault() is GH_Line);
+        Check(shapes.Output.Take(3).All(value => value == null) &&
+            shapes.Snapshot.Rows.Take(3).All(row => row.Validity == PanelValidity.VerifiedInvalid) &&
+            shapes.Output[5] == null && shapes.Output[6] is GH_Line straight && Near(straight.Value.Length, 10),
+            "line casts reject closed and backtracking paths while accepting straight polylines");
+        Call(shapes.Component, "SetInputType", Guid.Empty, PanelInputType.Circle);
+        await shapes.Ready(() => shapes.Output[4] is GH_Circle);
+        Check(shapes.Output[3] == null && shapes.Snapshot.Rows[3].InvalidReason.Contains("full circle"),
+            "circle casts explain why a partial arc fails");
+
         using var numbers = await PanelFixture.Solve(assembly, new GH_String(" 1.25e3 "), new GH_String("1,25"), new GH_String("NaN"), new GH_Integer(3));
         Call(numbers.Component, "SetInputType", Guid.Empty, PanelInputType.Number);
         numbers.Units(PanelUnitConversion.MillimetersToMeters);

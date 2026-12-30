@@ -13,7 +13,7 @@ namespace BetterGhPanel.Core
         internal string Description { get; }
         // Unavailable actions stay visible, greyed out, so the menu keeps a stable shape.
         internal string? DisabledReason { get; }
-        internal bool Enabled => DisabledReason == null;
+        internal bool Enabled => Action != PanelRowAction.Information && DisabledReason == null;
     }
 
     // The choice carries its identity, so changing menu order cannot change its action or tooltip.
@@ -45,8 +45,11 @@ namespace BetterGhPanel.Core
 
         // The row menu opens below the click and may extend beyond the panel. Near
         // the bottom of the viewport it opens above the click, so every action stays reachable.
-        internal static float MenuTop(float anchorY, float height, float viewportTop, float viewportBottom) =>
-            anchorY + height <= viewportBottom - 4 ? anchorY : Math.Max(viewportTop + 4, anchorY - height);
+        internal static float MenuTop(float anchorY, float height, float viewportTop, float viewportBottom, bool replacePage = false)
+        {
+            if (replacePage) return Math.Max(viewportTop + 4, Math.Min(anchorY, viewportBottom - height - 4));
+            return anchorY + height <= viewportBottom - 4 ? anchorY : Math.Max(viewportTop + 4, anchorY - height);
+        }
 
         // A menu taller than the viewport scrolls between its top and bottom edges.
         internal static float ScrollMenu(float top, float shift, float height, float viewportTop, float viewportBottom) =>

@@ -119,7 +119,7 @@ namespace BetterGhPanel
             if (pairedPresent)
             {
                 var column = new PanelTableColumn(Params.Input[1], paired, pairedTree, pairedError, livePairedTree);
-                column.Target = InputType(column.Input.InstanceGuid);
+                column.Target = InputTypeFor(column.Input);
                 if (column.Target != PanelInputType.Automatic || PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || KeepPairedPresentation(Session.Options)) column.Capture(units);
                 if (_columnFormulas.TryGetValue(column.Input.InstanceGuid, out var formula)) column.Formula = formula;
                 columns.Add(column);
@@ -132,7 +132,7 @@ namespace BetterGhPanel
                 var tree = PanelTreeOperations.CopyStructure(live);
                 var map = PanelOutputOperations.Pair(inputTree, tree, sources, TrimDepth, SimplifyTree, FlattenTree, ReverseTree, out var error, CleanTree);
                 var column = new PanelTableColumn(Params.Input[index], map, tree, error, live);
-                column.Target = InputType(column.Input.InstanceGuid);
+                column.Target = InputTypeFor(column.Input);
                 if (column.Target != PanelInputType.Automatic || PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid) column.Capture(units);
                 if (_columnFormulas.TryGetValue(column.Input.InstanceGuid, out var formula)) column.Formula = formula;
                 columns.Add(column);

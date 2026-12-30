@@ -82,7 +82,7 @@ namespace BetterGhPanel
                     Text(g, label.Substring(pathStart + 2), mono, Muted, new RectangleF(bounds.X + 80, bounds.Y, bounds.Width - 88, bounds.Height), right);
                     label = label.Substring(0, pathStart);
                 }
-                Text(g, label, font, actions[i].Enabled ? Ink : PanelTheme.Disabled,
+                Text(g, label, font, actions[i].Action == PanelRowAction.Information ? Muted : actions[i].Enabled ? Ink : PanelTheme.Disabled,
                     new RectangleF(bounds.X + 8, bounds.Y, pathStart >= 0 ? 72 : bounds.Width - 16, bounds.Height), trim);
                 // Partial invalidations must not activate a row that has not
                 // actually been painted at its new position.
@@ -226,7 +226,7 @@ namespace BetterGhPanel
             return GH_ObjectResponse.Handled;
         }
 
-        private void ShowRowMenu(GH_Canvas canvas, PanelQueryResult result, CanvasRowAction[] actions, PointF anchor)
+        private void ShowRowMenu(GH_Canvas canvas, PanelQueryResult result, CanvasRowAction[] actions, PointF anchor, bool replacePage = false)
         {
             _menu.Close();
             CloseRowMenu();
@@ -239,7 +239,7 @@ namespace BetterGhPanel
             float height = actions.Sum(action => action.Action == PanelRowAction.Separator ? 5 : CanvasRowActions.RowHeight);
             var viewport = canvas.Viewport.VisibleRegion;
             _rowMenuBounds = new RectangleF(Math.Max(_layout.Panel.Left + 14, Math.Min(anchor.X, _layout.Panel.Right - width - 14)),
-                CanvasRowActions.MenuTop(anchor.Y, height, viewport.Top, viewport.Bottom), width, height);
+                CanvasRowActions.MenuTop(anchor.Y, height, viewport.Top, viewport.Bottom, replacePage), width, height);
             RouteMenuInput(canvas);
         }
 
@@ -262,13 +262,13 @@ namespace BetterGhPanel
                 new CanvasRowAction(action, ((_referenceChanges & ReferenceToggle(action)) == 0 ? "☐  " : "☑  ") + label, hint);
             return new[]
             {
-                new CanvasRowAction(PanelRowAction.Cancel, $"{plan.Count} referenced object{(plan.Count == 1 ? "" : "s")} · {ready} ready", "", "Each Rhino object counts once."),
+                new CanvasRowAction(PanelRowAction.Information, $"{plan.Count} referenced object{(plan.Count == 1 ? "" : "s")} · {ready} ready", "Each Rhino object counts once."),
                 new CanvasRowAction(PanelRowAction.Separator, "", ""),
                 Toggle(PanelRowAction.UnhideObjects, "Unhide objects", "Show hidden referenced objects before selecting them."),
                 Toggle(PanelRowAction.UnlockObjects, "Unlock objects", "Unlock locked referenced objects before selecting them."),
                 Toggle(PanelRowAction.ShowLayers, "Show layers and parents", layers),
                 Toggle(PanelRowAction.UnlockLayers, "Unlock layers and parents", layers),
-                new CanvasRowAction(PanelRowAction.Cancel, layers, "", "Rhino Undo restores layer and object edits."),
+                new CanvasRowAction(PanelRowAction.Information, layers, "Rhino Undo restores layer and object edits."),
                 new CanvasRowAction(PanelRowAction.Separator, "", ""),
                 new CanvasRowAction(PanelRowAction.AddReferences, "Add to Rhino selection", "Keep the existing selection. Skip blocked objects. Undo edits in Rhino.",
                     ready == 0 ? "Choose how to reveal or unlock the blocked objects." : null),
@@ -288,7 +288,7 @@ namespace BetterGhPanel
                     return true;
                 }
                 _referenceChanges = ReferenceChanges.None;
-                ShowRowMenu(canvas, result, ReferenceRows(plan), _rowMenuBounds.Location);
+                ShowRowMenu(canvas, result, ReferenceRows(plan), _rowMenuBounds.Location, replacePage: true);
                 _referencePlan = plan;
                 return true;
             }
@@ -298,7 +298,10 @@ namespace BetterGhPanel
             {
                 _referenceChanges ^= toggle;
                 _rowMenuPendingActions = ReferenceRows(_referencePlan);
-                _rowMenuPainted = false;
+                // Checkbox targets stay in place. Require a fresh paint before committing changes.
+                for (int i = 0; i < _rowMenuActions.Length; i++)
+                    if (_rowMenuActions[i].Action == PanelRowAction.AddReferences)
+                        _rowMenuActions[i] = new CanvasRowAction(PanelRowAction.Unpainted, "", "");
                 return true;
             }
             var active = _referencePlan;
@@ -423,7 +426,7 @@ namespace BetterGhPanel
                 var action = _rowMenuActions[index];
                 e.Title = action.Label;
                 e.Text = System.FormattableString.Invariant($"{_selection.Count:N0} selected");
-                e.Description = PanelTextPreview.ForTooltip(action.Enabled ? action.Description : "Unavailable: " + action.DisabledReason);
+                e.Description = PanelTextPreview.ForTooltip(action.DisabledReason == null ? action.Description : "Unavailable: " + action.DisabledReason);
             }
         }
     }

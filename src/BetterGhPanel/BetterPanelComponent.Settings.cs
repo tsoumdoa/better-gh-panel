@@ -179,17 +179,24 @@ namespace BetterGhPanel
         internal PanelFormula? PresentedFormula => FormulaEditing ? _formulaPreview : Formula;
 
         private readonly Dictionary<Guid, PanelFormula> _columnFormulas = new Dictionary<Guid, PanelFormula>();
-        private readonly Dictionary<Guid, PanelInputType> _inputTypes = new Dictionary<Guid, PanelInputType>();
+        // Grasshopper regenerates parameter IDs after reading a pasted component.
+        private readonly Dictionary<IGH_Param, PanelInputType> _inputTypes = new Dictionary<IGH_Param, PanelInputType>(ReferenceComparer.Instance);
 
-        internal PanelInputType InputType(Guid id) => _inputTypes.TryGetValue(id, out var type) ? type : PanelInputType.Automatic;
+        private IGH_Param? CastInput(Guid id) => id == Guid.Empty ? Params.Input.FirstOrDefault() :
+            Params.Input.FirstOrDefault(input => input.InstanceGuid == id && IsTableDataInput(input));
+
+        private PanelInputType InputTypeFor(IGH_Param? input) =>
+            input != null && _inputTypes.TryGetValue(input, out var type) ? type : PanelInputType.Automatic;
+
+        internal PanelInputType InputType(Guid id) => InputTypeFor(CastInput(id));
 
         internal void SetInputType(Guid id, PanelInputType target)
         {
-            if (!Enum.IsDefined(typeof(PanelInputType), target) || InputType(id) == target ||
-                id != Guid.Empty && !Params.Input.Any(input => input.InstanceGuid == id && IsTableDataInput(input))) return;
+            var input = CastInput(id);
+            if (input == null || !Enum.IsDefined(typeof(PanelInputType), target) || InputTypeFor(input) == target) return;
             RecordUndoEvent("Panel+ input type");
-            if (target == PanelInputType.Automatic) _inputTypes.Remove(id);
-            else _inputTypes[id] = target;
+            if (target == PanelInputType.Automatic) _inputTypes.Remove(input);
+            else _inputTypes[input] = target;
             CancelPendingCopy();
             _tableFitPending = true;
             OnPingDocument()?.Modified();
@@ -516,7 +523,7 @@ namespace BetterGhPanel
             bool present = InputPresent(input);
             bool sorted = Session.Options.SortColumn == input.InstanceGuid;
             _columnFormulas.Remove(input.InstanceGuid);
-            _inputTypes.Remove(input.InstanceGuid);
+            _inputTypes.Remove(input);
             ColumnWidths.Remove(input.InstanceGuid); _columnInputIndices.Clear();
             if (sorted)
             {
@@ -730,9 +737,10 @@ namespace BetterGhPanel
             writer.SetString("PanelFormula", Formula?.Text ?? "");
             for (int index = 0; index < Params.Input.Count; index++)
             {
-                var id = index == 0 ? Guid.Empty : Params.Input[index].InstanceGuid;
-                if (_inputTypes.TryGetValue(id, out var target)) writer.SetInt32("PanelInputType" + index, (int)target);
+                var input = Params.Input[index];
+                if (_inputTypes.TryGetValue(input, out var target)) writer.SetInt32("PanelInputType" + index, (int)target);
                 if (index == 0) continue;
+                var id = input.InstanceGuid;
                 if (_columnFormulas.TryGetValue(id, out var setting))
                     writer.SetString("PanelColumnFormula" + index, setting.Text);
                 if (options.SearchColumn == id) writer.SetInt32("PanelSearchInputIndex", index);
@@ -908,7 +916,7 @@ namespace BetterGhPanel
                 var input = Params.Input[index];
                 if (IsHeaderInput(input)) continue;
                 var target = ReadEnum(reader, "PanelInputType" + index, PanelInputType.Automatic);
-                if (target != PanelInputType.Automatic) _inputTypes[index == 0 ? Guid.Empty : input.InstanceGuid] = target;
+                if (target != PanelInputType.Automatic) _inputTypes[input] = target;
                 string expression = "";
                 if (index > 0 && reader.TryGetString("PanelColumnFormula" + index, ref expression) &&
                     PanelFormula.TryCompile(expression, out var parsed, out _) && PanelFormula.NormalizeSetting(parsed) is PanelFormula setting)

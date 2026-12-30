@@ -127,8 +127,13 @@ namespace BetterGhPanel.Runtime
                 Target == PanelInputType.Circle && type == typeof(GH_Circle) ||
                 Target == PanelInputType.Line && type == typeof(GH_Line)) return item;
             if (Target == PanelInputType.Arc && type == typeof(GH_Circle)) return new GH_Arc(new Arc(((GH_Circle)item).Value, Math.PI * 2));
-            if (Target == PanelInputType.Circle && type == typeof(GH_Arc) && ((GH_Arc)item).Value.IsCircle)
-                return new GH_Circle(new Circle(((GH_Arc)item).Value));
+            if (Target == PanelInputType.Circle && type == typeof(GH_Arc))
+            {
+                var source = ((GH_Arc)item).Value;
+                if (source.IsCircle) return new GH_Circle(new Circle(source));
+                reason = "The arc is not a full circle.";
+                return null;
+            }
             Curve? curve = type == typeof(GH_Curve) ? _measurements[position]?.Geometry as Curve :
                 type == typeof(Grasshopper.Rhinoceros.Model.ModelObject) ? RhinoReferenceProperties.ModelCurve(row) : null;
             if (curve == null || !SafeGooInspection.MeasurementSourceCanRead(curve)) return null;

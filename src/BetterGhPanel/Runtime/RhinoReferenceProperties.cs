@@ -100,7 +100,9 @@ namespace BetterGhPanel.Runtime
         {
             if (!row.Properties.TryGetValue(PanelSearchMode.ObjectState, out var state)) return "";
             string Text(PanelSearchMode key) => row.Properties[key]!.Text;
-            return "\nObject: " + Text(PanelSearchMode.ObjectName) + " (" + state!.Text + ") · " + Text(PanelSearchMode.ObjectColour) +
+            string name = Text(PanelSearchMode.ObjectName);
+            if (string.IsNullOrWhiteSpace(name)) name = Text(PanelSearchMode.ObjectType);
+            return "\nObject: " + name + " (" + state!.Text + ") · " + Text(PanelSearchMode.ObjectColour) +
                 "\nLayer: " + Text(PanelSearchMode.LayerPath) + " · " + Text(PanelSearchMode.LayerColour) +
                 (row.Properties[PanelSearchMode.LayerVisible]!.Number == 0 ? " · hidden" : "") +
                 (row.Properties[PanelSearchMode.LayerLocked]!.Number != 0 ? " · locked" : "");

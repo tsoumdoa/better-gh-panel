@@ -4,6 +4,6 @@ namespace BetterGhPanel.Core
     {
         FrameSelection, CopyValues, CopyGeometry, BakeGeometry, SelectIndices, CopyAddresses, CopyTable, CopyPaths,
         CopyPath, CopyPathBare, ShowBranch, Separator, Unpainted, ReferenceOptions, UnhideObjects, UnlockObjects,
-        ShowLayers, UnlockLayers, AddReferences, Cancel
+        ShowLayers, UnlockLayers, AddReferences, Cancel, Information
     }
 }

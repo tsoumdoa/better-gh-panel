@@ -232,8 +232,10 @@ internal static class CaptureSafetyChecks
             return archive.Serialize_Xml();
         }
         Call(panel, "SetStatsGrouping", true, PanelStatKinds.Sum | PanelStatKinds.Max, false, true);
+        Call(panel, "AddColumn");
         Call(panel, "SetInputType", Guid.Empty, PanelInputType.Arc);
         Call(panel, "SetInputType", panel.Params.Input[1].InstanceGuid, PanelInputType.Number);
+        Call(panel, "SetInputType", panel.Params.Input[2].InstanceGuid, PanelInputType.Line);
         string saved = Save(panel);
         var loaded = new GH_Archive();
         Check(loaded.Deserialize_Xml(saved) && loaded.ExtractObject(restored, "Panel"), "A saved panel loads");
@@ -246,5 +248,11 @@ internal static class CaptureSafetyChecks
             options.BranchPath == query.BranchPath && options.BranchPrefix && options.OnlyInvalid && options.SortMode == query.SortMode &&
             options.DecimalPlaces == 3 && PropertyValue<PanelUnitConversion>(restored, "UnitConversion") == PanelUnitConversion.MillimetersToMeters &&
             Save(restored) == saved, "A loaded panel has the same filters and units and saves the same file again");
+        // Pasting a component gives its parameters fresh IDs after deserialization.
+        foreach (var input in restored.Params.Input) input.NewInstanceGuid();
+        Check((PanelInputType)Call(restored, "InputType", Guid.Empty)! == PanelInputType.Arc &&
+            (PanelInputType)Call(restored, "InputType", restored.Params.Input[1].InstanceGuid)! == PanelInputType.Number &&
+            (PanelInputType)Call(restored, "InputType", restored.Params.Input[2].InstanceGuid)! == PanelInputType.Line,
+            "D, F and C keep their casts when pasted with new parameter IDs");
     }
 }
