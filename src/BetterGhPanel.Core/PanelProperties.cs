@@ -78,9 +78,13 @@ namespace BetterGhPanel.Core
             return new Frozen(copy);
         }
         public static bool IsProperty(PanelSearchMode mode) => mode >= PanelSearchMode.Radius && Enum.IsDefined(typeof(PanelSearchMode), mode);
+        internal static bool IsReference(PanelSearchMode mode) => mode >= PanelSearchMode.ObjectId && mode <= PanelSearchMode.LayerLocked;
         public static bool IsMetadata(PanelSearchMode mode) => mode == PanelSearchMode.DataType || mode == PanelSearchMode.Validity || mode == PanelSearchMode.BranchPath || mode == PanelSearchMode.ItemIndex;
         public static PanelPropertyKind Kind(PanelSearchMode mode) => mode switch
         {
+            PanelSearchMode.ObjectHidden or PanelSearchMode.ObjectLocked or PanelSearchMode.LayerVisible or PanelSearchMode.LayerLocked => PanelPropertyKind.Boolean,
+            PanelSearchMode.ObjectId or PanelSearchMode.ObjectName or PanelSearchMode.ObjectType or PanelSearchMode.ObjectState or
+                PanelSearchMode.ObjectColour or PanelSearchMode.LayerName or PanelSearchMode.LayerPath or PanelSearchMode.LayerId or PanelSearchMode.LayerColour => PanelPropertyKind.Text,
             PanelSearchMode.Closed or PanelSearchMode.Solid or PanelSearchMode.Planar or PanelSearchMode.Trimmed or PanelSearchMode.BooleanValue or PanelSearchMode.ProjectionLocked => PanelPropertyKind.Boolean,
             PanelSearchMode.Shape or PanelSearchMode.GroupName or PanelSearchMode.ColourName or PanelSearchMode.TextValue or PanelSearchMode.GuidValue or
                 PanelSearchMode.DataType or PanelSearchMode.Validity or PanelSearchMode.BranchPath or PanelSearchMode.FontFace or
@@ -90,6 +94,13 @@ namespace BetterGhPanel.Core
         };
         public static string Label(PanelSearchMode mode) => mode switch
         {
+            PanelSearchMode.ObjectId => "Object · ID", PanelSearchMode.ObjectName => "Object · name",
+            PanelSearchMode.ObjectType => "Object · type", PanelSearchMode.ObjectState => "Object · state",
+            PanelSearchMode.ObjectHidden => "Object · hidden", PanelSearchMode.ObjectLocked => "Object · locked",
+            PanelSearchMode.ObjectColour => "Object · colour", PanelSearchMode.LayerName => "Layer · name",
+            PanelSearchMode.LayerPath => "Layer · full path", PanelSearchMode.LayerId => "Layer · ID",
+            PanelSearchMode.LayerIndex => "Layer · index", PanelSearchMode.LayerColour => "Layer · colour",
+            PanelSearchMode.LayerVisible => "Layer · visible", PanelSearchMode.LayerLocked => "Layer · locked",
             PanelSearchMode.Radius => "Radius", PanelSearchMode.Degree => "Degree", PanelSearchMode.Closed => "Closed",
             PanelSearchMode.Solid => "Solid", PanelSearchMode.Planar => "Planar", PanelSearchMode.Shape => "Shape",
             PanelSearchMode.VertexCount => "Vertex count", PanelSearchMode.EdgeCount => "Edge count", PanelSearchMode.FaceCount => "Face count",
@@ -130,6 +141,9 @@ namespace BetterGhPanel.Core
                 _ => null
             };
             if (IsMetadata(mode)) return true;
+            // Document attributes belong to the reference, even when the
+            // geometric value is invalid or a requested cast failed.
+            if (IsReference(mode)) return row.Properties.TryGetValue(mode, out value);
             if (!row.IsValid || row.IsNull) return false;
             if (ReferenceEquals(row.Properties, TextScalar) && row.StringValue is string text &&
                 (mode == PanelSearchMode.TextValue || mode == PanelSearchMode.CharacterCount))

@@ -74,8 +74,10 @@ namespace BetterGhPanel.Runtime
         private readonly List<Node> _nodes = new List<Node>();
         private readonly IGH_Goo?[]? _managedHolders;
         private readonly CapturedManagedValue[]? _managedCopies;
+        internal RhinoReferenceProperties? ReferenceProperties { get; }
 
         private CaptureGraphWitness() { }
+        internal CaptureGraphWitness(RhinoReferenceProperties reference) { ReferenceProperties = reference; }
         private CaptureGraphWitness(IGH_Goo?[] holders, CapturedManagedValue[] copies)
         { _managedHolders = holders; _managedCopies = copies; }
 
@@ -324,6 +326,7 @@ namespace BetterGhPanel.Runtime
         {
             try
             {
+                if (ReferenceProperties != null) return ReferenceProperties.IsCurrent();
                 if (_managedCopies != null)
                 {
                     if (_managedHolders == null || _managedHolders.Length != _managedCopies.Length) return false;

@@ -42,13 +42,13 @@ namespace BetterGhPanel.Runtime
         internal static PanelSnapshot CaptureForMeasurements(GH_Structure<IGH_Goo> tree, out IGH_Goo?[] sourceItems,
             out CapturedMeasurementSource?[] measurementSources, out CaptureGraphWitness[] graphWitnesses,
             PanelUnitConversion conversion, string geometryUnits, IReadOnlyList<PanelSourceAddress>? sourceAddresses,
-            CapturedScalar[]? scalars, CapturedInputSeed? seed)
-            => CaptureCore(tree, out sourceItems, out measurementSources, out graphWitnesses, conversion, geometryUnits, sourceAddresses, scalars, seed);
+            CapturedScalar[]? scalars, CapturedInputSeed? seed, PanelInputCast? cast = null)
+            => CaptureCore(tree, out sourceItems, out measurementSources, out graphWitnesses, conversion, geometryUnits, sourceAddresses, scalars, seed, cast);
 
         private static PanelSnapshot CaptureCore(GH_Structure<IGH_Goo> tree, out IGH_Goo?[] sourceItems,
             out CapturedMeasurementSource?[] measurementSources, out CaptureGraphWitness[] graphWitnesses,
             PanelUnitConversion conversion, string geometryUnits, IReadOnlyList<PanelSourceAddress>? sourceAddresses,
-            CapturedScalar[]? scalars, CapturedInputSeed? seed)
+            CapturedScalar[]? scalars, CapturedInputSeed? seed, PanelInputCast? cast = null)
         {
             scalars ??= CapturedScalar.Capture(tree);
             if (scalars.Length != tree.DataCount) throw new ArgumentException("Captured scalar count does not match the tree.");
@@ -64,6 +64,7 @@ namespace BetterGhPanel.Runtime
             var source = new List<IGH_Goo?>(tree.DataCount);
             var geometrySources = new List<CapturedMeasurementSource?>(tree.DataCount);
             var graphs = new List<(int position, CaptureGraphWitness witness)>();
+            var references = new List<CaptureGraphWitness>();
             var budget = new SafeGooInspection.InspectionBudget();
             // A summary is immutable for this capture generation and is shared by every
             // reference to its group, so a repeated group holds one formatted text.
@@ -116,6 +117,7 @@ namespace BetterGhPanel.Runtime
                         }
                         var scalar = scalars[position];
                         var managed = seed.Managed != null ? seed.Managed[position] : default;
+                        var reference = scalar.Available ? null : RhinoReferenceProperties.Capture(item, directLeaf?.Reference ?? managed.Reference);
                         IGH_Goo? inspected = managed.Available ? managed.Copy : item;
                         if (scalar.Available)
                         {
@@ -146,6 +148,8 @@ namespace BetterGhPanel.Runtime
                             if (validity == PanelValidity.VerifiedInvalid) reason = "The value is invalid.";
                             else if (validity == PanelValidity.Unverified) reason = "Validity could not be safely verified.";
                         }
+                        else if (item?.GetType() == typeof(Grasshopper.Rhinoceros.Model.ModelObject) && reference != null)
+                            validity = PanelValidity.VerifiedValid;
                         else validity = graphComplete ? SafeGooInspection.Validity(item, budget, out reason, out capturedGeometry, graph, directLeaf) : PanelValidity.Unverified;
                         if (!graphComplete) reason = "Validity could not be safely verified (capture graph limit).";
                         // A valid point or vector gets its text from its components when first read.
@@ -183,6 +187,12 @@ namespace BetterGhPanel.Runtime
                             bool supported = capturedGeometry != null && hasReference && directLeaf.HasValue && directLeaf.Value.Trusted;
                             if (geometry?.CanMeasure == true && !supported) geometry = geometry.WithUnavailableMeasurement();
                             if (capturedGeometry is TextDot || capturedGeometry is TextEntity || capturedGeometry is Leader) stringValue = geometry?.Description;
+                        }
+                        if (reference != null)
+                        {
+                            properties = reference.Merge(properties);
+                            references.Add(new CaptureGraphWitness(reference));
+                            if (item?.GetType() == typeof(Grasshopper.Rhinoceros.Model.ModelObject)) display = reference.Summary;
                         }
                         capabilities = Capabilities(inspected, validity, capturedGeometry, geometry) | (components == null ? PanelSearchCapabilities.None : PanelSearchCapabilities.Components);
                         if (geometry != null || components != null) display = null;
@@ -230,9 +240,12 @@ namespace BetterGhPanel.Runtime
                 }
             }
             measurementSources = geometrySources.ToArray();
-            graphWitnesses = new CaptureGraphWitness[graphs.Count + (seed.Managed == null ? 0 : 1)];
+            graphWitnesses = new CaptureGraphWitness[graphs.Count + references.Count + (seed.Managed == null ? 0 : 1)];
             for (int i = 0; i < graphs.Count; i++) graphWitnesses[i] = graphs[i].witness;
-            if (seed.Managed != null) graphWitnesses[graphs.Count] = CaptureGraphWitness.ForManagedValues(sourceItems, seed.Managed);
+            references.CopyTo(graphWitnesses, graphs.Count);
+            if (seed.Managed != null) graphWitnesses[graphs.Count + references.Count] = CaptureGraphWitness.ForManagedValues(sourceItems, seed.Managed);
+            if (cast != null)
+                for (int i = 0; i < rows.Count; i++) rows[i] = cast.Present(i, rows[i]);
             return new PanelSnapshot(rows, branches, conversion, sourceAddresses);
         }
 

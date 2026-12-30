@@ -443,7 +443,7 @@ namespace BetterGhPanel
         {
             if (ShowingStats && _layout.Sort.Contains(point)) { e.Title = "Sorting disabled"; e.Description = "Stats stay in their fixed order."; return; }
             var options = PanelOwner.Session.Options;
-            e.Title = _layout.Type.Contains(point) ? "Filter by type" : _layout.Sort.Contains(point) ? "Sort this view" : "Filter by branch";
+            e.Title = _layout.Type.Contains(point) ? "Filter or cast by type" : _layout.Sort.Contains(point) ? "Sort this view" : "Filter by branch";
             e.Text = _layout.Type.Contains(point) ? PanelOwner.Session.HasCurrentResult ? CanvasMenu.TypeHint(PanelOwner.Session.Result, options) : "Types" :
                 _layout.Sort.Contains(point) ? (SortedColumnName(options) ?? "D") + " · " + options.SortMode : options.BranchPath ?? "All branches";
             e.Description = _layout.Sort.Contains(point)
@@ -451,7 +451,8 @@ namespace BetterGhPanel
                 : "Filters change both the view and the output wire.";
             if (_layout.Type.Contains(point) && PanelOwner.Session.HasCurrentResult)
                 e.Description = (PanelOwner.Session.Result.RowPositions.Count > 0 ? "Visible types: " : "Source types: ") +
-                    CanvasMenu.TypeDetails(PanelOwner.Session.Result) + "\n\n" + e.Description;
+                    CanvasMenu.TypeDetails(PanelOwner.Session.Result) + "\nCast: " + PanelOwner.InputType(Guid.Empty) +
+                    "\nChoose a cast to convert D before filtering. Failed casts send null items.\n\n" + e.Description;
             else if (_layout.Branch.Contains(point))
             {
                 e.Description = "Show one branch in the view and output. In the open menu, type digits and ; to find a path, then press Enter.";
@@ -464,7 +465,7 @@ namespace BetterGhPanel
         private void TooltipReset(PointF point, GH_TooltipDisplayEventArgs e)
         {
             e.Title = "Reset all";
-            e.Description = "Clears filters, sorting, selection, tree tools, units and formula, and returns Out to Items and B + F to Results. Keeps Preview, item order, Table and size.";
+            e.Description = "Clears filters, sorting, selection, tree tools, casts, units and formula, and returns Out to Items and B + F to Results. Keeps Preview, item order, Table and size.";
         }
 
         private void TooltipWarnings(PointF point, GH_TooltipDisplayEventArgs e)
@@ -557,7 +558,8 @@ namespace BetterGhPanel
                 return;
             }
             e.Title = "Row selection and copy";
-            e.Text = _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus : System.FormattableString.Invariant($"{_selection.Count:N0} selected");
+            e.Text = _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus :
+                DateTime.UtcNow < _referenceStatusUntil ? _referenceStatus : System.FormattableString.Invariant($"{_selection.Count:N0} selected");
             // The footer may drop its range for the Clear filters chip; the tooltip keeps it.
             if (PanelOwner.Session.HasCurrentResult)
                 e.Text += " · " + FooterSummary(PanelOwner.Session.Result) + " · showing " + FooterRange(PanelOwner.Session.Result, singleLine: false);

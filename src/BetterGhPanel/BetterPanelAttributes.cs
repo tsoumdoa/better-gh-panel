@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Windows.Forms;
 using BetterGhPanel.Core;
+using BetterGhPanel.Runtime;
 using BetterGhPanel.UI;
 using Grasshopper.GUI;
 using Grasshopper.GUI.Canvas;
@@ -834,6 +835,8 @@ namespace BetterGhPanel
             if (filters > 0) return filters == 1 ? "D: 1 filter" : "D: " + filters + " filters";
             if (result.RowPositions.Count != result.Snapshot.Rows.Count || result.Statistics.BranchCount != result.Snapshot.Branches.Count)
                 return "D: filtered";
+            var target = PanelOwner.InputType(Guid.Empty);
+            if (target != PanelInputType.Automatic && !PanelOwner.OutputsValues) return "D: " + target;
             return PanelOwner.HasTreeOperations || PanelOwner.UnitConversion != PanelUnitConversion.None || PanelOwner.RoundUpFactor > 0 || PanelOwner.Formula != null || PanelOwner.DecimalPlaces >= 0
                 ? "D: tools" : PanelOwner.OutputsValues ? "D: values" : "D = input";
         }
@@ -992,6 +995,7 @@ namespace BetterGhPanel
                 session.Options.PairedStatsByData && session.Options.ShowsDataListLength ? "Turn off List length to group by D value." :
                 (session.Options.GroupByPaired || session.Options.PairedStatsByData) && PanelOwner.PairedUnavailableReason is string reason ? reason :
                 _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus :
+                DateTime.UtcNow < _referenceStatusUntil ? _referenceStatus :
                 PanelOwner.Multiline && !ShowingStats && !DisplayListLengths && _pageResult == result && _pageOffset == _offset &&
                     (_moreText || _textPage > 0) ? $"Text page {_textPage + 1} · {(_moreText ? "scroll for more" : "end of row")}" :
                 selected > 0 ? System.FormattableString.Invariant($"{selected:N0} selected") + (DisplayListLengths ? " branches" : _singleLineFooter ? " · right-click to copy" : "") : null;
@@ -1264,8 +1268,13 @@ namespace BetterGhPanel
                 int index = _rowMenuBounds.Contains(point) ? RowMenuIndex(point) : -1;
                 // Capture identity before closing releases the menu choices.
                 PanelRowAction? action = index >= 0 && index < _rowMenuActions.Length ? _rowMenuActions[index].Action : (PanelRowAction?)null;
-                string? disabled = index >= 0 && index < _rowMenuActions.Length ? _rowMenuActions[index].DisabledReason : null;
-                if (disabled != null) return GH_ObjectResponse.Handled; // Greyed-out actions keep the menu open.
+                if (action.HasValue && !_rowMenuActions[index].Enabled) return GH_ObjectResponse.Handled;
+                if (action.HasValue && HandleReferenceAction(action.Value, menuResult, sender))
+                {
+                    if (ReferenceToggle(action.Value) == ReferenceChanges.None) SuppressTrailingDoubleClick();
+                    sender.Invalidate();
+                    return GH_ObjectResponse.Handled;
+                }
                 CloseRowMenu();
                 SuppressTrailingDoubleClick();
                 InvalidatePaintedHits();
@@ -1724,7 +1733,7 @@ namespace BetterGhPanel
                         if (summaryColumn >= 0 && summaryColumn < PanelOwner.TableColumns.Count)
                         {
                             var column = PanelOwner.TableColumns[summaryColumn];
-                            if (column.HasGeometry)
+                            if (column.HasTooltipDetails)
                             {
                                 e.Title = PanelOwner.TableHeaderTitle(summaryColumn + 1);
                                 e.Text = ColumnBranchCell(hit.Path, summaryColumn);
@@ -1752,7 +1761,8 @@ namespace BetterGhPanel
                         {
                             var memberDetails = column.CellItems(PanelOwner.Session.Result, hit.SourcePosition)
                                 .Select(item => column.ItemTooltip(item, PanelOwner.UnitConversion, PanelOwner.DecimalPlaces, PanelOwner.RoundUpFactor));
-                            if (cell != null && (!cell.IsValid || cell.GeometryInfo != null) || column.HasGeometry && PanelOwner.Session.Result.DisplaySet != null)
+                            if (cell != null && (!cell.IsValid || cell.GeometryInfo != null || cell.Properties.ContainsKey(PanelSearchMode.ObjectId)) ||
+                                column.HasTooltipDetails && PanelOwner.Session.Result.DisplaySet != null)
                                 cellDetails = string.Join("\n\n", memberDetails);
                         }
                         e.Description = PanelTextPreview.ForTooltip(cellDetails);
@@ -1792,7 +1802,7 @@ namespace BetterGhPanel
                         if (PanelOwner.OutputValues == PanelOutputValues.Items)
                             details += "\nD output branch: " + PanelItemOrder.Address(PanelOwner.Session.Result, hit.SourcePosition, true, PanelOwner.FlattenTree);
                     }
-                    e.Description = PanelTextPreview.ForTooltip(details);
+                    e.Description = PanelTextPreview.ForTooltip(details + RhinoReferenceProperties.Tooltip(row));
                     break;
                 }
             }

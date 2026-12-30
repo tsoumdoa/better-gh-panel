@@ -13,6 +13,51 @@ namespace BetterGhPanel
 {
     public sealed partial class BetterPanelComponent
     {
+        private PanelInputCast? _dataCast;
+        private bool _watchingReferences;
+        private ILookup<Guid, CaptureGraphWitness>? _referenceIndex;
+
+        private void WatchReferences(bool watch)
+        {
+            _referenceIndex = null;
+            if (watch == _watchingReferences) return;
+            _watchingReferences = watch;
+            if (watch)
+            {
+                Rhino.RhinoDoc.ModifyObjectAttributes += ReferenceAttributesChanged;
+                Rhino.RhinoDoc.LayerTableEvent += ReferenceLayerChanged;
+            }
+            else
+            {
+                Rhino.RhinoDoc.ModifyObjectAttributes -= ReferenceAttributesChanged;
+                Rhino.RhinoDoc.LayerTableEvent -= ReferenceLayerChanged;
+            }
+        }
+
+        private void ReferenceAttributesChanged(object? sender, Rhino.DocObjects.RhinoModifyObjectAttributesEventArgs args) =>
+            RefreshReferences(args.Document, args.RhinoObject.Id);
+
+        private void ReferenceLayerChanged(object? sender, Rhino.DocObjects.Tables.LayerTableEventArgs args) =>
+            RefreshReferences(args.Document, null);
+
+        private void RefreshReferences(Rhino.RhinoDoc doc, Guid? id)
+        {
+            var snapshot = _measurementSnapshot;
+            var document = OnPingDocument();
+            if (snapshot == null || document == null || Locked || doc.RuntimeSerialNumber != _geometryContext.Document) return;
+            // Parent-layer edits can change many paths at once. Check the captured
+            // values after Rhino finishes its edit, outside the document callback.
+            var index = _referenceIndex ??= (_dataCast?.SourceGraphs ?? _captureGraphs).Concat(_tableColumns.SelectMany(c => c.SourceGraphs))
+                .Where(g => g.ReferenceProperties != null).ToLookup(g => g.ReferenceProperties!.Id);
+            if (id.HasValue && !index.Contains(id.Value)) return;
+            var references = id.HasValue ? index[id.Value] : index.SelectMany(group => group);
+            document.ScheduleSolution(1, _ =>
+            {
+                if (ReferenceEquals(snapshot, _measurementSnapshot) && ReferenceEquals(document, OnPingDocument()) &&
+                    !Locked && references.Any(g => !g.IsCurrent())) ExpireSolution(false);
+            });
+        }
+
         private PreparedMeasurement<PanelGeometryInfo>? PrepareCapturedGeometry(int position)
         {
             var snapshot = _measurementSnapshot;
@@ -88,7 +133,7 @@ namespace BetterGhPanel
             if (session == null || session.IsDisposed || Locked || !ReferenceEquals(snapshot, _measurementSnapshot) ||
                 !ReferenceEquals(snapshot, session.Snapshot) || !session.GeometrySnapshotAttached(snapshot) || tree == null) return false;
             bool current = (!ContextFenced || GeometryContextCurrent(context)) &&
-                SnapshotCapture.MeasurementSourcesCurrent(_sourceItems, _measurementSources) &&
+                (_dataCast == null || _dataCast.Current()) && SnapshotCapture.MeasurementSourcesCurrent(_sourceItems, _measurementSources) &&
                 SnapshotCapture.GraphSourcesCurrent(_captureGraphs) && SnapshotCapture.ManagedRowsCurrent(snapshot, _sourceItems) &&
                 PanelUnitOperations.InputsStillMatch(_preConversionTree, tree, snapshot.UnitConversion, RoundUpFactor, DecimalPlaces, _scalarInputs, _presentedScalars) &&
                 PanelTreeOperations.StructureStillMatches(_liveInputTree, _inputTree) && ColumnsCurrent(_tableColumns) &&
@@ -152,7 +197,10 @@ namespace BetterGhPanel
                     var liveInputTree = tree;
                     var inputTree = PanelTreeOperations.CopyStructure(liveInputTree);
                     tree = PanelTreeOperations.ApplyWithSources(tree, TrimDepth, SimplifyTree, FlattenTree, ReverseTree, out var retainedSources, CleanTree);
-                    var preConversionTree = tree;
+                    var target = InputType(Guid.Empty);
+                    var cast = target == PanelInputType.Automatic ? null : new PanelInputCast(tree, target);
+                    if (!Current()) return;
+                    var preConversionTree = cast?.Tree ?? tree;
                     var conversion = UnitConversion;
                     var roundUpFactor = RoundUpFactor;
                     var scalarInputs = CapturedScalar.Capture(preConversionTree);
@@ -166,11 +214,11 @@ namespace BetterGhPanel
                     var context = ReadGeometryContext(out var unitSystem, out double tolerance, out string units);
                     if (!Current()) return;
                     var snapshot = SnapshotCapture.CaptureForMeasurements(queryTree, out var sources, out var measurementSources, out var graphs,
-                        conversion, units, retainedSources, queryScalars, inputSeed);
+                        conversion, units, retainedSources, queryScalars, inputSeed, cast);
                     var tableColumns = CaptureTableColumns(da, inputTree, retainedSources, pairedTree, capturedPairedTree, livePairedTree, pairedError, pairedPresent, units);
                     if (!Current()) return;
                     bool hasGeometry = HasGeometry(snapshot) || tableColumns.Exists(column => column.HasGeometry);
-                    if (!SnapshotCapture.MeasurementSourcesCurrent(sources, measurementSources) || !SnapshotCapture.GraphSourcesCurrent(graphs) ||
+                    if (cast?.Current() == false || !SnapshotCapture.MeasurementSourcesCurrent(sources, measurementSources) || !SnapshotCapture.GraphSourcesCurrent(graphs) ||
                         !SnapshotCapture.ManagedRowsCurrent(snapshot, sources) || !PanelUnitOperations.InputsStillMatch(preConversionTree, queryTree, conversion, roundUpFactor, DecimalPlaces, scalarInputs, queryScalars) ||
                         !ColumnsCurrent(tableColumns) ||
                         !PanelTreeOperations.StructureStillMatches(liveInputTree, inputTree) ||
@@ -182,6 +230,7 @@ namespace BetterGhPanel
                     if (!Current()) return;
                     // All callback-bearing inspection has completed. Commit these
                     // locals together only while this solve still owns the component.
+                    _dataCast = cast;
                     _scalarInputs = scalarInputs; _presentedScalars = queryScalars;
                     _inputTree = inputTree; _preConversionTree = preConversionTree; _queryTree = queryTree;
                     CleanedEmptyBranches = CleanTree ? inputTree.Branches.Count(branch => branch.Count == 0) : 0;
@@ -233,6 +282,10 @@ namespace BetterGhPanel
                 if (PublicationOwnerCurrent())
                 {
                     if (session.Error != null) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "Filter: " + session.Error);
+                    if (_dataCast?.Warning is string warning) AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, "D · " + warning);
+                    foreach (var column in _tableColumns)
+                        if (column.CastWarning is string message)
+                            AddRuntimeMessage(GH_RuntimeMessageLevel.Warning, HeaderTitleForInput(column.Input) + " · " + message);
                 }
             }
             finally

@@ -29,6 +29,8 @@ internal static class StandaloneCompatibilityChecks
             await CallbackException(assembly);
             await DocumentUnitsAndTolerance(assembly);
             await ReferencedGeometry(assembly);
+            await ReferencePropertiesAndCasts(assembly);
+            await SelectReferences(assembly);
         }
         finally { HookedUserData.Hook = null; setEditor.Invoke(null, new object?[] { previous }); }
     }
@@ -235,6 +237,188 @@ internal static class StandaloneCompatibilityChecks
         source.ReferenceID = otherCurve;
         Check(ReferenceEquals(source.Value, value) && !fixture.Has(recovered, 0) && fixture.Details(recovered, 0) == null,
             "pointing a reference at another object hides the old measurement");
+    }
+
+    private static async Task ReferencePropertiesAndCasts(Assembly assembly)
+    {
+        var doc = Rhino.RhinoDoc.ActiveDoc;
+        int layer = doc.Layers.Add("Panel cast test", System.Drawing.Color.Coral);
+        using var attributes = new Rhino.DocObjects.ObjectAttributes { Name = "Arch", LayerIndex = layer };
+        var arc = new Arc(Plane.WorldXY, 5, Math.PI);
+        var id = doc.Objects.AddArc(arc, attributes);
+        var curve = new GH_Curve(id);
+        Check(curve.LoadGeometry(doc), "a referenced arc loads");
+        using var fixture = await PanelFixture.Solve(assembly, curve, new GH_Curve(Poly()),
+            new GH_Curve(arc.ToNurbsCurve()), new Grasshopper.Rhinoceros.Model.ModelObject(id));
+        var original = fixture.Snapshot;
+        var reference = original.Rows[0].Properties;
+        Check(reference[PanelSearchMode.ObjectName]!.Text == "Arch" && reference[PanelSearchMode.LayerPath]!.Text == "Panel cast test" &&
+            reference[PanelSearchMode.LayerColour]!.Text == "#FF7F50" && reference[PanelSearchMode.LayerVisible]!.Number == 1 &&
+            reference[PanelSearchMode.ObjectState]!.Text == "Normal" && !original.Rows[1].Properties.ContainsKey(PanelSearchMode.LayerName),
+            "Rhino attributes and layer properties are available only on references");
+        Check(original.Rows[3].Properties.TryGetValue(PanelSearchMode.ObjectId, out var objectId) && objectId!.Text == id.ToString(),
+            "a referenced Rhino Model Object exposes the same document metadata");
+        fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.LayerName, Search = "= Panel cast test" });
+        await fixture.Ready(() => fixture.Result.RowPositions.SequenceEqual(new[] { 0, 3 }));
+        fixture.Query(new PanelQueryOptions());
+        await fixture.Ready(() => fixture.Output.Length == 4);
+        Call(fixture.Component, "SetInputType", Guid.Empty, PanelInputType.Arc);
+        await fixture.Ready(() => fixture.Output.FirstOrDefault() is GH_Arc);
+        Check(fixture.Output[1] == null && fixture.Output[2] is GH_Arc && fixture.Output[3] is GH_Arc && fixture.Snapshot.Rows[1].Validity == PanelValidity.VerifiedInvalid &&
+            fixture.Snapshot.Rows[1].InvalidReason.Contains("circular arc") && fixture.Snapshot.Rows[0].Properties[PanelSearchMode.Radius]!.Number == 5 &&
+            fixture.Snapshot.Rows[0].Properties[PanelSearchMode.ObjectName]!.Text == "Arch" &&
+            fixture.Component.RuntimeMessages(Grasshopper.Kernel.GH_RuntimeMessageLevel.Warning).Any(message => message.Contains("Curve to Arc")),
+            "cast checks the curve shape, preserves metadata and reports failures without shifting outputs");
+        attributes.Name = "Renamed";
+        Check(doc.Objects.ModifyAttributes(id, attributes, true), "the referenced object's attributes change");
+        // Windowless Rhino does not raise the attribute and layer events here.
+        Call(fixture.Component, "RefreshReferences", doc, id);
+        await fixture.Ready(() => fixture.Snapshot.Rows[0].Properties[PanelSearchMode.ObjectName]!.Text == "Renamed");
+        var changedLayer = doc.Layers[layer];
+        changedLayer.Name = "Arches";
+        Check(doc.Layers.Modify(changedLayer, layer, true), "the reference layer changes");
+        Call(fixture.Component, "RefreshReferences", doc, null);
+        await fixture.Ready(() => fixture.Snapshot.Rows[0].Properties[PanelSearchMode.LayerName]!.Text == "Arches");
+
+        using var unnamed = new Rhino.DocObjects.ObjectAttributes { LayerIndex = layer };
+        var pointId = doc.Objects.AddPoint(Point3d.Origin, unnamed);
+        using var table = await PanelFixture.Solve(assembly, new GH_Integer(1));
+        var paired = (Grasshopper.Kernel.Parameters.Param_GenericObject)table.Component.Params.Input[1];
+        paired.PersistentData.Append(new Grasshopper.Rhinoceros.Model.ModelObject(pointId), new Grasshopper.Kernel.Data.GH_Path(0));
+        paired.ExpireSolution(false);
+        table.Solve();
+        await table.Ready(() => table.Component.Params.Output[3].VolatileData.DataCount == 1);
+        Call(table.Component, "SetPanelSplit", true);
+        await table.Ready(() => PropertyValue<bool>(table.Component, "TableSummariesCurrent"));
+        var column = PropertyValue<System.Collections.IList>(table.Component, "TableColumns")[0]!;
+        var tooltip = (string)Call(column, "ItemTooltip", 0, PanelUnitConversion.None, -1, 0d)!;
+        Check(PropertyValue<bool>(column, "HasTooltipDetails") && tooltip.Contains("Object: Point (Normal)") && tooltip.Contains("Layer: Arches"),
+            "a paired Model Object without a name or measurement has object and layer tooltip details");
+
+        static GH_Curve Collinear(params double[] x) => new GH_Curve(new PolylineCurve(x.Select(t => new Point3d(t, 0, 0))));
+        using var shapes = await PanelFixture.Solve(assembly, Collinear(0, 10, 0), Collinear(0, 10, 2), Collinear(0, 8, 2, 10),
+            new GH_Arc(arc), new GH_Arc(new Arc(new Circle(5), 2 * Math.PI)),
+            new GH_Curve(Collinear(0, 8, 2, 10).Value.ToNurbsCurve()), Collinear(0, 2, 10));
+        Call(shapes.Component, "SetInputType", Guid.Empty, PanelInputType.Line);
+        await shapes.Ready(() => shapes.Output.LastOrDefault() is GH_Line);
+        Check(shapes.Output.Take(3).All(value => value == null) &&
+            shapes.Snapshot.Rows.Take(3).All(row => row.Validity == PanelValidity.VerifiedInvalid) &&
+            shapes.Output[5] == null && shapes.Output[6] is GH_Line straight && Near(straight.Value.Length, 10),
+            "line casts reject closed and backtracking paths while accepting straight polylines");
+        Call(shapes.Component, "SetInputType", Guid.Empty, PanelInputType.Circle);
+        await shapes.Ready(() => shapes.Output[4] is GH_Circle);
+        Check(shapes.Output[3] == null && shapes.Snapshot.Rows[3].InvalidReason.Contains("full circle"),
+            "circle casts explain why a partial arc fails");
+
+        using var numbers = await PanelFixture.Solve(assembly, new GH_String(" 1.25e3 "), new GH_String("1,25"), new GH_String("NaN"), new GH_Integer(3));
+        Call(numbers.Component, "SetInputType", Guid.Empty, PanelInputType.Number);
+        numbers.Units(PanelUnitConversion.MillimetersToMeters);
+        await numbers.Ready(() => numbers.Output.FirstOrDefault() is GH_Number value && Near(value.Value, 1.25));
+        Check(numbers.Output[1] == null && numbers.Output[2] == null && numbers.Output[3] is GH_Number last && Near(last.Value, 0.003),
+            "number casts use invariant syntax before unit conversion and reject malformed or nonfinite input");
+        Call(numbers.Component, "ResetAll");
+        await numbers.Ready(() => numbers.Output.FirstOrDefault() is GH_String && numbers.Output[3] is GH_Integer);
+        var partner = (Grasshopper.Kernel.Parameters.Param_GenericObject)numbers.Component.Params.Input[1];
+        partner.PersistentData.AppendRange(new IGH_Goo[] { new GH_String("2"), new GH_String("x"), new GH_String("8"), new GH_String("1") },
+            new Grasshopper.Kernel.Data.GH_Path(0));
+        partner.ExpireSolution(false);
+        Call(numbers.Component, "SetInputType", partner.InstanceGuid, PanelInputType.Number);
+        numbers.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Value, SearchPaired = true, Search = "> 5" });
+        await numbers.Ready(() => numbers.Result.RowPositions.SequenceEqual(new[] { 2 }) && numbers.Output.Length == 1);
+        Check(numbers.Component.Params.Output[3].VolatileData.AllData(false).Single() is GH_String { Value: "8" },
+            "F compares cast numbers and still sends original text");
+
+        var bent = new GH_Curve(doc.Objects.AddCurve(Poly(), attributes));
+        Check(bent.LoadGeometry(doc), "the non-arc reference loads");
+        using var failures = await PanelFixture.Solve(assembly, bent, null!);
+        Call(failures.Component, "SetInputType", Guid.Empty, PanelInputType.Arc);
+        await failures.Ready(() => failures.Snapshot.Rows[0].Validity == PanelValidity.VerifiedInvalid);
+        Check(failures.Snapshot.Rows[1].IsNull && failures.Output.All(item => item == null) &&
+            failures.Component.RuntimeMessages(Grasshopper.Kernel.GH_RuntimeMessageLevel.Warning).Any(message => message.Contains("1 failed cast.")),
+            "null items remain null and do not contribute to cast warnings");
+        failures.Query(new PanelQueryOptions { OnlyInvalid = true, SearchMode = PanelSearchMode.LayerName, Search = "= Arches" });
+        await failures.Ready(() => failures.Result.RowPositions.SequenceEqual(new[] { 0 }));
+        var plan = Call(failures.Component, "PrepareReferenceSelection", failures.Snapshot, new[] { 0 }, null)!;
+        Call(plan, "Apply", Enum.Parse(assembly.GetType("BetterGhPanel.Runtime.ReferenceChanges", true)!, "None"));
+        Check(doc.Objects.FindId(bent.ReferenceID).IsSelected(false) > 0, "failed casts can be filtered by layer and selected in Rhino");
+    }
+
+    private static async Task SelectReferences(Assembly assembly)
+    {
+        var doc = Rhino.RhinoDoc.ActiveDoc;
+        var parent = doc.Layers.Add("Selection parent", System.Drawing.Color.Blue);
+        using var child = new Rhino.DocObjects.Layer { Name = "Selection child", ParentLayerId = doc.Layers[parent].Id };
+        int layer = doc.Layers.Add(child);
+        int line = doc.Linetypes.Add("Panel test dashed", new[] { 2.0, -1.0 });
+        using var section = new Rhino.DocObjects.SectionStyle { HatchScale = 12.5, HatchIndex = 0 };
+        var materials = new System.Collections.Generic.Dictionary<int, int>();
+        foreach (int index in new[] { parent, layer })
+        {
+            var styled = doc.Layers[index];
+            styled.LinetypeIndex = line;
+            styled.RenderMaterialIndex = doc.Materials.Add();
+            styled.SetCustomSectionStyle(section);
+            doc.Layers.Modify(styled, index, true);
+            materials[index] = doc.Layers[index].RenderMaterialIndex;
+        }
+        bool StylesIntact() => new[] { parent, layer }.All(index =>
+        {
+            var current = doc.Layers[index];
+            using var style = current.GetCustomSectionStyle();
+            return current.LinetypeIndex == line && current.RenderMaterialIndex == materials[index] &&
+                style?.HatchScale == section.HatchScale && style.HatchIndex == section.HatchIndex;
+        });
+        Check(line >= 0 && materials.Values.All(value => value >= 0) && StylesIntact(), "both layers have custom linetype and material assignments");
+        using var attributes = new Rhino.DocObjects.ObjectAttributes { LayerIndex = layer };
+        var existing = doc.Objects.AddPoint(Point3d.Origin);
+        var ordinary = doc.Objects.AddCurve(Poly());
+        var hidden = doc.Objects.AddCurve(Poly());
+        var locked = doc.Objects.AddCurve(Poly());
+        var nested = doc.Objects.AddCurve(Poly(), attributes);
+        var values = new[] { ordinary, ordinary, hidden, locked, nested }.Select(id => new GH_Curve(id)).ToArray();
+        Check(values.All(c => c.LoadGeometry(doc)) && doc.Objects.Hide(hidden, true) && doc.Objects.Lock(locked, true) &&
+            doc.Objects.Select(existing), "selectable, hidden and locked fixtures created");
+        doc.Layers[layer].SetUserString("Panel fixture", "Keep");
+        doc.Layers[layer].IsVisible = false;
+        doc.Layers[layer].SetPersistentVisibility(false);
+        var top = doc.Layers[parent];
+        top.IsVisible = false;
+        top.IsLocked = true;
+        Check(doc.Layers.Modify(top, parent, true), "a parent layer is hidden and locked");
+        using var fixture = await PanelFixture.Solve(assembly, values);
+        var flags = assembly.GetType("BetterGhPanel.Runtime.ReferenceChanges", true)!;
+        object Options(string names) => Enum.Parse(flags, names);
+        object Plan() => Call(fixture.Component, "PrepareReferenceSelection", fixture.Snapshot, new[] { 0, 1, 2, 3, 4 }, null)
+            ?? throw new InvalidOperationException("References unavailable");
+        bool Selected(Guid id) => doc.Objects.FindId(id).IsSelected(false) > 0;
+        var plan = Plan();
+        Check(PropertyValue<int>(plan, "Count") == 4 && (int)Call(plan, "Ready", Options("None"))! == 1,
+            "the menu counts distinct references and blocked objects");
+        var result = (string)Call(plan, "Apply", Options("None"))!;
+        Check(Selected(existing) && Selected(ordinary) && !Selected(hidden) && !Selected(locked) && !Selected(nested) &&
+            doc.Objects.FindId(hidden).IsHidden && doc.Objects.FindId(locked).IsLocked && !doc.Layers[parent].IsVisible,
+            "default adds to selection without editing objects or layers · " + result);
+        var reveal = Options("Unhide, Unlock, ShowLayers, UnlockLayers");
+        var stale = Plan();
+        doc.Layers[layer].Name = "Updated child";
+        Check(((string)Call(stale, "Apply", reveal)!).Contains("changed") && !doc.Layers[layer].IsVisible,
+            "changed references cancel the open menu without edits");
+        await fixture.Ready(() => fixture.Snapshot.Rows[4].Properties[PanelSearchMode.LayerName]!.Text == "Updated child");
+        var snapshot = fixture.Snapshot;
+        plan = Plan();
+        Check((int)Call(plan, "Ready", Options("ShowLayers"))! == 1, "showing alone leaves the locked parent blocked");
+        result = (string)Call(plan, "Apply", reveal)!;
+        Check(Selected(existing) && Selected(ordinary) && Selected(hidden) && Selected(locked) && Selected(nested) &&
+            doc.Layers[parent].IsVisible && !doc.Layers[parent].IsLocked,
+            "explicit changes reveal and select referenced objects across nested layers · " + result);
+        await fixture.Replaced(snapshot);
+        Check(StylesIntact(), "revealing layers preserves linetype and material assignments");
+        Check(doc.Layers[layer].GetUserString("Panel fixture") == "Keep" && doc.Layers[layer].ParentLayerId == doc.Layers[parent].Id,
+            "showing a child preserves metadata and hierarchy");
+        var undone = doc.Undo();
+        Check(StylesIntact(), "undoing the reveal preserves linetype and material assignments");
+        Check(undone && doc.Objects.FindId(hidden).IsHidden && doc.Objects.FindId(locked).IsLocked &&
+            !doc.Layers[parent].IsVisible && doc.Layers[parent].IsLocked, "one Rhino undo restores object and layer edits");
     }
 
     private static PolyCurve Poly()

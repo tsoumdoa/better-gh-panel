@@ -135,6 +135,8 @@ namespace BetterGhPanel
         private string ColumnTitle(int index, string arrow)
         {
             string title = PanelOwner.TableHeaderTitle(index);
+            var target = PanelOwner.InputType(index == 0 ? Guid.Empty : ColumnId(index));
+            if (target != PanelInputType.Automatic) title += " → " + target;
             var statsResult = DisplayResult;
             if (statsResult.BranchStats != null)
             {
@@ -866,7 +868,9 @@ namespace BetterGhPanel
             if (_paintedCanvas == null || !HeaderTargetPainted(_paintedCanvas, index)) return;
             e.Title = ColumnTitle(index); e.Text = "";
             if (ShowingStats) { e.Description = "Stats stay in their fixed order. Sorting is disabled. Drag a border to resize."; return; }
-            e.Description = "Click the title to search. Click the triangle or Shift-click to cycle sorting. Right-click for math and sorting. Drag a border to resize or double-click it to auto-fit.";
+            e.Description = "Click the title to search. Click the triangle or Shift-click to cycle sorting. Right-click for casting, math and sorting. Drag a border to resize or double-click it to auto-fit.";
+            var target = PanelOwner.InputType(index == 0 ? Guid.Empty : ColumnId(index));
+            if (target != PanelInputType.Automatic) e.Description += "\nCast to " + target;
             if (index > 0)
             {
                 var column = PanelOwner.TableColumns[index - 1];

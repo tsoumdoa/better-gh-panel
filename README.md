@@ -72,8 +72,18 @@ See [CHANGELOG](CHANGELOG.md) for earlier releases.
 - **Typed rows grouped by branch.** Branch headings show their path and item count; rows show compact type labels (**Pt**, **Crv**, **Srf**, **Brep**, **Mesh**, **Num**, …), empty branches, `<empty>` text and geometry-group names with their object counts.
 - **Geometry metrics, automatically.** Visible curves, surfaces, Breps and meshes are measured in the background — length, area, volume and shape hints such as **Srf · untrimmed · planar · A 100 mm²**. Rows show **measuring…** until ready, and Panel+ never moves the camera.
 - **Invalid and unverified values are marked** with a label, a **!** or **?** badge and the reason in the tooltip.
+- **Rhino references.** Hover a referenced geometry or Rhino 8 Model Object row to see its object and layer details. Choose **Object · state**, **Layer · full path** or another property in the search menu to inspect, filter or output it. For example, use **Layer · locked → True** to find objects on locked layers. Object state describes the object's own mode. Layer visibility and locking are separate.
 - **Data checks.** A quiet, clickable **Check:** line flags null, invalid and unverified items and strong branch-length outliers before search filters; every warning segment is amber. Healthy trees use no extra space.
 - **Counts and Stats.** The footer shows matched/total items and branches. **Σ** replaces each branch’s rows with chosen stats and sends those numbers to D.
+
+### Cast an input
+
+Open **Types** on D or right-click a table header and choose **Cast to Number**, **Integer**, **Boolean**, **Text**, **Arc**, **Circle** or **Line**. Each input has its own setting. **Cast off** restores the original types. Casts save with the panel and support Undo and Reset all.
+
+- Number accepts numeric text such as `1.25e3`, integers and Booleans. Use a decimal point and omit thousands separators. Integer requires a whole 32-bit value. Boolean accepts True, False, 0 and 1. Text accepts text, numbers, Booleans, GUIDs and times.
+- **Cast to Arc** checks the curve's shape, including curves stored as NURBS. A circular arc exposes radius and angle. A bent polyline fails the cast. Circle requires a full circle and Line requires a straight curve. These shape checks use Rhino's strict `RhinoMath.ZeroTolerance`. Approximate curves can fail even within the model's absolute tolerance.
+- Null items stay null. Failed casts retain the source object's Rhino properties. For example, cast referenced curves to Arc and choose **Invalid only → Add to Rhino selection…** to locate the curves that failed.
+- Casts run before units, formulas and filters. D and S **Items** send converted data. A failed cast marks the row invalid, shows the reason on hover and sends a null item at that position. **Invalid only** shows the failures. Grasshopper reports the count and first failing address for each affected input. F and added columns use casts for inspection and filtering. F output keeps its original data.
 
 ### Search, filter and sort
 
@@ -99,6 +109,7 @@ Comparisons test the numbers shown after unit conversion, factor rounding and an
 
 | Input | Properties |
 | --- | --- |
+| Referenced Rhino geometry and Model Objects | Object ID, name, type, state, hidden, locked and display colour. Layer name, full path, ID, index, colour, visible and locked. Colours use `#RRGGBB`. |
 | Curves, lines, arcs, circles | Degree, closed, shape and planar; polyline segment count; radius and arc angle |
 | Breps / meshes | Face and vertex counts, closed; Brep edge count and solid; planarity for single-face Breps |
 | Surfaces | Face count; trimmed, U/V degree and planar for single-face surfaces |
@@ -124,7 +135,7 @@ Unsupported properties show `n/a`. Text comparisons are exact; quote text to kee
 
 ### Reshape the tree
 
-The footer's tree tools run in a fixed order — **Clean → Simplify → Trim → Flatten → Reverse** — then units, formula and rounding, filters, and **Create set** or **Σ**. An active Trim shows its depth as a small badge on its icon.
+The footer's tree tools run in a fixed order — **Clean → Simplify → Trim → Flatten → Reverse** — then casting, units, formula and rounding, filters, and **Create set** or **Σ**. An active Trim shows its depth as a small badge on its icon.
 
 - **Clean** removes empty input branches from the rows and from D. Null items stay, B keeps the original tree shape, and F follows the remaining D paths. The footer counts the empty branches Clean removed. Panel+ pairs D and F before Clean, so the original branch counts must match.
 - **Create set** groups equal displayed values per branch (or across the tree with Flatten). Rows use set index **k**. **Out Items** sends all members in **{path;k}** branches (**{k}** when flattened); **Out Values** sends each unique value once at displayed precision. List-length sets group original branches as **{k;path}**. An occurrence badge such as **9×** shows how often the value occurs; its tooltip adds how many input branches it spans.
@@ -143,6 +154,10 @@ The footer's tree tools run in a fixed order — **Clean → Simplify → Trim �
 - **Reset all** (footer ↺, beside Units and set apart from the tree tools) also turns Σ off and resets tree tools, units, formula, rounding, decimals, Out Items | Values and B + F follow. It keeps Preview settings, Table and size. One Undo restores the settings.
 
 ### Select, preview and copy
+
+**Add to Rhino selection…** appears when you right-click selected rows with Rhino references. In a table it uses the clicked column. The menu counts each referenced object once, including the owner of a referenced edge. Existing Rhino selections stay selected. To create a new copy instead, use **Bake to current layer**.
+
+The menu shows how many references are ready. All four options start off each time. Choose **Unhide objects**, **Unlock objects**, **Show layers and parents** or **Unlock layers and parents**, then click **Add to Rhino selection**. Cancel leaves Rhino unchanged. Objects with remaining blockers are skipped. Changing layers can reveal or unlock other objects on them. The edits persist until you undo them in Rhino. If Panel+ cannot start an undo record, it skips references that need edits. The footer reports added, already selected and skipped objects.
 
 - **Click** a row to select it, **Ctrl/Cmd-click** to toggle, **Shift-click** for a range, a **branch heading** for the whole branch, and **Alt/Option-click** to pick the same item index in every branch. **Select all** takes every current match.
 - **Preview** chooses **Selection** (default), **Results**, **Match / No match** or **Off**. Selection draws only selected rows; Results draws every result, so with nothing filtered it previews all items. The menu shows how many rows are selected and whether Results is **all** or **filtered**. Matches keep their value colour (green when colouring is off). Choose red, grey (default) or ghosted for other items. Ghosted geometry is see-through and has no dots. The legend counts every item after the tree tools and shows percentages. When **B + F follow** is set to **Results**, use **B** with Grasshopper's Dispatch to send the two groups downstream.

@@ -45,7 +45,7 @@ namespace BetterGhPanel
             var column = PairedColumn;
             if (column == null) return;
             var options = Session.Options;
-            bool keep = PanelSplit || KeepPairedPresentation(options) || options.SortColumn == column.Input.InstanceGuid;
+            bool keep = column.Target != PanelInputType.Automatic || PanelSplit || KeepPairedPresentation(options) || options.SortColumn == column.Input.InstanceGuid;
             if (keep == (column.Snapshot != null) || column.Pair == null) return;
             if (keep) column.Capture(_geometryUnits);
             else column.ReleasePresentation();
@@ -119,7 +119,8 @@ namespace BetterGhPanel
             if (pairedPresent)
             {
                 var column = new PanelTableColumn(Params.Input[1], paired, pairedTree, pairedError, livePairedTree);
-                if (PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || KeepPairedPresentation(Session.Options)) column.Capture(units);
+                column.Target = InputTypeFor(column.Input);
+                if (column.Target != PanelInputType.Automatic || PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || KeepPairedPresentation(Session.Options)) column.Capture(units);
                 if (_columnFormulas.TryGetValue(column.Input.InstanceGuid, out var formula)) column.Formula = formula;
                 columns.Add(column);
             }
@@ -131,7 +132,8 @@ namespace BetterGhPanel
                 var tree = PanelTreeOperations.CopyStructure(live);
                 var map = PanelOutputOperations.Pair(inputTree, tree, sources, TrimDepth, SimplifyTree, FlattenTree, ReverseTree, out var error, CleanTree);
                 var column = new PanelTableColumn(Params.Input[index], map, tree, error, live);
-                if (PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid) column.Capture(units);
+                column.Target = InputTypeFor(column.Input);
+                if (column.Target != PanelInputType.Automatic || PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid) column.Capture(units);
                 if (_columnFormulas.TryGetValue(column.Input.InstanceGuid, out var formula)) column.Formula = formula;
                 columns.Add(column);
             }
@@ -153,7 +155,7 @@ namespace BetterGhPanel
         {
             if (PanelSplit) return;
             foreach (var column in _tableColumns)
-                if (column.Input.InstanceGuid != options.SearchColumn && (options.SortMode == PanelSortMode.SourceOrder || column.Input.InstanceGuid != options.SortColumn) &&
+                if (column.Target == PanelInputType.Automatic && column.Input.InstanceGuid != options.SearchColumn && (options.SortMode == PanelSortMode.SourceOrder || column.Input.InstanceGuid != options.SortColumn) &&
                     (column != PairedColumn || !KeepPairedPresentation(options)))
                     column.ReleasePresentation();
         }
@@ -183,11 +185,16 @@ namespace BetterGhPanel
             ConfigureColumnGeometry();
             Session.SetTableSource(CurrentTableSource(), false);
         }
-        private void ConfigureColumnGeometry() => Session.ConfigureColumnGeometry(_tableColumns,
-            (column, position) => column.Snapshot is PanelSnapshot snapshot && ColumnMeasurementCurrent(column, snapshot, position)
-                ? PrepareGeometrySource(column.Sources[position], column.Measurements[position],
-                    () => ColumnMeasurementCurrent(column, snapshot, position)) : null,
-            ColumnMeasurementCurrent, PairedColumn);
+        private void ConfigureColumnGeometry()
+        {
+            WatchReferences(_measurementSnapshot?.SupportsSearchMode(PanelSearchMode.ObjectId) == true ||
+                _tableColumns.Exists(c => c.Snapshot?.SupportsSearchMode(PanelSearchMode.ObjectId) == true));
+            Session.ConfigureColumnGeometry(_tableColumns,
+                (column, position) => column.Snapshot is PanelSnapshot snapshot && ColumnMeasurementCurrent(column, snapshot, position)
+                    ? PrepareGeometrySource(column.Sources[position], column.Measurements[position],
+                        () => ColumnMeasurementCurrent(column, snapshot, position)) : null,
+                ColumnMeasurementCurrent, PairedColumn);
+        }
 
         private bool ColumnMeasurementCurrent(PanelTableColumn column, PanelSnapshot snapshot, int position)
         {
