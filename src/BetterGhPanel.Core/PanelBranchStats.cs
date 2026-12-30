@@ -31,7 +31,7 @@ namespace BetterGhPanel.Core
         private static readonly string[] Kinds = { "N", "L", "A", "V", "Angle" };
         private IEnumerable<string> KindNames => Kinds.Where((_, index) => (_kinds & (1 << index)) != 0);
         public string MixedLabel => "mixed " + string.Join(" / ", KindNames);
-        public string Note => Mixed ? MixedLabel : _missing > 0 && _missing == Skipped ? _missing + " without F" : Skipped > 0 ? Skipped + " skipped" : "";
+        public string Note => Mixed ? MixedLabel : _missing > 0 && _missing == Skipped ? _missing + " missing partners" : Skipped > 0 ? Skipped + " skipped" : "";
         public string HeaderSuffix => Mixed || !_hasUnits ? "" : (_kinds == 1 ? "" : " · " + string.Join(" / ", KindNames)) + (_units.Length > 0 ? " · " + _units : "");
         internal static string CommonHeaderSuffix(IEnumerable<PanelBranchStats> branches)
         {
@@ -48,7 +48,7 @@ namespace BetterGhPanel.Core
             "Skipped " + string.Join(", ", SkipReasons()) + ".";
         private IEnumerable<string> SkipReasons()
         {
-            if (_missing > 0) yield return _missing + " without F";
+            if (_missing > 0) yield return _missing + " missing partners";
             if (_nulls > 0) yield return _nulls + " null";
             if (_invalid > 0) yield return _invalid + " invalid";
             if (_unverified > 0) yield return _unverified + " unverified";

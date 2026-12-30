@@ -75,8 +75,29 @@ namespace BetterGhPanel
             return row;
         }
 
-        private string? PairedGroupingUnavailable(PanelQueryOptions options) => options.ShowsDataListLength
-            ? "Grouping by F is unavailable while D shows List length." : PanelOwner.PairedUnavailableReason;
+        private IEnumerable<(Guid Id, string Title, bool Available)> AnalysisInputs()
+        {
+            string data = PanelOwner.TableHeaderTitle(0);
+            yield return (Guid.Empty, data == "D" ? data : "D · " + data, true);
+            foreach (var column in PanelOwner.TableColumns)
+            {
+                string name = PanelOwner.HeaderTitleForInput(column.Input);
+                yield return (column.Input.InstanceGuid, name == column.Symbol ? name : column.Symbol + " · " + name,
+                    column.Pair != null && column.Error == null);
+            }
+        }
+
+        private CanvasMenuRow FilterInputRow(Guid id, string title, bool enabled, bool path, PanelQueryOptions options) =>
+            new CanvasMenuRow((path ? "Paths in · " : "Types in · ") + title, id == (path ? options.PathColumn : options.TypeColumn), canvas =>
+            {
+                var next = PanelOwner.Session.Options;
+                if (path) { next.PathColumn = id; next.BranchPath = null; next.BranchPrefix = false; }
+                else { next.TypeColumn = id; next.TypeName = null; next.OnlyInvalid = false; }
+                PanelOwner.RecordQueryUndo("Panel+ filter input", options, next);
+                PanelOwner.UpdateSearchTarget(next);
+                PanelOwner.OnPingDocument()?.Modified();
+                OpenMenuPage(path ? CanvasMenuKind.Branch : CanvasMenuKind.Type, canvas);
+            }) { Enabled = enabled };
 
         private Action<GH_Canvas> ChangeQuery(string undoName, Action<PanelQueryOptions> change) => canvas =>
         {
@@ -99,13 +120,15 @@ namespace BetterGhPanel
                     ChangeQuery("Panel+ type filter", query => { query.TypeName = null; query.OnlyInvalid = false; })),
                 new CanvasMenuRow("Invalid only", options.OnlyInvalid, ChangeQuery("Panel+ type filter", query => query.OnlyInvalid = !query.OnlyInvalid))
             };
+            if (PanelOwner.TableColumns.Count > 0 || options.TypeColumn != Guid.Empty)
+                rows.InsertRange(0, AnalysisInputs().Select(input => FilterInputRow(input.Id, input.Title, input.Available, false, options)));
             foreach (var name in _menu.Types)
             {
                 string hint = CanvasMenu.ShortTypeName(name);
                 rows.Add(new CanvasMenuRow(hint == name ? name : hint + " · " + name, name == options.TypeName,
                     ChangeQuery("Panel+ type filter", query => query.TypeName = name)));
             }
-            AddCastRows(rows, Guid.Empty);
+            AddCastRows(rows, options.TypeColumn);
             return rows;
         }
 
@@ -209,6 +232,11 @@ namespace BetterGhPanel
                 });
                 canvas.Invalidate();
             });
+            if (index < 2 + _menu.PathInputs)
+            {
+                var input = AnalysisInputs().ElementAt(index - 2);
+                return FilterInputRow(input.Id, input.Title, input.Available, true, options);
+            }
             string path = _menu.BranchPathAt(index);
             return new CanvasMenuRow(_menu.BranchLabel(index), path == options.BranchPath, CloseMenuAnd(canvas => SetBranchFilter(path)));
         }
@@ -254,16 +282,30 @@ namespace BetterGhPanel
         private List<CanvasMenuRow> SearchModeMenuRows(PanelQueryOptions options)
         {
             var rows = new List<CanvasMenuRow>();
-            if (_menu.SearchTargetRows > 0) rows.Add(new CanvasMenuRow("Search in") { Enabled = false, SearchTarget = true });
-            foreach (var column in PanelOwner.TableColumns)
-            {
-                if (column == PanelOwner.PairedColumn) continue;
-                var id = column.Input.InstanceGuid;
-                rows.Add(new CanvasMenuRow("Search in · " + PanelOwner.HeaderTitleForInput(column.Input), options.SearchColumn == id,
-                    CloseMenuAnd(canvas => SetSearchTarget(canvas, true, id, PanelOwner.ColumnSnapshot(column)))) { Enabled = column.HasPairedItems });
-            }
+            if (_menu.SearchTargetRows > 0)
+                foreach (var input in AnalysisInputs())
+                {
+                    bool paired = input.Id != Guid.Empty;
+                    var column = PanelOwner.Column(input.Id);
+                    var id = column == PanelOwner.PairedColumn ? Guid.Empty : input.Id;
+                    rows.Add(new CanvasMenuRow("Search in · " + input.Title,
+                        options.SearchMode != PanelSearchMode.Condition && options.SearchPaired == paired && options.SearchColumn == id,
+                        CloseMenuAnd(canvas => SetSearchTarget(canvas, paired, id,
+                            paired ? PanelOwner.ColumnSnapshot(column) : PanelOwner.Session.Snapshot)))
+                        { Enabled = !paired || column?.HasPairedItems == true });
+                }
             foreach (var choice in _menu.SearchChoicesShown)
-                rows.Add(new CanvasMenuRow(choice.Label, choice.Value == options.SearchMode, CloseMenuAnd(canvas => ChooseSearchMode(canvas, choice.Value))));
+            {
+                var row = new CanvasMenuRow(choice.Label, choice.Value == options.SearchMode, CloseMenuAnd(canvas => ChooseSearchMode(canvas, choice.Value)));
+                if (choice.Value == PanelSearchMode.Condition)
+                {
+                    row.TooltipTitle = "Compare inputs";
+                    row.TooltipText = "C1 > F AND (D <= 5 OR C2 = \"A\")";
+                    row.TooltipDescription = "Use the port names shown here. AND runs before OR. Missing partners fail that comparison.";
+                    rows.Insert(0, row);
+                }
+                else rows.Add(row);
+            }
             return rows;
         }
 
@@ -433,14 +475,25 @@ namespace BetterGhPanel
         {
             bool grouping = _menu.GroupingChoices;
             var rows = new List<CanvasMenuRow> { new CanvasMenuRow("Turn off", choose: CloseMenuAnd(canvas => PanelOwner.SetBranchStats(false))) };
+            Guid? key = options.GroupByPaired || options.GroupByData || options.CreateSet && !options.ShowsDataListLength
+                ? options.GroupColumn : (Guid?)null;
+            var values = options.StatsColumn;
             if (grouping)
             {
-                Action<GH_Canvas> Per(bool paired, bool fromF = false) => canvas => { PanelOwner.SetStatsGrouping(true, null, paired, fromF); canvas.Invalidate(); };
-                rows.Add(new CanvasMenuRow(_menu.Flattened ? "D stats · all items" : "D stats · per branch", options.BranchStats && !options.GroupByPaired && !options.PairedStatsByData, Per(false))
-                { Section = true });
-                rows.Add(PairedRow(new CanvasMenuRow("D stats · per F value", options.BranchStats && options.GroupByPaired, Per(true)), PairedGroupingUnavailable(options)));
-                rows.Add(PairedRow(new CanvasMenuRow("F stats · per D value", options.PairedStatsByData, Per(false, true)),
-                    options.ShowsDataListLength ? "Turn off List length to group by D value." : PanelOwner.PairedUnavailableReason));
+                var inputs = AnalysisInputs().ToArray();
+                if (options.CreateSet && key == Guid.Empty)
+                    values = inputs.FirstOrDefault(input => input.Id != Guid.Empty && input.Available).Id;
+                rows.Add(new CanvasMenuRow("Calculate stats on") { Section = true, Heading = true, Enabled = false });
+                foreach (var input in inputs)
+                    rows.Add(new CanvasMenuRow(input.Title, values == input.Id,
+                        KeepMenuOpen(() => PanelOwner.SetAnalysis(true, null, input.Id, key))) { Enabled = input.Available });
+                rows.Add(new CanvasMenuRow("Group by") { Section = true, Heading = true, Enabled = false });
+                rows.Add(new CanvasMenuRow(_menu.Flattened ? "All items" : "Branch", !key.HasValue,
+                    KeepMenuOpen(() => PanelOwner.SetAnalysis(true, null, values, null))));
+                foreach (var input in inputs)
+                    rows.Add(new CanvasMenuRow(input.Title + " value", key == input.Id,
+                        KeepMenuOpen(() => PanelOwner.SetAnalysis(true, null, values, input.Id)))
+                        { Enabled = input.Available && !options.ShowsDataListLength });
             }
             rows.Add(new CanvasMenuRow(grouping ? "Rows in this order" : "Rows per branch, in this order") { Section = true, Heading = true, Enabled = false });
             for (int bit = 0; bit < 8; bit++)
@@ -450,9 +503,7 @@ namespace BetterGhPanel
                 {
                     var picks = PanelOwner.StatKinds ^ stat;
                     if (picks == 0) ShowNotice(canvas, "Keep at least one stat, or use Turn off");
-                    else if (options.CreateSet && !options.ShowsDataListLength && PanelOwner.PairedUnavailableReason == null)
-                        PanelOwner.SetStatsGrouping(true, picks, options.GroupByPaired, !options.GroupByPaired);
-                    else PanelOwner.SetBranchStats(true, picks);
+                    else PanelOwner.SetAnalysis(true, picks, values, key);
                     canvas.Invalidate();
                 }) { Tail = bit == 6 ? "max − min" : bit == 7 ? "population" : "" });
             }
@@ -462,14 +513,17 @@ namespace BetterGhPanel
 
         private List<CanvasMenuRow> CreateSetMenuRows(PanelQueryOptions options)
         {
-            Action<GH_Canvas> Set(bool on, bool paired) => CloseMenuAnd(canvas => PanelOwner.SetTreeTools(PanelOwner.TrimDepth, PanelOwner.FlattenTree,
-                PanelOwner.ReverseTree, PanelOwner.SimplifyTree, on, PanelOwner.CleanTree, paired));
-            return new List<CanvasMenuRow>
-            {
-                new CanvasMenuRow("Turn off", choose: Set(false, false)),
-                new CanvasMenuRow("Group by · D value", options.CreateSet && !options.GroupByPaired, Set(true, false)) { Section = true },
-                PairedRow(new CanvasMenuRow("Group by · F value", options.CreateSet && options.GroupByPaired, Set(true, true)), PairedGroupingUnavailable(options))
-            };
+            Action<GH_Canvas> Set(bool on, Guid id) => CloseMenuAnd(canvas => PanelOwner.SetTreeTools(PanelOwner.TrimDepth, PanelOwner.FlattenTree,
+                PanelOwner.ReverseTree, PanelOwner.SimplifyTree, on, PanelOwner.CleanTree, id != Guid.Empty, id));
+            var rows = new List<CanvasMenuRow> { new CanvasMenuRow("Turn off", choose: Set(false, Guid.Empty)) };
+            foreach (var input in AnalysisInputs())
+                rows.Add(new CanvasMenuRow("Group by · " + input.Title + " value",
+                    options.CreateSet && options.GroupColumn == input.Id, Set(true, input.Id))
+                {
+                    Section = input.Id == Guid.Empty,
+                    Enabled = input.Available && (input.Id == Guid.Empty || !options.ShowsDataListLength)
+                });
+            return rows;
         }
     }
 }

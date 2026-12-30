@@ -21,11 +21,11 @@ namespace BetterGhPanel.Runtime
         private CancellationTokenSource? _queryCancellation;
         private PanelQueryOptions _options = new PanelQueryOptions();
         // The owning component's settings and capture fences, fixed at construction.
+        private readonly Action<PanelQueryOptions> _applyAnalysisInputs;
         private readonly Func<int> _decimalPlaces;
         private readonly Func<double> _roundUpFactor;
         private readonly Func<PanelFormula?> _formula;
-        private readonly Func<bool> _createSet, _groupByPaired, _pairedStatsByData, _branchStats, _outputValues;
-        private readonly Func<PanelStatKinds> _statKinds;
+        private readonly Func<bool> _outputValues;
         private readonly Func<int, PreparedMeasurement<PanelGeometryInfo>?> _prepareGeometry;
         private readonly Func<PanelSnapshot, int, bool> _geometrySourceCurrent;
         private readonly Func<PanelSnapshot, bool> _captureCurrent;
@@ -36,13 +36,13 @@ namespace BetterGhPanel.Runtime
         private bool _disposed;
 
         internal PanelSession(Action invalidate, Func<int> decimalPlaces, Func<double> roundUpFactor, Func<PanelFormula?> formula,
-            Func<bool> createSet, Func<bool> groupByPaired, Func<bool> pairedStatsByData, Func<bool> branchStats, Func<PanelStatKinds> statKinds, Func<bool> outputValues,
+            Func<bool> outputValues,
             Func<int, PreparedMeasurement<PanelGeometryInfo>?> prepareGeometry, Func<PanelSnapshot, int, bool> geometrySourceCurrent,
-            Func<PanelSnapshot, bool> captureCurrent)
+            Func<PanelSnapshot, bool> captureCurrent, Action<PanelQueryOptions> applyAnalysisInputs)
         {
+            _applyAnalysisInputs = applyAnalysisInputs;
             _invalidate = invalidate;
             _decimalPlaces = decimalPlaces; _roundUpFactor = roundUpFactor; _formula = formula;
-            _createSet = createSet; _groupByPaired = groupByPaired; _pairedStatsByData = pairedStatsByData; _branchStats = branchStats; _statKinds = statKinds;
             _outputValues = outputValues; _prepareGeometry = prepareGeometry;
             _geometrySourceCurrent = geometrySourceCurrent; _captureCurrent = captureCurrent;
             _geometryScheduler = new GeometryMeasurementScheduler(action => RhinoApp.InvokeOnUiThread(action));
@@ -241,11 +241,12 @@ namespace BetterGhPanel.Runtime
             next.DecimalPlaces = _decimalPlaces();
             next.RoundUpFactor = _roundUpFactor();
             next.Formula = _formula();
-            next.BranchStats = _branchStats();
-            next.StatKinds = _statKinds();
-            next.PairedStatsByData = _pairedStatsByData();
-            next.CreateSet = _createSet();
-            next.GroupByPaired = _groupByPaired() && !next.ShowsDataListLength;
+            if (next.SearchMode == PanelSearchMode.Condition)
+            {
+                next.SearchColumn = Guid.Empty;
+                next.SearchPaired = false;
+            }
+            _applyAnalysisInputs(next);
             next.OutputValues = _outputValues() && (next.DisplaysDataFilterValue || next.CreateSet);
             next.DecimalPlaces = Math.Max(PanelUnits.AutomaticDecimals, Math.Min(PanelUnits.MaximumDecimals, next.DecimalPlaces));
             // Canonical paths keep direct input, saved options and menu checkmarks
@@ -274,29 +275,43 @@ namespace BetterGhPanel.Runtime
             var token = cancellation.Token;
             var snapshot = Snapshot;
             var options = _options.Clone();
-            bool needsPaired = options.GroupByPaired || options.PairedStatsByData;
-            options.PairedGroupingUnavailable = needsPaired && (_pairedColumn?.Pair == null ||
-                _pairedColumn.Error != null || options.PairedStatsByData && options.ShowsDataListLength);
+            // Resolve each role against D independently, sharing one snapshot and measurement pass per input.
+            var sources = new Dictionary<PanelTableColumn, PanelPairedQuerySource>();
+            var presentation = new HashSet<PanelTableColumn>();
+            PanelTableColumn? Column(Guid id) => _columns.Find(c => c.Input.InstanceGuid == id);
+            PanelPairedQuerySource? Source(PanelTableColumn? column, bool measure = false)
+            {
+                if (column?.Snapshot is not PanelSnapshot values || column.Pair is not PanelPairedData map || column.Error != null) return null;
+                if (measure) presentation.Add(column);
+                if (!sources.TryGetValue(column, out var source))
+                    sources[column] = source = new PanelPairedQuerySource(values, map.ItemAt, map.Flattened);
+                return source;
+            }
             var searchColumn = options.SearchPaired ? SearchTarget : null;
             options.SearchFormula = searchColumn?.Formula;
-            options.PairedFormula = _pairedColumn?.Formula;
-            if (options.SearchColumn != Guid.Empty && searchColumn?.Snapshot is PanelSnapshot columnSnapshot && searchColumn.Pair is PanelPairedData map)
-                options.ColumnSearchSource = new PanelPairedQuerySource(columnSnapshot, map.ItemAt, map.Flattened);
-            var searchQueue = searchColumn?.Geometry;
-            bool measureColumn = !options.PairedGroupingUnavailable && options.ColumnSearchSource?.Snapshot.HasMeasurableGeometry == true && searchQueue != null &&
-                !options.DisplayFilterValue && !string.IsNullOrWhiteSpace(options.Search);
-            var paired = options.SearchPaired && options.SearchColumn == Guid.Empty || needsPaired ? _pairedColumn : null;
-            var pairedSnapshot = paired?.Snapshot;
-            var pairedQueue = paired?.Geometry;
-            if (pairedSnapshot != null && paired?.Pair is PanelPairedData pair)
-                options.PairedSource = new PanelPairedQuerySource(pairedSnapshot, pair.ItemAt, pair.Flattened);
-            options.SortPairedKey = options.CreateSet && options.GroupByPaired && paired != null &&
-                paired.Input.InstanceGuid == options.SortColumn;
-            bool measurePaired = !options.PairedGroupingUnavailable && pairedSnapshot?.HasMeasurableGeometry == true && pairedQueue != null &&
-                (needsPaired || options.SearchPaired && !options.DisplayFilterValue && (PanelQueryEngine.UsesDisplayedText(options) ||
-                    !string.IsNullOrWhiteSpace(options.Search) &&
-                    (options.SearchMode >= PanelSearchMode.Length && options.SearchMode <= PanelSearchMode.Volume || PanelProperties.IsProperty(options.SearchMode))));
-            bool measureGeometry = !options.PairedGroupingUnavailable && snapshot.HasMeasurableGeometry && PanelQueryEngine.RequiresGeometryMeasurements(options);
+            options.ColumnSearchSource = Source(searchColumn);
+            options.TypeSource = Source(Column(options.TypeColumn));
+            options.PathSource = Source(Column(options.PathColumn));
+            var key = Column(options.GroupColumn);
+            var stats = Column(options.StatsColumn);
+            options.StatsSource = Source(stats, true);
+            options.StatsFormula = stats?.Formula;
+            options.PairedSource = Source(key, true);
+            options.PairedFormula = key?.Formula;
+            options.SortPairedKey = options.CreateSet && options.GroupByPaired && options.GroupColumn == options.SortColumn;
+            if (options.SearchMode == PanelSearchMode.Condition && !string.IsNullOrWhiteSpace(options.Search))
+            {
+                var inputs = new Dictionary<string, PanelCondition.Input>();
+                foreach (var column in _columns)
+                    if (options.ConditionUses(column.Symbol) && Source(column, true) is PanelPairedQuerySource source)
+                        inputs[column.Symbol] = new PanelCondition.Input(source, column.Formula);
+                options.ConditionInputs = inputs;
+            }
+            var measurementsNeeded = sources.Where(entry => !options.MissingAnalysisInput && entry.Value.Snapshot.HasMeasurableGeometry &&
+                entry.Key.Geometry != null && (presentation.Contains(entry.Key) || entry.Key == searchColumn && !options.DisplayFilterValue &&
+                    !string.IsNullOrEmpty(options.Search)))
+                .Select(entry => (Column: entry.Key, Source: entry.Value, Queue: entry.Key.Geometry!, Presentation: presentation.Contains(entry.Key))).ToArray();
+            bool measureGeometry = !options.MissingAnalysisInput && snapshot.HasMeasurableGeometry && PanelQueryEngine.RequiresGeometryMeasurements(options);
             var sortColumn = options.BranchStats || options.SortPairedKey || options.SortMode == PanelSortMode.SourceOrder ? null :
                 _columns.Find(column => column.Input.InstanceGuid == options.SortColumn && column.Snapshot?.HasMeasurableGeometry == true);
             var sortSnapshot = sortColumn?.Snapshot;
@@ -309,7 +324,7 @@ namespace BetterGhPanel.Runtime
             if (_awaitingSnapshot) { Notify(); return; }
             PanelQueryWork? work = null;
             // Managed queries can yield between rows, regex before every match.
-            if (!measureGeometry && !measureColumn && !measurePaired && sortColumn == null)
+            if (!measureGeometry && measurementsNeeded.Length == 0 && sortColumn == null)
             {
                 try
                 {
@@ -367,27 +382,14 @@ namespace BetterGhPanel.Runtime
                         }));
                         if (!await completion.Task.ConfigureAwait(false)) return;
                     }
-                    if (measurePaired && options.PairedSource is PanelPairedQuerySource source)
+                    foreach (var demand in measurementsNeeded)
                     {
-                        var candidates = PanelQueryEngine.PairedGeometryCandidates(snapshot, options, source, token).ToArray();
-                        if (candidates.Length > 0)
-                        {
-                            if (!await pairedQueue!.MeasureAsync(source.Snapshot, candidates, token, requiredForQuery: true).ConfigureAwait(false)) return;
-                            source.Measurements = await pairedQueue.CaptureCompletedAsync(source.Snapshot, candidates, token).ConfigureAwait(false);
-                            if (source.Measurements == null) return;
-                        }
-                    }
-                    if (measureColumn && options.ColumnSearchSource is PanelPairedQuerySource target)
-                    {
-                        var filter = options.Clone();
-                        filter.GroupByPaired = filter.PairedStatsByData = false;
-                        var candidates = PanelQueryEngine.PairedGeometryCandidates(snapshot, filter, target, token).ToArray();
-                        if (candidates.Length > 0)
-                        {
-                            if (!await searchQueue!.MeasureAsync(target.Snapshot, candidates, token, requiredForQuery: true).ConfigureAwait(false)) return;
-                            target.Measurements = await searchQueue.CaptureCompletedAsync(target.Snapshot, candidates, token).ConfigureAwait(false);
-                            if (target.Measurements == null) return;
-                        }
+                        var source = demand.Source;
+                        var candidates = PanelQueryEngine.PairedGeometryCandidates(snapshot, options, source, token, demand.Presentation).ToArray();
+                        if (candidates.Length == 0) continue;
+                        if (!await demand.Queue.MeasureAsync(source.Snapshot, candidates, token, requiredForQuery: true).ConfigureAwait(false)) return;
+                        source.Measurements = await demand.Queue.CaptureCompletedAsync(source.Snapshot, candidates, token).ConfigureAwait(false);
+                        if (source.Measurements == null) return;
                     }
                     // Resume the same scan, statistics and sort state. Work already
                     // performed within the UI budget is never restarted.
@@ -405,7 +407,7 @@ namespace BetterGhPanel.Runtime
                         if (!CanPublish(snapshot, request, token)) return;
                         if (result != null &&
                             (measureGeometry && !_geometry.SourcesCurrent(snapshot) ||
-                             measurePaired && (!ReferenceEquals(paired?.Snapshot, pairedSnapshot) || !pairedQueue!.SourcesCurrent(pairedSnapshot!)) ||
+                             measurementsNeeded.Any(m => !ReferenceEquals(m.Column.Snapshot, m.Source.Snapshot) || !m.Queue.SourcesCurrent(m.Source.Snapshot)) ||
                              sortColumn != null && (sortSnapshot == null || sortQueue == null ||
                                  !ReferenceEquals(sortColumn.Snapshot, sortSnapshot) || !sortQueue.SourcesCurrent(sortSnapshot))))
                             result = null;

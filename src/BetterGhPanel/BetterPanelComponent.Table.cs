@@ -18,8 +18,19 @@ namespace BetterGhPanel
         internal int InputBranchCount => _inputTree?.PathCount ?? 0;
         internal IReadOnlyList<PanelTableColumn> TableColumns => _tableColumns;
         internal PanelTableColumn? PairedColumn => _tableColumns.Count > 0 && _tableColumns[0].Input == Params.Input[1] ? _tableColumns[0] : null;
+        internal PanelTableColumn? Column(Guid id) => _tableColumns.Find(c => c.Input.InstanceGuid == id);
+        internal string AnalysisTitle(Guid id) => id == Guid.Empty ? TableHeaderTitle(0) :
+            Column(id) is PanelTableColumn column ? HeaderTitleForInput(column.Input) : "Missing input";
+        internal int StatsIndex(PanelQueryResult result) => _tableColumns.FindIndex(c => c.Input.InstanceGuid == result.StatsColumn) + 1;
+        private bool UsesAnalysisInput(PanelTableColumn column, PanelQueryOptions options)
+        {
+            Guid id = column.Input.InstanceGuid;
+            if (id == GroupColumn || id == StatsColumn || id == options.TypeColumn || id == options.PathColumn) return true;
+            return options.ConditionUses(column.Symbol);
+        }
+
         // The colour menu needs F's captured type even while colour is off.
-        private bool KeepPairedPresentation(PanelQueryOptions options) => options.SearchPaired && options.SearchColumn == Guid.Empty || GroupByPaired || PairedStatsByData ||
+        private bool KeepPairedPresentation(PanelQueryOptions options) => options.SearchPaired && options.SearchColumn == Guid.Empty || PairedColumn != null && UsesAnalysisInput(PairedColumn, options) ||
             LabelSource >= PanelLabelSource.Paired || ColourByPaired;
         private bool UsesPairedPreviewValues => LabelSource >= PanelLabelSource.Paired || ColourByPaired && ActiveValuePalette != PanelValuePalette.Off;
 
@@ -55,7 +66,6 @@ namespace BetterGhPanel
             _tableColumns.Find(c => c.Input.InstanceGuid == Session.Options.SearchColumn);
         internal string? SearchUnavailableReason => Session.Options.SearchColumn == Guid.Empty ? PairedUnavailableReason :
             SearchTarget?.Pair == null ? "Search input is missing or cannot be paired with D." : null;
-        internal PanelSnapshot SearchSnapshotForPort(bool paired) => paired ? ColumnSnapshot(PairedColumn) : Session.Snapshot;
         internal PanelSnapshot ColumnSnapshot(PanelTableColumn? column)
         {
             column?.Capture(_geometryUnits);
@@ -78,7 +88,7 @@ namespace BetterGhPanel
 
         internal string ResultColumnCell(PanelTableColumn column, PanelQueryResult result, int position)
         {
-            if (column == PairedColumn && result.DisplaySet?.IsPaired == true) return result.DisplaySet.Values[position].Text;
+            if (column.Input.InstanceGuid == result.GroupColumn && result.DisplaySet?.IsPaired == true) return result.DisplaySet.Values[position].Text;
             if (ShowsPairedComparison(column)) return PairedComparisonValue(position);
             return column.Cell(result, position, UnitConversion, DecimalPlaces, RoundUpFactor);
         }
@@ -120,7 +130,7 @@ namespace BetterGhPanel
             {
                 var column = new PanelTableColumn(Params.Input[1], paired, pairedTree, pairedError, livePairedTree);
                 column.Target = InputTypeFor(column.Input);
-                if (column.Target != PanelInputType.Automatic || PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || KeepPairedPresentation(Session.Options)) column.Capture(units);
+                if (column.Target != PanelInputType.Automatic || PanelSplit || UsesAnalysisInput(column, Session.Options) || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || KeepPairedPresentation(Session.Options)) column.Capture(units);
                 if (_columnFormulas.TryGetValue(column.Input.InstanceGuid, out var formula)) column.Formula = formula;
                 columns.Add(column);
             }
@@ -133,7 +143,7 @@ namespace BetterGhPanel
                 var map = PanelOutputOperations.Pair(inputTree, tree, sources, TrimDepth, SimplifyTree, FlattenTree, ReverseTree, out var error, CleanTree);
                 var column = new PanelTableColumn(Params.Input[index], map, tree, error, live);
                 column.Target = InputTypeFor(column.Input);
-                if (column.Target != PanelInputType.Automatic || PanelSplit || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid) column.Capture(units);
+                if (column.Target != PanelInputType.Automatic || PanelSplit || UsesAnalysisInput(column, Session.Options) || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid) column.Capture(units);
                 if (_columnFormulas.TryGetValue(column.Input.InstanceGuid, out var formula)) column.Formula = formula;
                 columns.Add(column);
             }
@@ -144,7 +154,7 @@ namespace BetterGhPanel
         internal bool EffectiveTableVisible => (Attributes as BetterPanelAttributes)?.EffectiveTableVisible == true;
         internal bool TableSummariesCurrent => !PanelSplit || SummariesCurrent(Session.Result);
         private bool SummariesCurrent(PanelQueryResult result) => result.BranchStats != null
-            ? TableColumns.All(column => result.StatGroups != null && column == PairedColumn || column.Snapshot == null || column.Pair == null || result.ColumnBranchStats.ContainsKey(column.Input.InstanceGuid))
+            ? TableColumns.All(column => column.Input.InstanceGuid == result.GroupColumn || column.Input.InstanceGuid == result.StatsColumn || column.Snapshot == null || column.Pair == null || result.ColumnBranchStats.ContainsKey(column.Input.InstanceGuid))
             : !(result.DisplaySet != null || Session.Options.DisplaysDataFilterValue && Session.Options.SearchMode == PanelSearchMode.ListLength) ||
             TableColumns.All(column => column.SummaryCurrent(result));
         private void RequireTableSummaries(PanelQueryResult result)
@@ -155,7 +165,7 @@ namespace BetterGhPanel
         {
             if (PanelSplit) return;
             foreach (var column in _tableColumns)
-                if (column.Target == PanelInputType.Automatic && column.Input.InstanceGuid != options.SearchColumn && (options.SortMode == PanelSortMode.SourceOrder || column.Input.InstanceGuid != options.SortColumn) &&
+                if (column.Target == PanelInputType.Automatic && !UsesAnalysisInput(column, options) && column.Input.InstanceGuid != options.SearchColumn && (options.SortMode == PanelSortMode.SourceOrder || column.Input.InstanceGuid != options.SortColumn) &&
                     (column != PairedColumn || !KeepPairedPresentation(options)))
                     column.ReleasePresentation();
         }
@@ -172,6 +182,8 @@ namespace BetterGhPanel
             }
             ReleaseInactiveColumns(options);
             if (KeepPairedPresentation(options)) PairedColumn?.Capture(_geometryUnits);
+            foreach (var input in _tableColumns)
+                if (UsesAnalysisInput(input, options)) input.Capture(_geometryUnits);
             column?.Capture(_geometryUnits);
             _tableColumns.Find(c => c.Input.InstanceGuid == options.SearchColumn)?.Capture(_geometryUnits);
             ConfigureColumnGeometry();
@@ -232,28 +244,34 @@ namespace BetterGhPanel
         private PanelTableSource? CurrentTableSource() => PanelSplit ? PanelTableColumn.ViewSource(TableColumns, !PanelMinimized) : null;
         private int[] ColumnCopyItems(PanelTableColumn column, PanelQueryResult result,
             IReadOnlyList<int> positions, IReadOnlyList<string> branches) =>
-            column == PairedColumn && result.DisplaySet?.IsPaired == true ? Array.Empty<int>() :
+            column.Input.InstanceGuid == result.GroupColumn && result.DisplaySet?.IsPaired == true ? Array.Empty<int>() :
                 positions.SelectMany(position => column.CellItems(result, position))
                 .Concat(branches.SelectMany(path => column.BranchItems(result, path))).Distinct().ToArray();
 
         internal string StatsTsv(PanelQueryResult result, bool includeColumns)
         {
             if (includeColumns) RequireTableSummaries(result);
-            var columns = includeColumns ? TableColumns.Where(column => result.StatGroups == null || column != PairedColumn).ToArray() : Array.Empty<PanelTableColumn>();
+            var columns = new List<Guid>();
+            if (includeColumns)
+            {
+                if (result.ColumnBranchStats.ContainsKey(Guid.Empty)) columns.Add(Guid.Empty);
+                columns.AddRange(TableColumns.Select(c => c.Input.InstanceGuid)
+                    .Where(id => id != result.GroupColumn && id != result.StatsColumn));
+            }
             bool countOnly = result.StatRows.All(kind => kind == PanelStatKinds.Count);
             // A column without one shared metric/unit keeps the unit in each cell.
-            var suffixes = new[] { result.StatHeaderSuffix }.Concat(columns.Select(column => result.ColumnBranchStats.TryGetValue(column.Input.InstanceGuid, out var branches)
-                ? PanelBranchStats.CommonHeaderSuffix(branches.Values) : "")).ToArray();
-            var titles = new[] { result.PairedStatsByData ? HeaderTitleForInput(Params.Input[1]) : TableHeaderTitle(0) }.Concat(columns.Select(column => HeaderTitleForInput(column.Input)))
+            var suffixes = new[] { result.StatHeaderSuffix }.Concat(columns.Select(id =>
+                result.ColumnStatHeaderSuffixes.TryGetValue(id, out var suffix) ? suffix : "")).ToArray();
+            var titles = new[] { AnalysisTitle(result.StatsColumn) }.Concat(columns.Select(AnalysisTitle))
                 .Select((title, index) => title + (countOnly ? "" : suffixes[index]));
-            string keyHeader = result.StatGroups == null ? "" : PanelTableTsv.Escape(result.PairedStatsByData ? TableHeaderTitle(0) : HeaderTitleForInput(Params.Input[1])) + "\t";
+            string keyHeader = result.StatGroups == null ? "" : PanelTableTsv.Escape(AnalysisTitle(result.GroupColumn)) + "\t";
             var text = new System.Text.StringBuilder("Path\t" + keyHeader + "Stat\t" + string.Join("\t", titles.Select(PanelTableTsv.Escape)) + Environment.NewLine);
             foreach (string path in result.StatPaths)
                 foreach (var kind in result.StatRows)
                 {
                     var address = result.StatGroups == null ? new[] { path } : new[] { path, result.StatGroups[path].Key.Text };
                     IReadOnlyList<string> cells = address.Concat(new[] { PanelBranchStats.Name(kind), result.BranchStats![path].Format(kind, result.StatDecimals, suffixes[0].Length == 0) })
-                        .Concat(columns.Select((column, index) => result.ColumnBranchStats.TryGetValue(column.Input.InstanceGuid, out var branches)
+                        .Concat(columns.Select((id, index) => result.ColumnBranchStats.TryGetValue(id, out var branches)
                             ? branches[path].Format(kind, result.StatDecimals, suffixes[index + 1].Length == 0) : "—")).ToArray();
                     text.AppendLine(string.Join("\t", cells.Select(PanelTableTsv.Escape)));
                 }

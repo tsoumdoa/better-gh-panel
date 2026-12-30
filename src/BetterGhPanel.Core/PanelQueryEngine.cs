@@ -41,8 +41,17 @@ namespace BetterGhPanel.Core
             var query = options.Clone();
             if (query.ShowsDataListLength) query.GroupByPaired = false;
             query.PairedStatsByData &= query.BranchStats && !query.GroupByPaired;
-            if (query.PairedStatsByData && (query.PairedSource == null || query.ShowsDataListLength))
-                query.PairedGroupingUnavailable = true;
+            query.GroupByData = query.BranchStats && !query.GroupByPaired && (query.GroupByData || query.PairedStatsByData);
+            // Legacy callers supply a single F source. New callers bind the three roles separately.
+            if (query.GroupColumn == Guid.Empty && query.StatsColumn == Guid.Empty)
+            {
+                if (query.SearchColumn == Guid.Empty) query.ColumnSearchSource ??= query.PairedSource;
+                if (query.PairedStatsByData)
+                {
+                    query.StatsSource = query.PairedSource;
+                    query.StatsFormula = query.PairedFormula;
+                }
+            }
             return new PanelQueryWork(work => ExecuteSteps(snapshot, query, cancellationToken, measuredGeometry, work).GetEnumerator());
         }
 
@@ -53,9 +62,14 @@ namespace BetterGhPanel.Core
             cancellationToken.ThrowIfCancellationRequested();
             var search = new PanelSearchFilter(query);
             var scope = new PanelQueryScope(snapshot, query, search);
+            bool unavailable = query.MissingAnalysisInput;
             var statBranches = query.BranchStats ? new Dictionary<string, PanelBranchStats>(StringComparer.Ordinal) : null;
-            var pairedValues = query.PairedStatsByData ? PanelBranchStats.ColumnOptions(query, query.PairedFormula) : null;
-            var pairedStats = query.BranchStats && (query.GroupByPaired || query.PairedStatsByData) ? new PanelPairedGroups(snapshot, query) : null;
+            var pairedValues = query.PairedStatsByData || query.StatsColumn != Guid.Empty
+                ? PanelBranchStats.ColumnOptions(query, query.StatsFormula) : null;
+            var pairedStats = query.BranchStats && (query.GroupByPaired || query.GroupByData) ? new PanelPairedGroups(snapshot, query) : null;
+            // When two other inputs supply the key and output, D still has a statistics cell in the table.
+            var dataStats = query.BranchStats && pairedValues != null && !query.GroupByData && query.TableSource != null
+                ? new Dictionary<string, PanelBranchStats>(StringComparer.Ordinal) : null;
             var statPaths = pairedStats == null ? null : new List<string>();
             var statGroups = pairedStats == null ? null : new Dictionary<string, PanelPairedGroups.Group>(StringComparer.Ordinal);
             var statGroupPositions = pairedStats == null ? null : new Dictionary<int, string>();
@@ -92,7 +106,7 @@ namespace BetterGhPanel.Core
             }
 
             // Empty branches remain visible when browsing the tree, but not in item-filter results.
-            if (!query.PairedGroupingUnavailable && (!scope.HasItemFilter || query.BranchStats))
+            if (!unavailable && (!scope.HasItemFilter || query.BranchStats))
             {
                 for (var i = 0; i < snapshot.Branches.Count; i++)
                 {
@@ -102,7 +116,11 @@ namespace BetterGhPanel.Core
                     if (scope.MatchesBranch(branch) && (set == null || set.IncludeBranch(branch.Path)))
                     {
                         branches.Add(branch.Path);
-                        if (statBranches != null && pairedStats == null) statBranches[branch.Path] = new PanelBranchStats(query.StatKinds);
+                        if (statBranches != null && pairedStats == null)
+                        {
+                            statBranches[branch.Path] = new PanelBranchStats(query.StatKinds);
+                            dataStats?.Add(branch.Path, new PanelBranchStats(query.StatKinds));
+                        }
                         branchCounts[branch.Path] = 0;
                     }
                 }
@@ -119,12 +137,16 @@ namespace BetterGhPanel.Core
                 if (row.IsNull) warnings.NullCount++;
                 else if (row.Validity == PanelValidity.VerifiedInvalid) warnings.InvalidCount++;
                 else if (row.Validity == PanelValidity.Unverified) warnings.UnverifiedCount++;
-                if (query.PairedGroupingUnavailable || !scope.MatchesRow(row)) continue;
+                if (unavailable || !scope.MatchesRow(row, i)) continue;
                 PanelGeometryInfo? measured = null;
                 measuredGeometry?.TryGetValue(i, out measured);
-                if (query.SearchPaired)
+                if (search.Condition != null)
                 {
-                    if (search.HasFilter && !MatchesPartner(query.SearchColumn == Guid.Empty ? query.PairedSource : query.ColumnSearchSource, i, search, snapshot.UnitConversion, cancellationToken)) continue;
+                    if (!search.Condition.Matches(snapshot, query, i, measured)) continue;
+                }
+                else if (query.SearchPaired)
+                {
+                    if (search.HasFilter && !MatchesPartner(query.ColumnSearchSource, i, search, snapshot.UnitConversion, cancellationToken)) continue;
                 }
                 else if (!search.Matches(row, snapshot.UnitConversion, measured, cancellationToken)) continue;
                 if (set != null && !set.IncludeRow(i, measured)) continue;
@@ -148,12 +170,14 @@ namespace BetterGhPanel.Core
                     if (!statBranches.TryGetValue(statPath, out var stats))
                     {
                         statBranches.Add(statPath, stats = new PanelBranchStats(query.StatKinds));
+                        dataStats?.Add(statPath, new PanelBranchStats(query.StatKinds));
                         if (group != null) { statPaths!.Add(statPath); statGroups!.Add(statPath, group); }
                     }
                     statGroupPositions?.Add(i, statPath);
+                    dataStats?[statPath].Add(snapshot, row, i, query, measured);
                     if (pairedValues == null) stats.Add(snapshot, row, i, query, measured);
-                    else if (query.PairedSource is PanelPairedQuerySource source && source.PositionAt(i) is int item)
-                        // Min/Max selections refer to D positions, even when F is reordered.
+                    else if (query.StatsSource is PanelPairedQuerySource source && source.PositionAt(i) is int item)
+                        // Min/Max always refer to D positions, even when the source is reordered.
                         stats.Add(source.Snapshot, source.Snapshot.Rows[item], i, pairedValues, source.GeometryAt(i), snapshot.UnitConversion);
                     else stats.MissingPartner();
                 }
@@ -266,6 +290,7 @@ namespace BetterGhPanel.Core
             }
             cancellationToken.ThrowIfCancellationRequested();
             var result = new PanelQueryResult(snapshot, positions, viewIndices, statistics, orderedBranches, branches, viewIndex, displaySet, outputValues, warnings, hasFormulaValues);
+            result.GroupColumn = query.GroupColumn;
             if (!query.BranchStats && query.TableSource?.Extras != null && displaySet == null && !(query.DisplaysDataFilterValue && query.SearchMode == PanelSearchMode.ListLength))
                 foreach (var index in PanelTableIndex.Build(result, query.TableSource.Columns,
                     query.TableSource.Extras(result, rowPositions, !HasItemFilter(query)), work, cancellationToken))
@@ -286,10 +311,22 @@ namespace BetterGhPanel.Core
                     foreach (var kind in PanelBranchStats.Picks(query.StatKinds))
                         if (stats.Source(kind) >= 0) sources.Add(stats.Source(kind));
                 }
+                if (dataStats != null)
+                {
+                    foreach (var stats in dataStats.Values)
+                    {
+                        if (work.ShouldYield(beforeSlowStep: true)) yield return null;
+                        cancellationToken.ThrowIfCancellationRequested();
+                        stats.Complete(query, cancellationToken);
+                    }
+                    result.ColumnBranchStats.Add(Guid.Empty, dataStats);
+                    result.ColumnStatHeaderSuffixes.Add(Guid.Empty, PanelBranchStats.CommonHeaderSuffix(dataStats.Values));
+                }
                 result.BranchStats = new ReadOnlyDictionary<string, PanelBranchStats>(statBranches);
                 result.GroupedStatPaths = statPaths?.AsReadOnly();
                 result.StatGroups = statGroups;
-                result.PairedStatsByData = query.PairedStatsByData;
+                result.ColumnStats = pairedValues != null;
+                result.StatsColumn = query.StatsColumn;
                 result.StatGroupByPosition = statGroupPositions;
                 result.StatSources = sources;
                 result.StatRows = new List<PanelStatKinds>(PanelBranchStats.Picks(query.StatKinds)).AsReadOnly();
@@ -311,16 +348,16 @@ namespace BetterGhPanel.Core
         }
 
         internal static IEnumerable<int> PairedGeometryCandidates(PanelSnapshot snapshot, PanelQueryOptions options,
-            PanelPairedQuerySource source, CancellationToken token)
+            PanelPairedQuerySource source, CancellationToken token, bool? presentation = null)
         {
             var search = new PanelSearchFilter(options);
-            bool grouping = options.GroupByPaired || options.PairedStatsByData;
+            bool grouping = presentation ?? (options.GroupByPaired || options.PairedStatsByData);
             if (!grouping && (!search.HasFilter || !search.IsGeometry && !search.UsesDisplayText)) yield break;
             var scope = new PanelQueryScope(snapshot, options, search);
             for (int position = 0; position < snapshot.Rows.Count; position++)
             {
                 CheckCancellation(position, token);
-                if (!scope.MatchesRow(snapshot.Rows[position]) || source.PositionAt(position) is not int item) continue;
+                if (!scope.MatchesRow(snapshot.Rows[position], position) || source.PositionAt(position) is not int item) continue;
                 if (search.CanMeasure(source.Snapshot.Rows[item], forPresentation: grouping)) yield return item;
             }
         }
@@ -339,7 +376,7 @@ namespace BetterGhPanel.Core
         {
             if (options == null) throw new ArgumentNullException(nameof(options));
             options = DataMeasurementOptions(options);
-            if (UsesDisplayedText(options)) return true;
+            if (UsesDisplayedText(options) || options.ConditionUses("D")) return true;
             if (PresentationNeedsGeometry(options)) return true;
             bool hasSearch = !(options.DisplayFilterValue && options.SearchMode >= PanelSearchMode.Value) && !string.IsNullOrWhiteSpace(options.Search);
             if (hasSearch && (options.SearchMode == PanelSearchMode.Length ||
@@ -378,11 +415,11 @@ namespace BetterGhPanel.Core
             {
                 CheckCancellation(index, cancellationToken);
                 var row = snapshot.Rows[index];
-                bool forSet = (!query.BranchStats || query.PairedStatsByData) && setGeometry && (!query.DisplayFilterValue || row.GeometryInfo != null && PanelFilterValue.MatchesGeometry(query.SearchMode, row.GeometryInfo));
+                bool forSet = (!query.BranchStats || query.PairedStatsByData || query.GroupByData) && setGeometry && (!query.DisplayFilterValue || row.GeometryInfo != null && PanelFilterValue.MatchesGeometry(query.SearchMode, row.GeometryInfo));
                 bool propertySummary = PanelProperties.IsProperty(query.SearchMode) && !query.DisplayFilterValue && (sorting || forSet);
                 bool forQuery = (filter.HasFilter || sorting || forSet) && filter.CanMeasure(row, sorting || forSet, propertySummary);
                 bool forStats = query.BranchStats && PanelBranchStats.NeedsMeasurement(row, query) && filter.CanMeasure(row, forSorting: true);
-                if (!scope.MatchesRow(row) || !forQuery && !forStats) continue;
+                if (!scope.MatchesRow(row, index) || !forQuery && !forStats) continue;
                 candidates.Add(index);
             }
             cancellationToken.ThrowIfCancellationRequested();

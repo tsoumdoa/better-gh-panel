@@ -91,8 +91,8 @@ namespace BetterGhPanel
                 if (_session == null)
                 {
                     _session = new PanelSession(() => Instances.ActiveCanvas?.Invalidate(), () => DecimalPlaces, () => RoundUpFactor,
-                        () => PresentedFormula, () => CreateSetTree, () => GroupByPaired, () => PairedStatsByData, () => BranchStatsTree, () => StatKinds,
-                        () => OutputValues == PanelOutputValues.Values, PrepareCapturedGeometry, MeasurementSourceCurrent, CapturedSnapshotCurrent);
+                        () => PresentedFormula,
+                        () => OutputValues == PanelOutputValues.Values, PrepareCapturedGeometry, MeasurementSourceCurrent, CapturedSnapshotCurrent, ApplyAnalysisInputs);
                     _session.PreviewMeasurementsChanged += (_, __) => _highlight.InvalidateValues();
                     if (Locked) _session.InvalidateInput(suspended: true);
                     ResolveSortInput(_savedOptions);
@@ -101,7 +101,10 @@ namespace BetterGhPanel
                     {
                         if (!PanelSplit)
                         {
-                            ReleaseInactiveColumns(_session.Options);
+                            var query = _session.Options;
+                            ReleaseInactiveColumns(query);
+                            foreach (var column in _tableColumns)
+                                if (UsesAnalysisInput(column, query)) column.Capture(_geometryUnits);
                             if (_session.Options.SortMode == PanelSortMode.SourceOrder || _session.Options.SortColumn == Guid.Empty)
                                 _session.PrepareColumnSort(Guid.Empty, null);
                             ConfigureColumnGeometry();
@@ -150,7 +153,7 @@ namespace BetterGhPanel
             return new Grasshopper.Kernel.Parameters.Param_GenericObject
             {
                 Name = "Column " + number, NickName = "C" + number,
-                Description = "Optional data shown as a table column beside D, paired the same way as F. Shown only; never sent to outputs.",
+                Description = "Optional data shown as a table column beside D, paired the same way as F. Available for filters, grouping and statistics.",
                 Access = GH_ParamAccess.tree, Optional = true, MutableNickName = true
             };
         }
@@ -168,7 +171,7 @@ namespace BetterGhPanel
 
         protected override void RegisterOutputParams(GH_OutputParamManager p)
         {
-            p.AddGenericParameter("Data", "D", "Matching Items or displayed Values after tree tools, units, formula and filters. Stats: chosen numbers per branch or key, including F statistics grouped by D value. Unavailable stats are null. Set Items: all members in {path;k} ({k} when flattened); list-length sets use {k;path}. Set Values: unique values at displayed precision. Values use the shown rounding; unavailable values are null. Sorting changes only the view.", GH_ParamAccess.tree);
+            p.AddGenericParameter("Data", "D", "Matching Items or displayed Values after tree tools, units, formula and filters. Stats: chosen numbers per branch or key, using the selected input. Unavailable stats are null. Set Items: all members in {path;k} ({k} when flattened); list-length sets use {k;path}. Set Values: unique values at displayed precision. Values use the shown rounding; unavailable values are null. Sorting changes only the view.", GH_ParamAccess.tree);
             p.AddGenericParameter("Selected data", "S", "Selected Items or Values in tree order. Stats: selected Min/Max values at their branch paths. Set Items include every member and keep the same group paths as D. Empty when no rows are selected.", GH_ParamAccess.tree);
             p.AddBooleanParameter("Membership mask", "B", MaskDescription, GH_ParamAccess.tree);
             p.AddGenericParameter("Paired results", "F", PairedDescription, GH_ParamAccess.tree);

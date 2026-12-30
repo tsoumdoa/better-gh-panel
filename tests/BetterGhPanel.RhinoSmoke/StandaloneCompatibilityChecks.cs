@@ -25,6 +25,7 @@ internal static class StandaloneCompatibilityChecks
         {
             await MetricsAndOutput(assembly);
             await GroupedOutput(assembly);
+            await MultiInputOutput(assembly);
             await GeometryReplacedWhileMeasuring(assembly);
             await CallbackException(assembly);
             await DocumentUnitsAndTolerance(assembly);
@@ -33,6 +34,59 @@ internal static class StandaloneCompatibilityChecks
             await SelectReferences(assembly);
         }
         finally { HookedUserData.Hook = null; setEditor.Invoke(null, new object?[] { previous }); }
+    }
+
+    private static async Task MultiInputOutput(Assembly assembly)
+    {
+        using var fixture = await PanelFixture.Solve(assembly, new GH_Number(1), new GH_Number(2), new GH_Number(3), new GH_Number(4));
+        var panel = fixture.Component;
+        Grasshopper.Kernel.Parameters.Param_GenericObject Add(params IGH_Goo[] items)
+        {
+            Call(panel, "AddColumn");
+            var input = (Grasshopper.Kernel.Parameters.Param_GenericObject)panel.Params.Input.Last();
+            input.PersistentData.AppendRange(items, new Grasshopper.Kernel.Data.GH_Path(0));
+            input.ExpireSolution(false);
+            return input;
+        }
+        var keys = Add(new GH_String("A"), new GH_String("B"), new GH_String("A"), new GH_String("A"));
+        keys.NickName = "Zone";
+        var values = Add(new GH_Number(5), new GH_Number(8), new GH_Number(7), new GH_Number(10));
+        var limits = Add(new GH_Number(2), new GH_Number(3), new GH_Number(9));
+        fixture.Solve();
+        await fixture.Ready(() => fixture.Output.Length == 4);
+        Call(panel, "SetPanelSplit", false);
+        fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Condition, Search = "C1 = \"A\" AND C2 > C3" });
+        await fixture.Ready(() => fixture.Output.Length == 1);
+        Check(fixture.Result.RowPositions.SequenceEqual(new[] { 0 }), "A renamed text column keeps its original condition symbol");
+        fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Condition, Search = "C2 > C3 AND D <= 3" });
+        await fixture.Ready(() => fixture.Output.Length == 2);
+        Check(fixture.Result.RowPositions.SequenceEqual(new[] { 0, 1 }), "Condition compares added columns without F and excludes missing partners");
+        Call(panel, "SetAnalysis", true, PanelStatKinds.Sum, values.InstanceGuid, keys.InstanceGuid);
+        await fixture.Ready(() => fixture.Output.OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 5d, 8d }));
+        Check(((string)Call(panel, "StatsTsv", fixture.Result, false)!).Contains("A\tSum\t5"), "Hidden table groups C2 by C1 after filtering");
+        Call(panel, "ClearFilters");
+        await fixture.Ready(() => fixture.Output.OfType<GH_Number>().Select(n => n.Value).SequenceEqual(new[] { 22d, 8d }));
+        Call(panel, "SetPanelSplit", true);
+        await fixture.Ready(() => PropertyValue<bool>(panel, "TableSummariesCurrent"));
+        var table = (string)Call(panel, "StatsTsv", fixture.Result, true)!;
+        Check(table.Contains("A\tSum\t22\t8\t11") && table.Contains("Zone"), "Table copy includes the named key and selected stats column");
+        Call(panel, "SetTreeTools", 0, false, false, false, true, false, true, keys.InstanceGuid);
+        await fixture.Ready(() => fixture.Result.DisplaySet?.Members.Count == 2 && fixture.Output.Length == 4);
+        Check(fixture.Result.DisplaySet!.Members[0].SequenceEqual(new[] { 0, 2, 3 }), "Create set by C1 retains D membership");
+        fixture.Query(new PanelQueryOptions { TypeColumn = keys.InstanceGuid, TypeName = "Text", PathColumn = limits.InstanceGuid, BranchPath = "{0}" });
+        await fixture.Ready(() => fixture.Output.Length == 3);
+        Check(fixture.Result.DisplaySet!.Members[0].SequenceEqual(new[] { 0, 2 }), "Type and path filters use independently paired inputs");
+        Call(panel, "SetPanelSplit", false);
+        Call(panel, "SetTreeTools", 0, false, false, false, false, false, false, Guid.Empty);
+        Add(new GH_Boolean(true), new GH_Boolean(false), new GH_Boolean(true), new GH_Boolean(false));
+        Add(new GH_Curve(Poly()), new GH_Curve(Poly()), new GH_Curve(Poly()), new GH_Curve(Poly()));
+        fixture.Solve();
+        fixture.Query(new PanelQueryOptions { SearchMode = PanelSearchMode.Condition, Search = "C4 = true AND C5 > C2" });
+        await fixture.Ready(() => fixture.Output.Length == 1);
+        Check(fixture.Result.RowPositions.SequenceEqual(new[] { 0 }), "Hidden inputs support Boolean checks and curve measurements");
+        Call(panel, "SetAnalysis", true, PanelStatKinds.Sum, values.InstanceGuid, null);
+        await fixture.Ready(() => fixture.Output.OfType<GH_Number>().SingleOrDefault()?.Value == 5);
+        Check(fixture.Result.BranchStats!.ContainsKey("{0}"), "A paired input can supply stats without a grouping key");
     }
 
     private static async Task GroupedOutput(Assembly assembly)

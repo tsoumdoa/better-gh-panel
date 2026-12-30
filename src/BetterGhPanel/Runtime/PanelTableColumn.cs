@@ -12,6 +12,8 @@ namespace BetterGhPanel.Runtime
     internal sealed class PanelTableColumn
     {
         internal readonly IGH_Param Input;
+        internal string Symbol => Input.Name.StartsWith("Column ", StringComparison.Ordinal)
+            ? "C" + Input.Name.Substring(7) : "F";
         internal PanelFormula? Formula { get; set; }
         internal PanelInputType Target { get; set; }
         private PanelInputCast? _cast;

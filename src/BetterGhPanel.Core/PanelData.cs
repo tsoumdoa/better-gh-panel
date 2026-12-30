@@ -218,7 +218,7 @@ namespace BetterGhPanel.Core
         /// <summary>Reports choices for this input only. A caller must retain an already saved unavailable mode.</summary>
         public bool SupportsSearchMode(PanelSearchMode mode) => mode switch
         {
-            PanelSearchMode.Text or PanelSearchMode.Regex or PanelSearchMode.ListLength => true,
+            PanelSearchMode.Condition or PanelSearchMode.Text or PanelSearchMode.Regex or PanelSearchMode.ListLength => true,
             PanelSearchMode.Value => (SearchCapabilities & PanelSearchCapabilities.Value) != 0,
             PanelSearchMode.Length => (SearchCapabilities & PanelSearchCapabilities.Length) != 0,
             PanelSearchMode.Area => (SearchCapabilities & PanelSearchCapabilities.Area) != 0,
@@ -244,7 +244,8 @@ namespace BetterGhPanel.Core
 
     public enum PanelSearchMode
     {
-        Text,
+        Condition = -1,
+        Text = 0,
         Regex,
         Value,
         Length,
@@ -348,11 +349,35 @@ namespace BetterGhPanel.Core
 
     public sealed class PanelQueryOptions
     {
-        public string Search { get; set; } = string.Empty;
+        private string _search = string.Empty;
+        private PanelCondition? _condition;
+        public string Search
+        {
+            get => _search;
+            set { if (_search != value) _condition = null; _search = value; }
+        }
+        internal PanelCondition? Condition => SearchMode == PanelSearchMode.Condition && !string.IsNullOrWhiteSpace(Search)
+            ? _condition ??= PanelCondition.Parse(Search) : null;
+        internal bool ConditionUses(string symbol)
+        {
+            try { return Condition?.Symbols.Contains(symbol) == true; }
+            catch (ArgumentException) { return false; } // The filter reports invalid syntax at query time.
+        }
         public PanelSearchMode SearchMode { get; set; } = PanelSearchMode.Text;
         public bool SearchPaired { get; set; }
         public Guid SearchColumn { get; set; }
         internal PanelPairedQuerySource? ColumnSearchSource { get; set; }
+        internal bool GroupByData { get; set; }
+        internal bool Flattened { get; set; }
+        public Guid GroupColumn { get; set; }
+        public Guid StatsColumn { get; set; }
+        public Guid TypeColumn { get; set; }
+        public Guid PathColumn { get; set; }
+        internal PanelPairedQuerySource? TypeSource { get; set; }
+        internal PanelPairedQuerySource? PathSource { get; set; }
+        internal PanelPairedQuerySource? StatsSource { get; set; }
+        internal PanelFormula? StatsFormula { get; set; }
+        internal IReadOnlyDictionary<string, PanelCondition.Input>? ConditionInputs { get; set; }
         internal PanelFormula? PairedFormula { get; set; }
         internal PanelFormula? SearchFormula { get; set; }
         internal bool DisplaysDataFilterValue => DisplayFilterValue && !SearchPaired;
@@ -365,7 +390,8 @@ namespace BetterGhPanel.Core
         public bool BranchStats { get; set; }
         public bool GroupByPaired { get; set; }
         public bool PairedStatsByData { get; set; }
-        internal bool PairedGroupingUnavailable { get; set; }
+        internal bool MissingAnalysisInput => GroupByPaired && PairedSource == null ||
+            (PairedStatsByData || StatsColumn != Guid.Empty) && StatsSource == null || GroupByData && ShowsDataListLength;
         public PanelStatKinds StatKinds { get; set; } = PanelBranchStats.Default;
         /// <summary>Prepare typed displayed values for D/S, including offscreen measurements.</summary>
         public bool OutputValues { get; set; }
@@ -416,7 +442,9 @@ namespace BetterGhPanel.Core
         public IReadOnlyDictionary<string, PanelBranchStats>? BranchStats { get; internal set; }
         internal IReadOnlyList<string>? GroupedStatPaths { get; set; }
         internal IReadOnlyList<string> StatPaths => GroupedStatPaths ?? BranchPaths;
-        internal bool PairedStatsByData { get; set; }
+        internal Guid GroupColumn { get; set; }
+        internal Guid StatsColumn { get; set; }
+        internal bool ColumnStats { get; set; }
         internal Dictionary<string, PanelPairedGroups.Group>? StatGroups { get; set; }
         internal Dictionary<int, string>? StatGroupByPosition { get; set; }
         internal string StatPathAt(int position) => StatGroupByPosition?.TryGetValue(position, out string path) == true ? path : Snapshot.Rows[position].Path;

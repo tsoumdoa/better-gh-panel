@@ -66,6 +66,7 @@ namespace BetterGhPanel
                 options.SearchColumn = System.Guid.Empty;
                 options.SearchPaired = false;
                 options.DisplayFilterValue = false;
+                options.TypeColumn = options.PathColumn = System.Guid.Empty;
                 options.TypeName = null;
                 options.OnlyInvalid = false;
                 options.BranchPath = null;

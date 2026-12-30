@@ -62,7 +62,7 @@ namespace BetterGhPanel.Runtime
         {
             if (_tableSource == null || ReferenceEquals(_statColumnsRunning, result)) return;
             var options = _options.Clone();
-            var columns = _columns.Where(column => (result.StatGroups == null || column != _pairedColumn) &&
+            var columns = _columns.Where(column => column.Input.InstanceGuid != result.GroupColumn && column.Input.InstanceGuid != result.StatsColumn &&
                     column.Snapshot != null && column.Pair != null && !result.ColumnBranchStats.ContainsKey(column.Input.InstanceGuid))
                 .Select(column => (Column: column, Snapshot: column.Snapshot!, Queue: column.Geometry, Pair: column.Pair!, Formula: column.Formula)).ToArray();
             if (columns.Length == 0) return;

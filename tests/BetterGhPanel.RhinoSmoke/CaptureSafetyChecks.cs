@@ -248,8 +248,27 @@ internal static class CaptureSafetyChecks
             options.BranchPath == query.BranchPath && options.BranchPrefix && options.OnlyInvalid && options.SortMode == query.SortMode &&
             options.DecimalPlaces == 3 && PropertyValue<PanelUnitConversion>(restored, "UnitConversion") == PanelUnitConversion.MillimetersToMeters &&
             Save(restored) == saved, "A loaded panel has the same filters and units and saves the same file again");
+        var analysis = new PanelQueryOptions
+        {
+            SearchMode = PanelSearchMode.Condition, Search = "C1 > F AND D <= 20",
+            PathColumn = panel.Params.Input[1].InstanceGuid, TypeColumn = panel.Params.Input[2].InstanceGuid
+        };
+        Call(panel, "UpdateSearchTarget", analysis);
+        Call(panel, "SetAnalysis", true, PanelStatKinds.Sum, panel.Params.Input[2].InstanceGuid, panel.Params.Input[1].InstanceGuid);
+        loaded = new GH_Archive();
+        Check(loaded.Deserialize_Xml(Save(panel)) && loaded.ExtractObject(restored, "Panel"), "Multi-input analysis loads");
+        var current = PropertyValue<object>(restored, "Session");
+        var settings = PropertyValue<PanelQueryOptions>(current, "Options");
+        Check(settings.SearchMode == PanelSearchMode.Condition && settings.Search == analysis.Search &&
+            settings.StatsColumn == restored.Params.Input[2].InstanceGuid && settings.GroupColumn == restored.Params.Input[1].InstanceGuid,
+            "Condition and grouping choices survive an archive round trip");
         // Pasting a component gives its parameters fresh IDs after deserialization.
         foreach (var input in restored.Params.Input) input.NewInstanceGuid();
+        Call(current, "UpdateQuery", settings);
+        settings = PropertyValue<PanelQueryOptions>(current, "Options");
+        Check(settings.StatsColumn == restored.Params.Input[2].InstanceGuid && settings.GroupColumn == restored.Params.Input[1].InstanceGuid &&
+            settings.TypeColumn == settings.StatsColumn && settings.PathColumn == settings.GroupColumn,
+            "Pasted filters and statistics follow their parameters when IDs change");
         Check((PanelInputType)Call(restored, "InputType", Guid.Empty)! == PanelInputType.Arc &&
             (PanelInputType)Call(restored, "InputType", restored.Params.Input[1].InstanceGuid)! == PanelInputType.Number &&
             (PanelInputType)Call(restored, "InputType", restored.Params.Input[2].InstanceGuid)! == PanelInputType.Line,

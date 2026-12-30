@@ -41,16 +41,6 @@ namespace BetterGhPanel
             if (row >= _menu.Visible || index >= _menu.Count) return;
             RefreshMenuRows();
             var item = _menu.Row(index);
-            if (item.SearchTarget)
-            {
-                var bounds = new RectangleF(_menu.Bounds.X + 1, _menu.Bounds.Y + row * 20, _menu.Bounds.Width - 2, 20);
-                if (SearchTargetButton(bounds, paired: true).Contains(point) && PanelOwner.PairedUnavailableReason is string searchReason)
-                {
-                    e.Title = "Search in F unavailable";
-                    e.Description = searchReason;
-                }
-                return;
-            }
             if (item.TooltipTitle == null) return;
             e.Title = item.TooltipTitle;
             if (item.TooltipText != null) e.Text = item.TooltipText;

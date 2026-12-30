@@ -8,6 +8,7 @@ namespace BetterGhPanel.Core
     // Prepared once per scan; only immutable snapshot data enters this predicate.
     internal sealed class PanelSearchFilter
     {
+        internal PanelCondition? Condition { get; }
         private readonly PanelSearchMode _mode;
         private readonly PanelPropertyFilter? _propertyFilter;
         private readonly string _text;
@@ -34,7 +35,8 @@ namespace BetterGhPanel.Core
             // Spaces in a regular expression are significant.
             if (_mode != PanelSearchMode.Regex) _text = _text.Trim();
             if (_text.Length == 0) return;
-            if (PanelProperties.IsProperty(_mode))
+            if (_mode == PanelSearchMode.Condition) Condition = options.Condition;
+            else if (PanelProperties.IsProperty(_mode))
             {
                 _propertyFilter = new PanelPropertyFilter(_mode, _text);
             }
@@ -55,7 +57,7 @@ namespace BetterGhPanel.Core
         internal bool HasFilter => _text.Length != 0;
         internal bool IsGeometry => (_mode >= PanelSearchMode.Length && _mode <= PanelSearchMode.Volume) || PanelProperties.IsProperty(_mode);
         internal bool IsBranchFilter => _mode == PanelSearchMode.ListLength;
-        internal bool UsesDisplayText => HasFilter && !IsBranchFilter && !PanelProperties.IsProperty(_mode) && (_regex != null || _comparison == null);
+        internal bool UsesDisplayText => HasFilter && (Condition == null || Condition.Symbols.Contains("D")) && !IsBranchFilter && !PanelProperties.IsProperty(_mode) && (_regex != null || _comparison == null);
         internal static bool IsNumericComparison(string text) => ParseComparison(text.Trim(), false) != null;
 
         internal bool MatchesBranchCount(int itemCount) => !HasFilter || !IsBranchFilter || _comparison!(itemCount);
@@ -65,6 +67,7 @@ namespace BetterGhPanel.Core
             var geometry = row.GeometryInfo;
             if (!row.IsValid || row.IsNull || geometry?.CanMeasure != true) return false;
             if (forPresentation) return true;
+            if (Condition != null) return forSorting || Condition.Symbols.Contains("D");
             if (PanelProperties.IsProperty(_mode))
                 return geometry.Properties.TryGetValue(_mode, out var property) && property == null;
             if (HasFilter)
