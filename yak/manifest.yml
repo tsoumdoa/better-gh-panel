@@ -12,6 +12,7 @@ description: >
   0.9.1-beta expands wrapped rows, removes the full-value window and restores sorting triangles.
   0.10.0-beta adds F statistics grouped by D value, with aligned output and table copy.
   0.11.0-beta adds Rhino object and layer filters, per-input casts with row errors, and selection of existing Rhino objects with optional visibility and lock changes.
+  0.12.0-beta lets you compare inputs in one filter, create sets from any paired input, and calculate statistics on one input grouped by another.
 url: https://github.com/tsoumdoa/better-gh-panel
 icon: icon.png
 keywords:

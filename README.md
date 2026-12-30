@@ -15,10 +15,10 @@ Created in [T3 Code](https://t3.codes).
 Panel+ is published on Yak as **`panel-plus`** (beta). In Rhino 8, run `PackageManager`, tick **Include pre-releases**, search for `panel-plus` and install. Or close Rhino and run:
 
 ```text
-yak install panel-plus 0.11.0-beta
+yak install panel-plus 0.12.0-beta
 ```
 
-If the earlier `better-gh-panel` package is installed, remove it first so the two copies don't both load. Find **Panel+** in **Params → Util** and connect a tree to **D**. Release notes for every version are on [GitHub Releases](https://github.com/tsoumdoa/better-gh-panel/releases).
+If the earlier `better-gh-panel` package is installed, remove it first so the two copies don't both load. Find **Panel+** in **Params → Util** and connect a tree to **D**. See the [changelog](CHANGELOG.md) for release notes.
 
 ## One-minute tour
 
@@ -27,6 +27,12 @@ If the earlier `better-gh-panel` package is installed, remove it first so the tw
 <sub>Captioned, silent, illustrated sample data. [MP4](docs/demo/panel-plus-demo.mp4) · [日本語版 / Japanese](docs/demo/panel-plus-demo-ja.mp4) · run `npm run demo` for the editable animation ([source and recording notes](docs/demo/README.md)).</sub>
 
 ## What's new
+
+**[`0.12.0-beta`](CHANGELOG.md#0120-beta)**
+
+- Choose any paired input for search, type and path filters, even with the table closed. Each filter can use a different input.
+- Choose **Condition · compare inputs** to combine comparisons. For example, `C1 > C2 AND F = "Wall"` keeps rows where C1 exceeds C2 and F says Wall.
+- **Create set** can group by any paired input. In **Σ**, choose the values and grouping key separately to sum C3 for each distinct C2 value, for example.
 
 **[`0.11.0-beta`](https://github.com/tsoumdoa/better-gh-panel/releases/tag/v0.11.0-beta)**
 

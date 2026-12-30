@@ -1,5 +1,13 @@
 # Release validation records
 
+## 0.12.0-beta
+
+[PR #139](https://github.com/tsoumdoa/better-gh-panel/pull/139) adds cross-input conditions and independent choices for filters, set keys and statistics. The plugin and core library in both runtime folders report `0.12.0-beta+d2a65a8fe155f711348ee79891a2abb77092718a`. The archive `panel-plus-0.12.0-beta-rh8_0-any.yak` has SHA-256 `6c7d19cae02e31cecfd2cda463052f74dd7fe343898275b71eb7cdde620473af`.
+
+`npm run check` passed with 127 tests each on net48 and net8.0, the packaging test, both builds and the smoke host. The extracted net7.0 plugin passed managed capture checks and all three windowless Rhino 8.36 fixtures on Windows. Capture safety passed 23 checks, preview safety 55 and standalone compatibility 73.
+
+The checks cover filtering across renamed and hidden inputs, missing partners, cancelling a condition preview, grouped totals, table copy and set membership. Interactive menus, installation through Yak, Mac and the Windows .NET Framework host remain untested.
+
 ## 0.11.0-beta
 
 [PR #137](https://github.com/tsoumdoa/better-gh-panel/pull/137) adds Rhino reference inspection and selection, optional object and layer edits, and per-input casts. Both packaged assemblies report `0.11.0-beta+e6fa750e84660079613172ce445c3e3a00694924`. The archive `panel-plus-0.11.0-beta-rh8_0-any.yak` has SHA-256 `7278374ade0094769c85e0f6721fe94d6dd6632bd31175535b2f08d36af1e759`.
