@@ -30,6 +30,7 @@ internal static class StandaloneCompatibilityChecks
             await DocumentUnitsAndTolerance(assembly);
             await ReferencedGeometry(assembly);
             await ReferencePropertiesAndCasts(assembly);
+            await SelectReferences(assembly);
         }
         finally { HookedUserData.Hook = null; setEditor.Invoke(null, new object?[] { previous }); }
     }
@@ -296,6 +297,62 @@ internal static class StandaloneCompatibilityChecks
         await numbers.Ready(() => numbers.Result.RowPositions.SequenceEqual(new[] { 2 }) && numbers.Output.Length == 1);
         Check(numbers.Component.Params.Output[3].VolatileData.AllData(false).Single() is GH_String { Value: "8" },
             "F compares cast numbers and still sends original text");
+    }
+
+    private static async Task SelectReferences(Assembly assembly)
+    {
+        var doc = Rhino.RhinoDoc.ActiveDoc;
+        var parent = doc.Layers.Add("Selection parent", System.Drawing.Color.Blue);
+        using var child = new Rhino.DocObjects.Layer { Name = "Selection child", ParentLayerId = doc.Layers[parent].Id };
+        int layer = doc.Layers.Add(child);
+        using var attributes = new Rhino.DocObjects.ObjectAttributes { LayerIndex = layer };
+        var existing = doc.Objects.AddPoint(Point3d.Origin);
+        var ordinary = doc.Objects.AddCurve(Poly());
+        var hidden = doc.Objects.AddCurve(Poly());
+        var locked = doc.Objects.AddCurve(Poly());
+        var nested = doc.Objects.AddCurve(Poly(), attributes);
+        var values = new[] { ordinary, ordinary, hidden, locked, nested }.Select(id => new GH_Curve(id)).ToArray();
+        Check(values.All(c => c.LoadGeometry(doc)) && doc.Objects.Hide(hidden, true) && doc.Objects.Lock(locked, true) &&
+            doc.Objects.Select(existing), "selectable, hidden and locked fixtures created");
+        doc.Layers[layer].SetUserString("Panel fixture", "Keep");
+        doc.Layers[layer].IsVisible = false;
+        doc.Layers[layer].SetPersistentVisibility(false);
+        var top = doc.Layers[parent];
+        top.IsVisible = false;
+        top.IsLocked = true;
+        Check(doc.Layers.Modify(top, parent, true), "a parent layer is hidden and locked");
+        using var fixture = await PanelFixture.Solve(assembly, values);
+        var flags = assembly.GetType("BetterGhPanel.Runtime.ReferenceChanges", true)!;
+        object Options(string names) => Enum.Parse(flags, names);
+        object Plan() => Call(fixture.Component, "PrepareReferenceSelection", fixture.Snapshot, new[] { 0, 1, 2, 3, 4 }, null)
+            ?? throw new InvalidOperationException("References unavailable");
+        bool Selected(Guid id) => doc.Objects.FindId(id).IsSelected(false) > 0;
+        var plan = Plan();
+        Check(PropertyValue<int>(plan, "Count") == 4 && (int)Call(plan, "Ready", Options("None"))! == 1,
+            "the menu counts distinct references and blocked objects");
+        var result = (string)Call(plan, "Apply", Options("None"))!;
+        Check(Selected(existing) && Selected(ordinary) && !Selected(hidden) && !Selected(locked) && !Selected(nested) &&
+            doc.Objects.FindId(hidden).IsHidden && doc.Objects.FindId(locked).IsLocked && !doc.Layers[parent].IsVisible,
+            "default adds to selection without editing objects or layers · " + result);
+        var reveal = Options("Unhide, Unlock, ShowLayers, UnlockLayers");
+        var stale = Plan();
+        doc.Layers[layer].Name = "Updated child";
+        Check(((string)Call(stale, "Apply", reveal)!).Contains("changed") && !doc.Layers[layer].IsVisible,
+            "changed references cancel the open menu without edits");
+        await fixture.Ready(() => fixture.Snapshot.Rows[4].Properties[PanelSearchMode.LayerName]!.Text == "Updated child");
+        var snapshot = fixture.Snapshot;
+        plan = Plan();
+        Check((int)Call(plan, "Ready", Options("ShowLayers"))! == 1, "showing alone leaves the locked parent blocked");
+        result = (string)Call(plan, "Apply", reveal)!;
+        Check(Selected(existing) && Selected(ordinary) && Selected(hidden) && Selected(locked) && Selected(nested) &&
+            doc.Layers[parent].IsVisible && !doc.Layers[parent].IsLocked,
+            "explicit changes reveal and select referenced objects across nested layers · " + result);
+        await fixture.Replaced(snapshot);
+        Check(doc.Layers[layer].GetUserString("Panel fixture") == "Keep" && doc.Layers[layer].ParentLayerId == doc.Layers[parent].Id,
+            "showing a child preserves metadata and hierarchy");
+        var undone = doc.Undo();
+        Check(undone && doc.Objects.FindId(hidden).IsHidden && doc.Objects.FindId(locked).IsLocked &&
+            !doc.Layers[parent].IsVisible && doc.Layers[parent].IsLocked, "one Rhino undo restores object and layer edits");
     }
 
     private static PolyCurve Poly()

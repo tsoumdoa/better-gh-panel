@@ -29,12 +29,18 @@ namespace BetterGhPanel
         private bool _copyPending;
         private long _actionGeneration;
         private bool _rowMenuPainted;
+        private PanelReferenceSelection? _referencePlan;
+        private ReferenceChanges _referenceChanges;
+        // Revealing references schedules a new solve, which clears ordinary copy notices.
+        private string? _referenceStatus;
+        private DateTime _referenceStatusUntil;
 
         private void CloseRowMenu()
         {
             bool coveredRows = _rowMenuResult != null && _rowMenuPainted;
             if (coveredRows) _staleRowMenu = _rowMenuBounds;
             _rowMenuResult = null;
+            _referencePlan = null;
             _rowMenuHovered = -1;
             _rowMenuActions = Array.Empty<CanvasRowAction>();
             _rowMenuPendingActions = Array.Empty<CanvasRowAction>();
@@ -64,7 +70,8 @@ namespace BetterGhPanel
                     g.DrawLine(CanvasPaint.Pen(PanelTheme.Rgb(224, 229, 222)), bounds.Left + 8, bounds.Y + bounds.Height / 2, bounds.Right - 8, bounds.Y + bounds.Height / 2);
                     continue;
                 }
-                if (i == _rowMenuHovered) Fill(g, PanelTheme.Rgb(226, 236, 226), bounds);
+                if (actions[i].Enabled && (i == _rowMenuHovered || actions[i].Action == PanelRowAction.AddReferences))
+                    Fill(g, PanelTheme.Rgb(226, 236, 226), bounds);
                 string label = actions[i].Label;
                 int pathStart = actions[i].Action == PanelRowAction.CopyPath ? label.IndexOf("  {", StringComparison.Ordinal) : -1;
                 if (pathStart >= 0)
@@ -201,6 +208,13 @@ namespace BetterGhPanel
                     result.DisplaySet != null && !result.DisplaySet.IsBranchSet && PanelOwner.OutputValues == PanelOutputValues.Items,
                     EffectiveTableVisible && _activeTableColumn != NoColumn ? PanelOwner.TableHeaderTitle(_activeTableColumn + 1) : null);
                 if (_activeTableColumn == NoColumn) actions = actions.Where(action => action.Action != PanelRowAction.CopyValues).ToArray();
+                else if (result.BranchStats == null && PanelOwner.ReferenceIds(_selection.OrderedPositions(result), ReferenceColumn).Any())
+                {
+                    var choices = actions.ToList();
+                    choices.Insert(1, new CanvasRowAction(PanelRowAction.ReferenceOptions, "Add to Rhino selection…",
+                        "Select existing referenced objects from this column. Choose whether to reveal or unlock them first."));
+                    actions = choices.ToArray();
+                }
                 ShowRowMenu(canvas, result, actions, e.CanvasLocation);
                 canvas.Invalidate();
                 return GH_ObjectResponse.Handled;
@@ -227,6 +241,75 @@ namespace BetterGhPanel
             _rowMenuBounds = new RectangleF(Math.Max(_layout.Panel.Left + 14, Math.Min(anchor.X, _layout.Panel.Right - width - 14)),
                 CanvasRowActions.MenuTop(anchor.Y, height, viewport.Top, viewport.Bottom), width, height);
             RouteMenuInput(canvas);
+        }
+
+        private PanelTableColumn? ReferenceColumn => _activeTableColumn < 0 ? null : PanelOwner.TableColumns[_activeTableColumn];
+
+        private static ReferenceChanges ReferenceToggle(PanelRowAction action) => action switch
+        {
+            PanelRowAction.UnhideObjects => ReferenceChanges.Unhide,
+            PanelRowAction.UnlockObjects => ReferenceChanges.Unlock,
+            PanelRowAction.ShowLayers => ReferenceChanges.ShowLayers,
+            PanelRowAction.UnlockLayers => ReferenceChanges.UnlockLayers,
+            _ => ReferenceChanges.None
+        };
+
+        private CanvasRowAction[] ReferenceRows(PanelReferenceSelection plan)
+        {
+            int ready = plan.Ready(_referenceChanges);
+            const string layers = "Layer edits affect other objects too.";
+            CanvasRowAction Toggle(PanelRowAction action, string label, string hint) =>
+                new CanvasRowAction(action, ((_referenceChanges & ReferenceToggle(action)) == 0 ? "☐  " : "☑  ") + label, hint);
+            return new[]
+            {
+                new CanvasRowAction(PanelRowAction.Cancel, $"{plan.Count} referenced object{(plan.Count == 1 ? "" : "s")} · {ready} ready", "", "Each Rhino object counts once."),
+                new CanvasRowAction(PanelRowAction.Separator, "", ""),
+                Toggle(PanelRowAction.UnhideObjects, "Unhide objects", "Show hidden referenced objects before selecting them."),
+                Toggle(PanelRowAction.UnlockObjects, "Unlock objects", "Unlock locked referenced objects before selecting them."),
+                Toggle(PanelRowAction.ShowLayers, "Show layers and parents", layers),
+                Toggle(PanelRowAction.UnlockLayers, "Unlock layers and parents", layers),
+                new CanvasRowAction(PanelRowAction.Cancel, layers, "", "Rhino Undo restores layer and object edits."),
+                new CanvasRowAction(PanelRowAction.Separator, "", ""),
+                new CanvasRowAction(PanelRowAction.AddReferences, "Add to Rhino selection", "Keep the existing selection. Skip blocked objects. Undo edits in Rhino.",
+                    ready == 0 ? "Choose how to reveal or unlock the blocked objects." : null),
+                new CanvasRowAction(PanelRowAction.Cancel, "Cancel", "Leave Rhino unchanged.")
+            };
+        }
+
+        private bool HandleReferenceAction(PanelRowAction action, PanelQueryResult result, GH_Canvas canvas)
+        {
+            if (action == PanelRowAction.ReferenceOptions)
+            {
+                var plan = PanelOwner.PrepareReferenceSelection(result.Snapshot, _selection.OrderedPositions(result), ReferenceColumn);
+                if (plan == null || plan.Count == 0)
+                {
+                    CloseRowMenu();
+                    ShowNotice(canvas, "References unavailable · select rows again");
+                    return true;
+                }
+                _referenceChanges = ReferenceChanges.None;
+                ShowRowMenu(canvas, result, ReferenceRows(plan), _rowMenuBounds.Location);
+                _referencePlan = plan;
+                return true;
+            }
+            if (_referencePlan == null) return false;
+            var toggle = ReferenceToggle(action);
+            if (toggle != ReferenceChanges.None)
+            {
+                _referenceChanges ^= toggle;
+                _rowMenuPendingActions = ReferenceRows(_referencePlan);
+                _rowMenuPainted = false;
+                return true;
+            }
+            var active = _referencePlan;
+            CloseRowMenu();
+            if (action == PanelRowAction.AddReferences)
+            {
+                _referenceStatus = active.Apply(_referenceChanges);
+                _referenceStatusUntil = DateTime.UtcNow.AddSeconds(6);
+                ShowNotice(canvas, _referenceStatus);
+            }
+            return true;
         }
 
         private void ChooseRowAction(PanelRowAction action, PanelQueryResult result, GH_Canvas canvas)

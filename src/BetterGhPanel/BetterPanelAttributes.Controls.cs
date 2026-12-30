@@ -558,7 +558,8 @@ namespace BetterGhPanel
                 return;
             }
             e.Title = "Row selection and copy";
-            e.Text = _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus : System.FormattableString.Invariant($"{_selection.Count:N0} selected");
+            e.Text = _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus :
+                DateTime.UtcNow < _referenceStatusUntil ? _referenceStatus : System.FormattableString.Invariant($"{_selection.Count:N0} selected");
             // The footer may drop its range for the Clear filters chip; the tooltip keeps it.
             if (PanelOwner.Session.HasCurrentResult)
                 e.Text += " · " + FooterSummary(PanelOwner.Session.Result) + " · showing " + FooterRange(PanelOwner.Session.Result, singleLine: false);

@@ -995,6 +995,7 @@ namespace BetterGhPanel
                 session.Options.PairedStatsByData && session.Options.ShowsDataListLength ? "Turn off List length to group by D value." :
                 (session.Options.GroupByPaired || session.Options.PairedStatsByData) && PanelOwner.PairedUnavailableReason is string reason ? reason :
                 _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus :
+                DateTime.UtcNow < _referenceStatusUntil ? _referenceStatus :
                 PanelOwner.Multiline && !ShowingStats && !DisplayListLengths && _pageResult == result && _pageOffset == _offset &&
                     (_moreText || _textPage > 0) ? $"Text page {_textPage + 1} · {(_moreText ? "scroll for more" : "end of row")}" :
                 selected > 0 ? System.FormattableString.Invariant($"{selected:N0} selected") + (DisplayListLengths ? " branches" : _singleLineFooter ? " · right-click to copy" : "") : null;
@@ -1269,6 +1270,12 @@ namespace BetterGhPanel
                 PanelRowAction? action = index >= 0 && index < _rowMenuActions.Length ? _rowMenuActions[index].Action : (PanelRowAction?)null;
                 string? disabled = index >= 0 && index < _rowMenuActions.Length ? _rowMenuActions[index].DisabledReason : null;
                 if (disabled != null) return GH_ObjectResponse.Handled; // Greyed-out actions keep the menu open.
+                if (action.HasValue && HandleReferenceAction(action.Value, menuResult, sender))
+                {
+                    SuppressTrailingDoubleClick();
+                    sender.Invalidate();
+                    return GH_ObjectResponse.Handled;
+                }
                 CloseRowMenu();
                 SuppressTrailingDoubleClick();
                 InvalidatePaintedHits();

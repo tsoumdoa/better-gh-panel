@@ -445,6 +445,37 @@ namespace BetterGhPanel
             return result.Success;
         }
 
+        internal IEnumerable<Guid> ReferenceIds(IReadOnlyList<int> positions, PanelTableColumn? column)
+        {
+            var snapshot = column == null ? Session.Snapshot : column.Snapshot;
+            if (snapshot?.SupportsSearchMode(PanelSearchMode.ObjectId) != true) yield break;
+            foreach (int position in ExpandSetMembers(positions))
+            {
+                int? index = column == null ? position : column.Pair?.ItemAt(position);
+                if (index.HasValue && snapshot.Rows[index.Value].Properties.TryGetValue(PanelSearchMode.ObjectId, out var value) &&
+                    Guid.TryParse(value?.Text, out var id)) yield return id;
+            }
+        }
+
+        internal PanelReferenceSelection? PrepareReferenceSelection(PanelSnapshot snapshot, IReadOnlyList<int> positions, PanelTableColumn? column)
+        {
+            var doc = Rhino.RhinoDoc.ActiveDoc;
+            if (doc == null || _previewSuspended || !TryGetActionPositions(snapshot, positions, out var ordered)) return null;
+            var session = _session!;
+            var stamp = new ActionStamp(this, session, snapshot, session.Result, _sourceItems, _selectionVersion);
+            var columnSnapshot = column?.Snapshot;
+            long selection = RowSelection.Version;
+            bool Current() => !_previewSuspended && !Locked && stamp.IsCurrent() && selection == RowSelection.Version &&
+                (column == null || _tableColumns.Contains(column) && ReferenceEquals(columnSnapshot, column.Snapshot));
+            try
+            {
+                if (!CapturedSnapshotCurrent(snapshot) || !Current()) return null;
+                return new PanelReferenceSelection(doc, ReferenceIds(ordered, column), Current,
+                    () => CapturedSnapshotCurrent(snapshot), () => RefreshReferences(doc, null));
+            }
+            catch (Exception) { return null; }
+        }
+
         internal bool SelectionHasGeometry(IReadOnlyList<int> positions)
         {
             var source = _sourceItems;
