@@ -93,6 +93,7 @@ namespace BetterGhPanel
                 var next = PanelOwner.Session.Options;
                 if (path) { next.PathColumn = id; next.BranchPath = null; next.BranchPrefix = false; }
                 else { next.TypeColumn = id; next.TypeName = null; next.OnlyInvalid = false; }
+                if (PanelQueryPolicy.SameQuery(options, next)) return;
                 PanelOwner.RecordQueryUndo("Panel+ filter input", options, next);
                 PanelOwner.UpdateSearchTarget(next);
                 PanelOwner.OnPingDocument()?.Modified();
@@ -484,13 +485,13 @@ namespace BetterGhPanel
                     values = inputs.FirstOrDefault(input => input.Id != Guid.Empty && input.Available).Id;
                 rows.Add(new CanvasMenuRow("Calculate stats on") { Section = true, Heading = true, Enabled = false });
                 foreach (var input in inputs)
-                    rows.Add(new CanvasMenuRow(input.Title, values == input.Id,
+                    rows.Add(new CanvasMenuRow(input.Title, options.BranchStats && values == input.Id,
                         KeepMenuOpen(() => PanelOwner.SetAnalysis(true, null, input.Id, key))) { Enabled = input.Available });
                 rows.Add(new CanvasMenuRow("Group by") { Section = true, Heading = true, Enabled = false });
-                rows.Add(new CanvasMenuRow(_menu.Flattened ? "All items" : "Branch", !key.HasValue,
+                rows.Add(new CanvasMenuRow(_menu.Flattened ? "All items" : "Branch", options.BranchStats && !key.HasValue,
                     KeepMenuOpen(() => PanelOwner.SetAnalysis(true, null, values, null))));
                 foreach (var input in inputs)
-                    rows.Add(new CanvasMenuRow(input.Title + " value", key == input.Id,
+                    rows.Add(new CanvasMenuRow(input.Title + " value", options.BranchStats && key == input.Id,
                         KeepMenuOpen(() => PanelOwner.SetAnalysis(true, null, values, input.Id)))
                         { Enabled = input.Available && !options.ShowsDataListLength });
             }

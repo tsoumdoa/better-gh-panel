@@ -25,10 +25,10 @@ namespace BetterGhPanel
         private float _horizontalGrab;
         private int _activeTableColumn = -1;
         private Guid _headerSortColumn;
-        // Widths belong to one input, view and set of titles. They only grow within it, so
+        // Widths belong to one input, view, grouping, stats source and set of titles. They only grow within it, so
         // sorting, filtering, searching and scrolling never make columns jump back and forth.
         private readonly Dictionary<Guid, float> _autoWidths = new Dictionary<Guid, float>();
-        private (PanelSnapshot?, int, string) _autoWidthKey;
+        private (PanelSnapshot?, int, Guid?, Guid, string) _autoWidthKey;
         private float _headingWidth, _tableWidth;
         internal void ClearTableWidths() { _autoWidths.Clear(); _headingWidth = 0; _autoWidthKey = default; }
 
@@ -245,7 +245,9 @@ namespace BetterGhPanel
             var widths = new float[PanelOwner.TableColumns.Count + 1];
             int view = result.ColumnStats ? 5 : result.BranchStats != null ? 1 : DisplayListLengths ? 2 : result.DisplaySet != null ? result.DisplaySet.IsPaired ? 4 : 3 :
                 options.DisplayFilterValue ? (options.SearchPaired ? 200 : 100) + (int)options.SearchMode : 0;
-            var key = (result.Snapshot, view, string.Join("\n", widths.Select((_, index) => PanelOwner.TableHeaderTitle(index))));
+            Guid? group = result.StatGroups != null || result.DisplaySet != null ? result.GroupColumn : (Guid?)null;
+            var key = (result.Snapshot, view, group, result.StatsColumn,
+                string.Join("\n", widths.Select((_, index) => PanelOwner.TableHeaderTitle(index))));
             if (_autoWidthKey != key)
             {
                 ClearTableWidths();
