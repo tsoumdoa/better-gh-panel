@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0-beta
+
+- Inspect a referenced Rhino object's name, state, colour and layer in the row tooltip. Filter by object or layer properties, including visibility and lock status.
+- Choose a cast for each input, such as **Number** or **Arc**. Hover over a failed cast to see why it failed. **Invalid only** isolates those rows, and the original Rhino references stay available.
+- Right-click rows and choose **Add to Rhino selection…** to select the original objects alongside your current selection. Unhiding objects, unlocking them, showing layers and unlocking layers are all optional. Layer changes can affect other objects and can be undone in Rhino.
+
 ## 0.10.0-beta
 
 - Choose **Σ → F stats · per D value** to total F by the labels in D. D sends the statistics and F sends the original partners on matching paths.
