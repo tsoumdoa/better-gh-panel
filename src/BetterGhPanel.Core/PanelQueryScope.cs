@@ -24,17 +24,26 @@ namespace BetterGhPanel.Core
         internal bool HasItemFilter => ItemFilter(_query, _search);
 
         internal static bool ItemFilter(PanelQueryOptions query, PanelSearchFilter search) =>
-            search.HasFilter && (!search.IsBranchFilter || query.SearchPaired) || query.TypeName != null || query.OnlyInvalid;
+            search.HasFilter && (!search.IsBranchFilter || query.SearchPaired) || query.TypeName != null || query.OnlyInvalid || query.PathColumn != Guid.Empty && query.BranchPath != null;
 
-        internal bool MatchesBranch(PanelBranch branch) => MatchesPath(branch.Path) &&
+        internal bool MatchesBranch(PanelBranch branch) => (_query.PathColumn != Guid.Empty || MatchesPath(branch.Path)) &&
             (_query.SearchPaired || _search.MatchesBranchCount(branch.ItemCount));
 
-        internal bool MatchesRow(PanelRow row)
+        internal bool MatchesRow(PanelRow row, int position = -1)
         {
-            if (!MatchesPath(row.Path)) return false;
+            if (_selectedBranch != null)
+            {
+                var path = _query.PathColumn == Guid.Empty ? row.Path : _query.PathSource?.RowAt(position)?.Path;
+                if (path == null || !MatchesPath(path)) return false;
+            }
             // List length uses the transformed branch count, before any item restrictions.
             if (!_query.SearchPaired && _search.IsBranchFilter && _search.HasFilter &&
                 (!_snapshot.BranchItemCounts.TryGetValue(row.Path, out var count) || !_search.MatchesBranchCount(count))) return false;
+            if (_query.TypeColumn != Guid.Empty && (_query.TypeName != null || _query.OnlyInvalid))
+            {
+                if (_query.TypeSource?.RowAt(position) is not PanelRow partner) return false;
+                row = partner;
+            }
             return (_query.TypeName == null || string.Equals(row.TypeName, _query.TypeName, StringComparison.OrdinalIgnoreCase)) &&
                 (!_query.OnlyInvalid || row.Validity == PanelValidity.VerifiedInvalid);
         }

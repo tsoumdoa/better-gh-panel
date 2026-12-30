@@ -25,10 +25,10 @@ namespace BetterGhPanel
         private float _horizontalGrab;
         private int _activeTableColumn = -1;
         private Guid _headerSortColumn;
-        // Widths belong to one input, view and set of titles. They only grow within it, so
+        // Widths belong to one input, view, grouping, stats source and set of titles. They only grow within it, so
         // sorting, filtering, searching and scrolling never make columns jump back and forth.
         private readonly Dictionary<Guid, float> _autoWidths = new Dictionary<Guid, float>();
-        private (PanelSnapshot?, int, string) _autoWidthKey;
+        private (PanelSnapshot?, int, Guid?, Guid, string) _autoWidthKey;
         private float _headingWidth, _tableWidth;
         internal void ClearTableWidths() { _autoWidths.Clear(); _headingWidth = 0; _autoWidthKey = default; }
 
@@ -142,8 +142,8 @@ namespace BetterGhPanel
             {
                 if (index == 0 ? statsResult.HasFormulaValues : PanelOwner.TableColumns[index - 1].Formula != null) title += " ƒ";
                 if (statsResult.StatRows.Any(kind => kind != PanelStatKinds.Count))
-                    title += (statsResult.PairedStatsByData ? index == 1 && PanelOwner.PairedColumn != null : index == 0) ? statsResult.StatHeaderSuffix :
-                        statsResult.ColumnStatHeaderSuffixes.TryGetValue(ColumnId(index), out var suffix) ? suffix : "";
+                    title += (index == PanelOwner.StatsIndex(statsResult)) ? statsResult.StatHeaderSuffix :
+                        statsResult.ColumnStatHeaderSuffixes.TryGetValue(index == 0 ? Guid.Empty : ColumnId(index), out var suffix) ? suffix : "";
                 return title;
             }
             if (index > 0 && PanelOwner.TableColumns[index - 1].Formula != null) title += " ƒ";
@@ -199,7 +199,7 @@ namespace BetterGhPanel
         private (float Left, float Right, bool Numeric) HeaderInsets(int index)
         {
             var result = DisplayResult;
-            if (result.BranchStats != null) return (4, 9, index != 0 || !result.PairedStatsByData);
+            if (result.BranchStats != null) return (4, 9, index != 0 || !result.ColumnStats || result.ColumnBranchStats.ContainsKey(Guid.Empty));
             var options = PanelOwner.Session.Options;
             bool plain = result.DisplaySet == null && !DisplayListLengths;
             if (index == 0)
@@ -243,9 +243,11 @@ namespace BetterGhPanel
                     (statuses.VerifiedInvalid > 0 || statuses.Unverified > 0 ? 12 : 0);
             }
             var widths = new float[PanelOwner.TableColumns.Count + 1];
-            int view = result.PairedStatsByData ? 5 : result.BranchStats != null ? 1 : DisplayListLengths ? 2 : result.DisplaySet != null ? result.DisplaySet.IsPaired ? 4 : 3 :
+            int view = result.ColumnStats ? 5 : result.BranchStats != null ? 1 : DisplayListLengths ? 2 : result.DisplaySet != null ? result.DisplaySet.IsPaired ? 4 : 3 :
                 options.DisplayFilterValue ? (options.SearchPaired ? 200 : 100) + (int)options.SearchMode : 0;
-            var key = (result.Snapshot, view, string.Join("\n", widths.Select((_, index) => PanelOwner.TableHeaderTitle(index))));
+            Guid? group = result.StatGroups != null || result.DisplaySet != null ? result.GroupColumn : (Guid?)null;
+            var key = (result.Snapshot, view, group, result.StatsColumn,
+                string.Join("\n", widths.Select((_, index) => PanelOwner.TableHeaderTitle(index))));
             if (_autoWidthKey != key)
             {
                 ClearTableWidths();
@@ -286,9 +288,11 @@ namespace BetterGhPanel
                 foreach (string path in result.StatPaths.Skip(_offset / (result.StatRows.Count + 1)).Take(16))
                     foreach (var kind in result.StatRows)
                     {
-                        int primary = result.PairedStatsByData && PanelOwner.PairedColumn != null ? 1 : 0;
+                        int primary = PanelOwner.StatsIndex(result);
                         widths[primary] = Math.Max(widths[primary], Measure(result.BranchStats[path].Format(kind, result.StatDecimals), true) + (primary == 0 ? 100 : 24));
-                        if (primary == 1) widths[0] = Math.Max(widths[0], 72);
+                        if (result.ColumnBranchStats.TryGetValue(Guid.Empty, out var dataStats))
+                            widths[0] = Math.Max(widths[0], Measure(dataStats[path].Format(kind, result.StatDecimals), true) + 100);
+                        else if (primary != 0) widths[0] = Math.Max(widths[0], 72);
                         for (int column = 0; column < PanelOwner.TableColumns.Count; column++)
                             if (result.ColumnBranchStats.TryGetValue(PanelOwner.TableColumns[column].Input.InstanceGuid, out var branches))
                                 widths[column + 1] = Math.Max(widths[column + 1], Measure(branches[path].Format(kind, result.StatDecimals), true) + 100);
@@ -357,7 +361,7 @@ namespace BetterGhPanel
                         var cell = result.DisplaySet == null ? column.Row(position) : null;
                         string text = ColumnCell(result, position, index - 1);
                         if (text == "measuring…") continue;
-                        float badge = result.DisplaySet?.IsPaired == true && column == PanelOwner.PairedColumn ? _setCountWidth : 0;
+                        float badge = result.DisplaySet?.IsPaired == true && column.Input.InstanceGuid == result.GroupColumn ? _setCountWidth : 0;
                         widths[index] = Math.Max(widths[index], badge + (cell == null ? Measure(text) + column.CellPadding(cell) : CellWidth(column, cell, text)));
                     }
                 }
@@ -433,6 +437,7 @@ namespace BetterGhPanel
             Text(g, "#", font, Muted, new RectangleF(_tableHeader.X + 4, _tableHeader.Y, gutter - 8, RowHeight), trim);
             using var bold = new Font(font, FontStyle.Bold);
             using var numbers = new StringFormat(Tight) { Alignment = StringAlignment.Far };
+            var search = PanelOwner.Session.Options;
             for (int index = 0; index < _columnRects.Count; index++)
             {
                 int columnIndex = index;
@@ -454,8 +459,9 @@ namespace BetterGhPanel
                     }
                     Text(g, ColumnTitle(columnIndex, ""), bold, column == null ? Accent : Mismatched(column) ? PanelTheme.PairingWarning : Ink,
                         new RectangleF(bounds.X + left, bounds.Y, Math.Max(0, bounds.Width - left - right), bounds.Height), numeric ? numbers : Tight);
-                    var search = PanelOwner.Session.Options;
-                    bool targeted = search.SearchPaired ? column == PanelOwner.SearchTarget && column?.Pair != null : columnIndex == 0;
+                    bool targeted = search.SearchMode == PanelSearchMode.Condition
+                        ? search.ConditionUses(column?.Symbol ?? "D")
+                        : search.SearchPaired ? column == PanelOwner.SearchTarget && column?.Pair != null : columnIndex == 0;
                     if (targeted && (!string.IsNullOrEmpty(search.Search) || search.DisplayFilterValue))
                         using (var underline = new Pen(Accent, 1.5f))
                             g.DrawLine(underline, bounds.X, bounds.Bottom - 2, bounds.Right, bounds.Bottom - 2);
@@ -522,7 +528,7 @@ namespace BetterGhPanel
                 PaintColumn(g, index + 1, bounds.Y, bounds.Height, cell =>
                 {
                     var row = column.Row(position);
-                    if (result.DisplaySet?.IsPaired == true && column == PanelOwner.PairedColumn)
+                    if (result.DisplaySet?.IsPaired == true && column.Input.InstanceGuid == result.GroupColumn)
                     {
                         var key = result.DisplaySet.Values[position];
                         DrawTableCell(g, renderer, null, key.Text, new RectangleF(cell.X, cell.Y, Math.Max(0, cell.Width - _setCountWidth), cell.Height),

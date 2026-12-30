@@ -203,7 +203,7 @@ namespace BetterGhPanel
         private GH_ObjectResponse? ClickTree(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             var point = e.CanvasLocation;
-            if (_layout.CreateSet.Contains(point) && (PanelOwner.PairedInputPresent() || PanelOwner.CreateSetTree && PanelOwner.GroupByPaired))
+            if (_layout.CreateSet.Contains(point) && (PanelOwner.TableColumns.Count > 0 || PanelOwner.CreateSetTree && PanelOwner.GroupByPaired))
             {
                 OpenMenu(CanvasMenuKind.CreateSet, sender);
                 return GH_ObjectResponse.Handled;
@@ -233,7 +233,7 @@ namespace BetterGhPanel
 
         private GH_ObjectResponse? ClickBranchStats(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
-            if (!PanelOwner.BranchStatsTree && !PanelOwner.PairedInputPresent()) PanelOwner.SetStatsGrouping(true, null, false);
+            if (!PanelOwner.BranchStatsTree && PanelOwner.TableColumns.Count == 0) PanelOwner.SetStatsGrouping(true, null, false);
             OpenMenu(CanvasMenuKind.BranchStats, sender);
             return GH_ObjectResponse.Handled;
         }
@@ -369,12 +369,11 @@ namespace BetterGhPanel
 
         private void TooltipBranchStats(PointF point, GH_TooltipDisplayEventArgs e)
         {
-            e.Title = PanelOwner.PairedStatsByData ? "F stats per D value" : PanelOwner.BranchStatsTree && PanelOwner.Session.Options.GroupByPaired ? "D stats per F value" : "Stats per branch";
+            string source = PanelOwner.AnalysisTitle(PanelOwner.StatsColumn);
+            e.Title = source + " stats per " + (PanelOwner.GroupByData || PanelOwner.GroupByPaired
+                ? PanelOwner.AnalysisTitle(PanelOwner.GroupColumn) + " value" : "branch");
             e.Text = PanelOwner.BranchStatsTree ? string.Join(" · ", PanelBranchStats.Picks(PanelOwner.StatKinds).Select(PanelBranchStats.Name)) : "Off · Changes output";
-            e.Description = PanelOwner.PairedStatsByData ? "D sends F statistics for each D value. Flatten to combine matching keys across branches." :
-                PanelOwner.BranchStatsTree && PanelOwner.Session.Options.GroupByPaired ? "D sends its statistics for each F value. Flatten to combine matching keys across branches." :
-                PanelOwner.PairedInputPresent() ? "Summarize D per branch or group one input by the other. D sends the chosen statistics." :
-                "D sends the chosen statistics per branch. Flatten to combine all branches.";
+            e.Description = "Choose the input to summarize and a grouping key. D sends the chosen statistics. Flatten to combine branches.";
         }
 
         private void TooltipSearchClear(PointF point, GH_TooltipDisplayEventArgs e)
@@ -449,17 +448,24 @@ namespace BetterGhPanel
             e.Description = _layout.Sort.Contains(point)
                 ? "Sorting " + (SortedColumnName(options) ?? "D") + " changes the view within each branch only. Choosing Asc/Desc here sorts by D; output keeps its tree order."
                 : "Filters change both the view and the output wire.";
-            if (_layout.Type.Contains(point) && PanelOwner.Session.HasCurrentResult)
+            if (_layout.Type.Contains(point) && options.TypeColumn != Guid.Empty)
+            {
+                e.Text = PanelOwner.AnalysisTitle(options.TypeColumn);
+                e.Description = "Filter by the paired item’s type or validity. Current cast · " + PanelOwner.InputType(options.TypeColumn);
+            }
+            else if (_layout.Type.Contains(point) && PanelOwner.Session.HasCurrentResult)
                 e.Description = (PanelOwner.Session.Result.RowPositions.Count > 0 ? "Visible types: " : "Source types: ") +
                     CanvasMenu.TypeDetails(PanelOwner.Session.Result) + "\nCast: " + PanelOwner.InputType(Guid.Empty) +
                     "\nChoose a cast to convert D before filtering. Failed casts send null items.\n\n" + e.Description;
             else if (_layout.Branch.Contains(point))
             {
-                e.Description = "Show one branch in the view and output. In the open menu, type digits and ; to find a path, then press Enter.";
+                e.Description = "Choose a branch from " + PanelOwner.AnalysisTitle(options.PathColumn) + " to filter D. In the open menu, type digits and ; to find a path, then press Enter.";
                 if (PanelOwner.Session.Error != null) e.Description = PanelOwner.Session.Error + "\n\n" + e.Description;
             }
             string inputDiagnostic = PanelQueryPolicy.InputDiagnostic(PanelOwner.Session.Snapshot, options);
             if (_layout.Type.Contains(point) && inputDiagnostic.Length > 0) e.Description += "\n\n" + inputDiagnostic;
+            if (_layout.Type.Contains(point) && PanelOwner.Session.TypeWarning is string typeWarning) e.Description = typeWarning + "\n" + e.Description;
+            if (_layout.Branch.Contains(point) && PanelOwner.Session.PathWarning is string pathWarning) e.Description = pathWarning + "\n" + e.Description;
         }
 
         private void TooltipReset(PointF point, GH_TooltipDisplayEventArgs e)
@@ -479,7 +485,9 @@ namespace BetterGhPanel
             var options = PanelOwner.Session.Options;
             e.Title = CanvasMenu.SearchModeLabel(options.SearchMode);
             e.Text = options.DisplayFilterValue ? "Showing values · click to filter" : string.IsNullOrEmpty(options.Search) ? "Click to search · the mode chip chooses what to match" : options.Search;
-            e.Description = options.SearchMode == PanelSearchMode.Text
+            e.Description = options.SearchMode == PanelSearchMode.Condition
+                ? "Compare inputs in the same row. Try C1 > F AND (D <= 5 OR C2 = \"A\"). Missing partners fail that comparison."
+                : options.SearchMode == PanelSearchMode.Text
                 ? "Search displayed values, paths and types. > 800 or <= 25 compares numbers."
                 : options.SearchMode == PanelSearchMode.Regex
                 ? "Case-insensitive regular expression on displayed text, such as ^Wall or beam-[0-9]+."
@@ -492,10 +500,8 @@ namespace BetterGhPanel
                     "n/a means none. Click the search field to filter by it.";
             else if (!CanvasMenu.HasValueChoices(options.SearchMode)) e.Description += " Rows update as you type. Enter applies, Esc cancels.";
             if (options.SearchPaired)
-            {
-                e.Description = "Search tests each D item's paired value. Types and Paths apply to D. " + e.Description;
-                if (PanelOwner.SearchUnavailableReason is string reason) e.Description = reason + " " + e.Description;
-            }
+                e.Description = "Search tests each D item's paired value. Types and Paths have their own input choices. " + e.Description;
+            if (PanelOwner.SearchUnavailableReason(options) is string reason) e.Description = reason + " " + e.Description;
             if (PanelOwner.Session.Error != null) e.Description = PanelOwner.Session.Error + "\n\n" + e.Description;
         }
 
@@ -521,12 +527,12 @@ namespace BetterGhPanel
             e.Title = "Search mode";
             var options = PanelOwner.Session.Options;
             e.Text = (options.SearchPaired ? SearchLabel + " · " : "") + CanvasMenu.SearchModeLabel(options.SearchMode);
-            if (options.SearchPaired && PanelOwner.SearchUnavailableReason is string reason)
+            if (PanelOwner.SearchUnavailableReason(options) is string reason)
             {
-                e.Description = reason + " Choose D in Search in to use D values.";
+                e.Description = reason + (options.SearchPaired ? " Choose D in Search in to use D values." : " Check the input names and branch counts.");
                 return;
             }
-            e.Description = "Choose what the search matches: displayed text, a regular expression, numbers, geometry metrics, list length or an input property.";
+            e.Description = "Use Condition to compare inputs, or search one input by text, regular expression, number, geometry metric, list length or property.";
         }
 
         private void TooltipResize(PointF point, GH_TooltipDisplayEventArgs e)
@@ -550,11 +556,11 @@ namespace BetterGhPanel
                 e.Description = "Rows and statistics will appear when the current data is ready.";
                 return;
             }
-            if (PanelOwner.Session.Error != null)
+            if ((PanelOwner.Session.Error ?? PanelOwner.Session.FilterWarning) is string message)
             {
                 e.Title = "Filter needs attention";
                 e.Text = CanvasMenu.SearchModeLabel(PanelOwner.Session.Options.SearchMode);
-                e.Description = PanelOwner.Session.Error + "\n\nEdit the filter or use Clear filters (right-click menu).";
+                e.Description = message + "\n\nEdit the filter or use Clear filters (right-click menu).";
                 return;
             }
             e.Title = "Row selection and copy";

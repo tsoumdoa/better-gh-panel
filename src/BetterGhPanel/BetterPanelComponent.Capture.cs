@@ -186,7 +186,8 @@ namespace BetterGhPanel
                     CancelPendingCopy();
                     ClearHighlightCore(keepValues: true);
                     var options = session.Options;
-                    if (options.DecimalPlaces != DecimalPlaces || options.RoundUpFactor != RoundUpFactor || options.Formula != Formula)
+                    if (RebindInputs(options) || options.GroupColumn != (options.GroupByPaired ? GroupColumn : Guid.Empty) || options.StatsColumn != StatsColumn ||
+                        options.DecimalPlaces != DecimalPlaces || options.RoundUpFactor != RoundUpFactor || options.Formula != Formula)
                     {
                         options.DecimalPlaces = DecimalPlaces;
                         options.RoundUpFactor = RoundUpFactor;

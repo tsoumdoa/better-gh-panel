@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace BetterGhPanel.Core
 {
-    // Maps transformed D positions to the immutable snapshot of the F input.
+    // Maps transformed D positions to the immutable snapshot of one paired input.
     internal sealed class PanelPairedQuerySource
     {
         private readonly Func<int, int?> _partner;

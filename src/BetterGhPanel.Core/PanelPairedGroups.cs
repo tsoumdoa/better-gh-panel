@@ -19,7 +19,7 @@ namespace BetterGhPanel.Core
         {
             string path = _data.Rows[position].Path;
             var source = _query.PairedSource;
-            if (_query.PairedStatsByData)
+            if (_query.GroupByData)
             {
                 // Create set on D uses the displayed text alone, even for mixed types.
                 var dataKey = PanelDisplayedValue.Capture(_data, _data.Rows[position], _query, measured);
@@ -42,7 +42,7 @@ namespace BetterGhPanel.Core
             {
                 int index = groups.Count;
                 string suffix = index.ToString(CultureInfo.InvariantCulture) + "}";
-                string destination = _query.PairedSource?.Flattened == true ? "{" + suffix : path.Substring(0, path.Length - 1) + ";" + suffix;
+                string destination = _query.Flattened || _query.PairedSource?.Flattened == true ? "{" + suffix : path.Substring(0, path.Length - 1) + ";" + suffix;
                 group = new Group(position, index, destination, key);
                 groups.Add(identity, group);
             }

@@ -167,7 +167,50 @@ namespace BetterGhPanel
         internal bool CreateSetTree { get; private set; }
         internal bool BranchStatsTree { get; private set; }
         internal bool GroupByPaired { get; private set; }
-        internal bool PairedStatsByData { get; private set; }
+        internal bool GroupByData { get; private set; }
+        internal Guid GroupColumn { get; private set; }
+        internal Guid StatsColumn { get; private set; }
+        internal bool PairedStatsByData => GroupByData && StatsColumn != Guid.Empty;
+        // Grasshopper can replace IDs after Read when pasting. Keep the actual parameter
+        // identities so deleting an input cannot silently redirect a saved filter to its neighbour.
+        private readonly Dictionary<Guid, IGH_Param> _loadedInputs = new Dictionary<Guid, IGH_Param>();
+        private Guid CurrentInputId(Guid id) => id != Guid.Empty && _loadedInputs.TryGetValue(id, out var input)
+            ? input.InstanceGuid : id;
+
+        private bool RebindInputs(PanelQueryOptions options)
+        {
+            if (_loadedInputs.Count == 0) return false;
+            Guid search = CurrentInputId(options.SearchColumn), type = CurrentInputId(options.TypeColumn), path = CurrentInputId(options.PathColumn);
+            Guid group = CurrentInputId(GroupColumn), stats = CurrentInputId(StatsColumn);
+            bool changed = search != options.SearchColumn || type != options.TypeColumn || path != options.PathColumn ||
+                group != GroupColumn || stats != StatsColumn;
+            options.SearchColumn = search;
+            options.TypeColumn = type;
+            options.PathColumn = path;
+            GroupColumn = group;
+            StatsColumn = stats;
+            foreach (var pair in _loadedInputs)
+                if (pair.Value.InstanceGuid != pair.Key && _columnFormulas.TryGetValue(pair.Key, out var formula))
+                {
+                    _columnFormulas.Remove(pair.Key);
+                    _columnFormulas[pair.Value.InstanceGuid] = formula;
+                }
+            return changed;
+        }
+
+        private void ApplyAnalysisInputs(PanelQueryOptions options)
+        {
+            RebindInputs(options);
+            options.BranchStats = BranchStatsTree;
+            options.StatKinds = StatKinds;
+            options.PairedStatsByData = PairedStatsByData;
+            options.CreateSet = CreateSetTree;
+            options.GroupByPaired = GroupByPaired && !options.ShowsDataListLength;
+            options.GroupColumn = options.GroupByPaired ? GroupColumn : Guid.Empty;
+            options.StatsColumn = BranchStatsTree ? StatsColumn : Guid.Empty;
+            options.GroupByData = BranchStatsTree && GroupByData;
+            options.Flattened = FlattenTree;
+        }
         internal PanelStatKinds StatKinds { get; private set; } = PanelBranchStats.Default;
         internal bool HasTreeOperations => BranchStatsTree || TrimDepth > 0 || FlattenTree || ReverseTree || CleanTree || SimplifyTree || CreateSetTree;
         internal PanelUnitConversion UnitConversion { get; private set; }
@@ -276,7 +319,7 @@ namespace BetterGhPanel
 
         internal static bool HasFilters(PanelQueryOptions options) =>
             !string.IsNullOrEmpty(options.Search) || options.SearchMode != PanelSearchMode.Text || options.DisplayFilterValue || options.SearchPaired ||
-            options.TypeName != null || options.BranchPath != null || options.BranchPrefix || options.OnlyInvalid ||
+            options.TypeColumn != Guid.Empty || options.PathColumn != Guid.Empty || options.TypeName != null || options.BranchPath != null || options.BranchPrefix || options.OnlyInvalid ||
             options.SortMode != PanelSortMode.SourceOrder;
 
         internal void ClearFilters()
@@ -371,12 +414,13 @@ namespace BetterGhPanel
             var options = Session.Options;
             bool outputChanged = _inputTypes.Count > 0 || _columnFormulas.Count > 0 || HasTreeOperations || UnitConversion != PanelUnitConversion.None || RoundUpFactor > 0 || Formula != null || DecimalPlaces >= 0;
             bool settingsChanged = outputChanged || OutputScope != PanelOutputScope.Filtered || OutputValues != PanelOutputValues.Items || DecimalPlaces != PanelUnits.AutomaticDecimals ||
-                !string.IsNullOrEmpty(options.Search) || options.SearchMode != PanelSearchMode.Text || options.SearchPaired || options.TypeName != null || options.BranchPath != null ||
+                !string.IsNullOrEmpty(options.Search) || options.SearchMode != PanelSearchMode.Text || options.SearchPaired || options.TypeColumn != Guid.Empty || options.PathColumn != Guid.Empty || options.TypeName != null || options.BranchPath != null ||
                 options.BranchPrefix || options.OnlyInvalid || options.SortMode != PanelSortMode.SourceOrder;
             if (settingsChanged) RecordUndoEvent("Panel+ reset all");
             TrimDepth = 0;
             FlattenTree = ReverseTree = CleanTree = SimplifyTree = CreateSetTree = BranchStatsTree = false;
-            GroupByPaired = PairedStatsByData = false;
+            GroupByPaired = GroupByData = false;
+            GroupColumn = StatsColumn = Guid.Empty;
             UnitConversion = PanelUnitConversion.None;
             RoundUpFactor = 0;
             Formula = null;
@@ -420,11 +464,12 @@ namespace BetterGhPanel
             LayoutChanged();
         }
 
-        internal void SetTreeTools(int trimDepth, bool flatten, bool reverse, bool simplify, bool createSet, bool clean, bool? byPaired = null)
+        internal void SetTreeTools(int trimDepth, bool flatten, bool reverse, bool simplify, bool createSet, bool clean, bool? byPaired = null, Guid? groupColumn = null)
         {
             trimDepth = Math.Max(0, trimDepth);
             bool groupByPaired = byPaired ?? (createSet ? CreateSetTree : BranchStatsTree) && GroupByPaired;
-            if (TrimDepth == trimDepth && FlattenTree == flatten && ReverseTree == reverse && SimplifyTree == simplify && CreateSetTree == createSet && CleanTree == clean && GroupByPaired == groupByPaired) return;
+            var key = !groupByPaired ? Guid.Empty : groupColumn ?? (byPaired == true ? Params.Input[1].InstanceGuid : GroupColumn);
+            if (key == GroupColumn && TrimDepth == trimDepth && FlattenTree == flatten && ReverseTree == reverse && SimplifyTree == simplify && CreateSetTree == createSet && CleanTree == clean && GroupByPaired == groupByPaired) return;
             bool pathsChanged = TrimDepth != trimDepth || FlattenTree != flatten || SimplifyTree != simplify || CleanTree != clean;
             bool recapture = pathsChanged || ReverseTree != reverse;
             RecordUndoEvent("Panel+ tree tools");
@@ -435,11 +480,16 @@ namespace BetterGhPanel
             CleanTree = clean;
             CreateSetTree = createSet;
             GroupByPaired = groupByPaired;
-            if (createSet) BranchStatsTree = PairedStatsByData = false;
+            GroupColumn = key;
+            if (createSet)
+            {
+                BranchStatsTree = GroupByData = false;
+                StatsColumn = Guid.Empty;
+            }
             if (!CanOutputValues) OutputValues = PanelOutputValues.Items;
             if (!recapture)
             {
-                // Create set and Group by F change only the query over the captured input.
+                // Changing the grouping key only requeries the captured input.
                 CancelPendingCopy();
                 (Attributes as BetterPanelAttributes)?.ResetViewState();
                 RowSelection.Clear();
@@ -467,19 +517,29 @@ namespace BetterGhPanel
             Instances.ActiveCanvas?.Invalidate();
         }
 
-        internal void SetBranchStats(bool enabled, PanelStatKinds? picks = null) => SetStatsGrouping(enabled, picks, BranchStatsTree && GroupByPaired, BranchStatsTree && PairedStatsByData);
+        // Showing list lengths temporarily suppresses an item key in the query. Keep the saved choice when editing stats.
+        internal Guid? StatsKey => BranchStatsTree && (GroupByData || GroupByPaired) ? GroupColumn : (Guid?)null;
+        internal void SetBranchStats(bool enabled, PanelStatKinds? picks = null) =>
+            SetAnalysis(enabled, picks, BranchStatsTree ? StatsColumn : Guid.Empty, StatsKey);
 
-        internal void SetStatsGrouping(bool enabled, PanelStatKinds? picks, bool byPaired, bool pairedStatsByData = false)
+        internal void SetStatsGrouping(bool enabled, PanelStatKinds? picks, bool byPaired, bool pairedStatsByData = false) =>
+            SetAnalysis(enabled, picks, pairedStatsByData ? Params.Input[1].InstanceGuid : Guid.Empty,
+                byPaired ? Params.Input[1].InstanceGuid : pairedStatsByData ? Guid.Empty : (Guid?)null);
+
+        // Empty identifies D. A null key means one summary per branch.
+        internal void SetAnalysis(bool enabled, PanelStatKinds? picks, Guid values, Guid? key)
         {
             if (!enabled && !BranchStatsTree) return;
             var kinds = PanelBranchStats.Normalize(picks ?? StatKinds);
-            byPaired &= enabled;
-            pairedStatsByData &= enabled && !byPaired;
-            if (enabled == BranchStatsTree && kinds == StatKinds && byPaired == GroupByPaired && pairedStatsByData == PairedStatsByData) return;
+            if (!enabled) { values = Guid.Empty; key = null; }
+            if (enabled == BranchStatsTree && kinds == StatKinds && values == StatsColumn &&
+                key.HasValue == (GroupByData || GroupByPaired) && key.GetValueOrDefault() == GroupColumn) return;
             RecordUndoEvent("Panel+ branch stats");
             BranchStatsTree = enabled;
-            GroupByPaired = byPaired;
-            PairedStatsByData = pairedStatsByData;
+            GroupColumn = key.GetValueOrDefault();
+            StatsColumn = values;
+            GroupByPaired = GroupColumn != Guid.Empty;
+            GroupByData = key == Guid.Empty;
             StatKinds = kinds;
             if (enabled) CreateSetTree = false;
             RowSelection.Clear();
@@ -532,6 +592,8 @@ namespace BetterGhPanel
                 Session.PrepareColumnSort(Guid.Empty, null); Session.UpdateQuery(options);
             }
             else if (_sortInputIndex > Params.Input.IndexOf(input)) _sortInputIndex--;
+            foreach (var id in _loadedInputs.Where(pair => pair.Value == input).Select(pair => pair.Key).ToArray())
+                _loadedInputs.Remove(id);
             Params.UnregisterInputParameter(input, true);
             InputsChanged();
             if (!present) return;
@@ -621,11 +683,7 @@ namespace BetterGhPanel
                 if (_autoTableWidth) TableWidthScale = 1; // The plain width until there is a result to fit.
             }
             else (Attributes as BetterPanelAttributes)?.ClearTableWidths();
-            foreach (var column in _tableColumns)
-            {
-                if (column.Target != PanelInputType.Automatic || split || Session.Options.SearchColumn == column.Input.InstanceGuid || Session.Options.SortColumn == column.Input.InstanceGuid || column == PairedColumn && KeepPairedPresentation(Session.Options)) column.Capture(_geometryUnits);
-                else column.ReleasePresentation();
-            }
+            RefreshColumnPresentation(Session.Options, split);
             if (ContextFenced && !GeometryContextCurrent(_geometryContext) && _session != null)
             {
                 _captureRetries = 0;
@@ -669,6 +727,7 @@ namespace BetterGhPanel
         public override bool Write(GH_IWriter writer)
         {
             var options = _queryPreviewOptions ?? _session?.Options ?? _savedOptions;
+            RebindInputs(options);
             writer.SetString("PanelSearch", options.Search ?? "");
             writer.SetInt32("PanelSearchMode", (int)options.SearchMode);
             if (options.SearchPaired && options.SearchColumn != Guid.Empty) writer.SetGuid("PanelSearchColumn", options.SearchColumn);
@@ -728,6 +787,17 @@ namespace BetterGhPanel
             if (CleanTree) writer.SetBoolean("PanelClean", true);
             writer.SetBoolean("PanelCreateSet", CreateSetTree);
             writer.SetBoolean("PanelBranchStats", BranchStatsTree);
+            if (GroupByData) writer.SetBoolean("PanelGroupByData", true);
+            void WriteInput(string name, Guid id)
+            {
+                if (id == Guid.Empty) return;
+                writer.SetGuid(name, id);
+                writer.SetInt32(name + "Index", Params.Input.FindIndex(input => input.InstanceGuid == id));
+            }
+            WriteInput("PanelGroupColumn", GroupColumn);
+            WriteInput("PanelStatsColumn", StatsColumn);
+            WriteInput("PanelTypeColumn", options.TypeColumn);
+            WriteInput("PanelPathColumn", options.PathColumn);
             if (PairedStatsByData) writer.SetBoolean("PanelPairedStatsByData", true);
             if (GroupByPaired) writer.SetBoolean("PanelGroupByPaired", true);
             writer.SetInt32("PanelStatKinds", (int)StatKinds);
@@ -866,7 +936,8 @@ namespace BetterGhPanel
             CleanTree = ReadBool(reader, "PanelClean");
             CreateSetTree = createSet && !BranchStatsTree;
             GroupByPaired = ReadBool(reader, "PanelGroupByPaired") && (CreateSetTree || BranchStatsTree);
-            PairedStatsByData = BranchStatsTree && !GroupByPaired && ReadBool(reader, "PanelPairedStatsByData");
+            bool legacyStats = ReadBool(reader, "PanelPairedStatsByData");
+            GroupByData = BranchStatsTree && !GroupByPaired && (legacyStats || ReadBool(reader, "PanelGroupByData"));
             // Without PanelOutputValues, a saved set sends values.
             OutputValues = ReadEnum(reader, "PanelOutputValues", PanelOutputValues.Items,
                 createSet ? (int)PanelOutputValues.Values : (int)PanelOutputValues.Items);
@@ -906,6 +977,21 @@ namespace BetterGhPanel
             ColumnWidths.Clear(); _columnInputIndices.Clear();
             _columnFormulas.Clear();
             _inputTypes.Clear();
+            _loadedInputs.Clear();
+            foreach (var port in Params.Input.Skip(1))
+                if (IsTableDataInput(port)) _loadedInputs[port.InstanceGuid] = port;
+            Guid ReadInput(string name, bool fallbackToF = false)
+            {
+                int index = -1;
+                if (reader.TryGetInt32(name + "Index", ref index) && index > 0 && index < Params.Input.Count && !IsHeaderInput(Params.Input[index]))
+                    return Params.Input[index].InstanceGuid;
+                Guid id = Guid.Empty;
+                return reader.TryGetGuid(name, ref id) ? id : fallbackToF ? Params.Input[1].InstanceGuid : Guid.Empty;
+            }
+            GroupColumn = ReadInput("PanelGroupColumn", GroupByPaired);
+            StatsColumn = ReadInput("PanelStatsColumn", legacyStats);
+            _savedOptions.TypeColumn = ReadInput("PanelTypeColumn");
+            _savedOptions.PathColumn = ReadInput("PanelPathColumn");
             int searchIndex = -1;
             if (reader.TryGetInt32("PanelSearchInputIndex", ref searchIndex) && searchIndex >= 2 &&
                 searchIndex < Params.Input.Count && !IsHeaderInput(Params.Input[searchIndex]))

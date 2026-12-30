@@ -32,7 +32,6 @@ namespace BetterGhPanel.UI
         // A selected F row that F cannot serve keeps a grey check.
         internal bool CheckWhenDisabled;
         // The Search in D / F buttons, drawn and clicked by position.
-        internal bool SearchTarget;
         internal PanelValuePalette Swatch;
         internal string? TooltipTitle, TooltipText, TooltipDescription;
         internal Action<GH_Canvas>? Choose;
@@ -79,6 +78,7 @@ namespace BetterGhPanel.UI
         };
         private static readonly CanvasChoice<PanelSearchMode>[] SearchChoices = new[]
         {
+            new CanvasChoice<PanelSearchMode>(PanelSearchMode.Condition, "Condition · compare inputs"),
             new CanvasChoice<PanelSearchMode>(PanelSearchMode.Text, "Text search"),
             new CanvasChoice<PanelSearchMode>(PanelSearchMode.Regex, "Text · regular expression"),
             new CanvasChoice<PanelSearchMode>(PanelSearchMode.Value, "Numeric value"),
@@ -92,6 +92,9 @@ namespace BetterGhPanel.UI
         }.Concat(Enum.GetValues(typeof(PanelSearchMode)).Cast<PanelSearchMode>().Where(PanelProperties.IsProperty)
             .Select(mode => new CanvasChoice<PanelSearchMode>(mode, PanelProperties.Label(mode)))).ToArray();
         private PanelSnapshot _snapshot = PanelSnapshot.Empty;
+        private PanelSnapshot _filterSnapshot = PanelSnapshot.Empty;
+        internal int PathInputs { get; private set; }
+        private int FirstPath => 2 + PathInputs;
         private string[] _types = Array.Empty<string>();
         private CanvasChoice<PanelSearchMode>[] _searchChoices = Array.Empty<CanvasChoice<PanelSearchMode>>();
         private CanvasMenuKind _paintedKind;
@@ -121,7 +124,7 @@ namespace BetterGhPanel.UI
         private int[]? _branchMatches;
         internal string BranchFilter => _branchFilter;
         // Branch rows are built only when read: a tree can hold very many branches.
-        internal int Count => Kind == CanvasMenuKind.Branch ? (_branchMatches?.Length ?? _snapshot.Branches.Count) + 2 : _rowCount;
+        internal int Count => Kind == CanvasMenuKind.Branch ? (_branchMatches?.Length ?? _filterSnapshot.Branches.Count) + FirstPath : _rowCount;
         internal CanvasMenuRow Row(int index) => _rowAt(index);
         internal void SetRows(IReadOnlyList<CanvasMenuRow> rows) { _rowCount = rows.Count; _rowAt = index => rows[index]; }
         internal void SetRows(Func<int, CanvasMenuRow> rowAt) { _rowCount = 0; _rowAt = rowAt; }
@@ -185,7 +188,7 @@ namespace BetterGhPanel.UI
             Kind = CanvasMenuKind.None;
             InvalidatePaint();
             HoveredIndex = -1;
-            _snapshot = PanelSnapshot.Empty;
+            _filterSnapshot = _snapshot = PanelSnapshot.Empty;
             _types = Array.Empty<string>();
             _searchChoices = Array.Empty<CanvasChoice<PanelSearchMode>>();
             _branchFilter = string.Empty;
@@ -196,11 +199,14 @@ namespace BetterGhPanel.UI
 
         // Null retains the legacy all-modes menu until the caller supplies input capabilities.
         internal void Toggle(CanvasMenuKind kind, PanelSnapshot snapshot, PanelQueryOptions options,
-            IEnumerable<PanelSearchMode>? supportedSearchModes = null, PanelSearchMode? comparisonMode = null)
+            IEnumerable<PanelSearchMode>? supportedSearchModes = null, PanelSearchMode? comparisonMode = null,
+            PanelSnapshot? filterSnapshot = null, int pathInputs = 0)
         {
             Kind = Kind == kind ? CanvasMenuKind.None : kind;
             InvalidatePaint();
             _snapshot = snapshot;
+            _filterSnapshot = filterSnapshot ?? snapshot;
+            PathInputs = pathInputs;
             Offset = 0;
             HoveredIndex = -1;
             _branchFilter = string.Empty;
@@ -208,7 +214,7 @@ namespace BetterGhPanel.UI
             SetRows(NoRows);
             if (Kind == CanvasMenuKind.Type)
             {
-                var keys = snapshot.TypeCounts.Keys;
+                var keys = _filterSnapshot.TypeCounts.Keys;
                 var active = options.TypeName;
                 _types = keys.Concat(active != null && !keys.Contains(active) ? new[] { active } : Array.Empty<string>())
                     .OrderBy(x => x, StringComparer.Ordinal).ToArray();
@@ -300,15 +306,15 @@ namespace BetterGhPanel.UI
         internal bool IsPreviewPage => Kind == CanvasMenuKind.Preview || Kind == CanvasMenuKind.DotPlacement || Kind == CanvasMenuKind.ValuePalette ||
             Kind == CanvasMenuKind.DotSize || Kind == CanvasMenuKind.PreviewLimit || Kind == CanvasMenuKind.ShowValues || Kind == CanvasMenuKind.NoMatchStyle;
 
-        internal string BranchPathAt(int index) => _snapshot.Branches[BranchIndex(index)].Path;
-        private int BranchIndex(int index) => _branchMatches == null ? index - 2 : _branchMatches[index - 2];
+        internal string BranchPathAt(int index) => _filterSnapshot.Branches[BranchIndex(index)].Path;
+        private int BranchIndex(int index) => _branchMatches == null ? index - FirstPath : _branchMatches[index - FirstPath];
 
         // Row 1 jumps to a typed path; later rows are branches with their item counts.
         internal string BranchLabel(int index)
         {
             if (index == 1) return _branchFilter.Length == 0 ? "Jump to exact path…" :
                 "Jump to {" + Unbraced(_branchFilter) + "}  ·  " + (_branchMatches?.Length ?? 0).ToString("N0", System.Globalization.CultureInfo.InvariantCulture) + " matching";
-            var branch = _snapshot.Branches[BranchIndex(index)];
+            var branch = _filterSnapshot.Branches[BranchIndex(index)];
             var path = branch.Path.Length <= 150 ? branch.Path : branch.Path.Substring(0, 149) + "…";
             return path + "   ·   " + branch.ItemCount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
         }
@@ -318,14 +324,14 @@ namespace BetterGhPanel.UI
             if (Kind != CanvasMenuKind.Branch) return;
             _branchFilter = filter ?? string.Empty;
             string wanted = Unbraced(_branchFilter);
-            _branchMatches = wanted.Length == 0 ? null : Enumerable.Range(0, _snapshot.Branches.Count)
-                .Where(i => Unbraced(_snapshot.Branches[i].Path).IndexOf(wanted, StringComparison.Ordinal) >= 0).ToArray();
+            _branchMatches = wanted.Length == 0 ? null : Enumerable.Range(0, _filterSnapshot.Branches.Count)
+                .Where(i => Unbraced(_filterSnapshot.Branches[i].Path).IndexOf(wanted, StringComparison.Ordinal) >= 0).ToArray();
             Offset = 0;
-            HoveredIndex = _branchMatches == null ? -1 : _branchMatches.Length > 0 ? 2 : 1;
+            HoveredIndex = _branchMatches == null ? -1 : _branchMatches.Length > 0 ? FirstPath : 1;
             if (_branchMatches != null)
             {
-                int exact = Array.FindIndex(_branchMatches, i => Unbraced(_snapshot.Branches[i].Path) == wanted);
-                if (exact >= 0) HoveredIndex = exact + 2;
+                int exact = Array.FindIndex(_branchMatches, i => Unbraced(_filterSnapshot.Branches[i].Path) == wanted);
+                if (exact >= 0) HoveredIndex = exact + FirstPath;
                 Offset = Math.Max(0, HoveredIndex - Visible + 1);
             }
             InvalidatePaint();
@@ -376,7 +382,7 @@ namespace BetterGhPanel.UI
             mode == PanelSearchMode.ListLength ? "List" : PanelProperties.IsProperty(mode) ? PanelProperties.Label(mode) : mode.ToString();
         internal static string SearchHint(PanelQueryOptions options) =>
             options.DisplayFilterValue || string.IsNullOrEmpty(options.Search) ?
-                options.SearchMode == PanelSearchMode.Text ? "Search…" : options.SearchMode == PanelSearchMode.Regex ? "Pattern…" : "filter…" : options.Search;
+                options.SearchMode == PanelSearchMode.Condition ? "C1 > F AND D < 10" : options.SearchMode == PanelSearchMode.Text ? "Search…" : options.SearchMode == PanelSearchMode.Regex ? "Pattern…" : "filter…" : options.Search;
 
         internal static string PropertyHelp(PanelSearchMode mode) => mode == PanelSearchMode.Validity
             ? "Each item is in exactly one state: Valid, Invalid, Unverified (could not be checked safely) or Null (empty item). Pick one to filter."

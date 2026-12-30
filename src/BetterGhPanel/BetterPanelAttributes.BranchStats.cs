@@ -12,6 +12,18 @@ namespace BetterGhPanel
     {
         private int StatViewCount(PanelQueryResult result) => result.StatPaths.Count * (result.StatRows.Count + 1);
 
+        private string GroupExtras(PanelQueryResult result, bool details)
+        {
+            if (result.StatGroups == null) return "";
+            string Note(Guid id)
+            {
+                if (id == Guid.Empty || PanelOwner.Column(id)?.Pair?.ExtraItems is not int count || count == 0) return "";
+                string title = PanelOwner.AnalysisTitle(id);
+                return details ? $" Unpaired items in {title} · {count}." : " · extra " + title;
+            }
+            return Note(result.GroupColumn) + (result.StatsColumn == result.GroupColumn ? "" : Note(result.StatsColumn));
+        }
+
         private void DrawStatCell(Graphics g, RectangleF cell, PanelBranchStats? stats, PanelStatKinds kind, Font small, Font mono, StringFormat trim, int decimals, bool showName = true, bool measuring = false)
         {
             float label = showName ? 48 : 0;
@@ -25,6 +37,7 @@ namespace BetterGhPanel
         private void RenderBranchStats(Graphics g, PanelQueryResult result, Font font, Font small, Font mono, StringFormat trim, bool interactive = true)
         {
             var picks = result.StatRows;
+            string extras = GroupExtras(result, details: false);
             int total = StatViewCount(result);
             if (interactive && TableVisible) PanelOwner.Session.EnsureBranchStatColumns(result);
             using var renderer = new CanvasRowRenderer(g, picks.Count, false);
@@ -54,9 +67,9 @@ namespace BetterGhPanel
                         string count = group == null ? CanvasStatistics.BranchCount(result, path) :
                             System.FormattableString.Invariant($"{group.Count:N0} {(group.Count == 1 ? "item" : "items")}");
                         string heading = group == null ? path : path + " " + PanelValuePresentation.Visualize(group.Key.Text);
-                        if (result.PairedStatsByData && !TableVisible) heading = "F · " + heading;
+                        if (result.ColumnStats && !TableVisible) heading = PanelOwner.AnalysisTitle(result.StatsColumn) + " · " + heading;
                         string note = stats.Note.Length > 0 ? " · " + stats.Note : "";
-                        if (group != null && PanelOwner.PairedData?.ExtraItems > 0) note += " · extra F";
+                        note += extras;
                         float width = g.MeasureString(count + note, small).Width + 8;
                         Text(g, heading, mono, Accent, new RectangleF(bounds.X + 6, y, Math.Max(0, bounds.Width - width - 12), bounds.Height), trim);
                         Text(g, count, small, Muted, new RectangleF(bounds.Right - width, y, width, bounds.Height), trim);
@@ -80,15 +93,18 @@ namespace BetterGhPanel
                         renderer.DrawAddress(g, bounds, index + 1, index, false, selected);
                         if (TableVisible)
                         {
-                            if (result.PairedStatsByData)
+                            if (result.ColumnBranchStats.TryGetValue(Guid.Empty, out var dataStats))
+                                PaintColumn(g, 0, y, RowHeight, cell => DrawStatCell(g, cell, dataStats[path], kind, small, mono, trim, result.StatDecimals));
+                            else if (result.ColumnStats)
                                 PaintColumn(g, 0, y, RowHeight, cell => Text(g, PanelBranchStats.Name(kind), small, Muted,
                                     new RectangleF(cell.X + 4, cell.Y, Math.Max(0, cell.Width - 8), cell.Height), trim));
                             else PaintColumn(g, 0, y, RowHeight, cell => DrawStatCell(g, cell, stats, kind, small, mono, trim, result.StatDecimals));
                             for (int column = 0; column < PanelOwner.TableColumns.Count; column++)
                             {
-                                if (result.StatGroups != null && PanelOwner.TableColumns[column] == PanelOwner.PairedColumn)
+                                var id = PanelOwner.TableColumns[column].Input.InstanceGuid;
+                                if (id == result.GroupColumn || id == result.StatsColumn)
                                 {
-                                    if (result.PairedStatsByData)
+                                    if (id == result.StatsColumn)
                                         PaintColumn(g, column + 1, y, RowHeight, cell => DrawStatCell(g, cell, stats, kind, small, mono, trim, result.StatDecimals, showName: false));
                                     continue;
                                 }
@@ -100,8 +116,8 @@ namespace BetterGhPanel
                             }
                         }
                         else DrawStatCell(g, new RectangleF(bounds.X + gutter, y, bounds.Width - gutter, RowHeight), stats, kind, small, mono, trim, result.StatDecimals);
-                        var hitBounds = !TableVisible ? bounds : result.PairedStatsByData
-                            ? ColumnArea(1, y, RowHeight) : RectangleF.Intersect(bounds, ColumnClip(0, y, RowHeight));
+                        var hitBounds = !TableVisible ? bounds : result.ColumnStats
+                            ? ColumnArea(PanelOwner.StatsIndex(result), y, RowHeight) : RectangleF.Intersect(bounds, ColumnClip(0, y, RowHeight));
                         if (interactive && source >= 0 && TargetPainted(g, hitBounds) && result.TryGetViewIndex(source, out int viewIndex))
                             if (!_rowHits.Any(hit => hit.Bounds == hitBounds && hit.SourcePosition == source))
                                 _rowHits.Add(new RowHit(hitBounds, source, viewIndex + 1));

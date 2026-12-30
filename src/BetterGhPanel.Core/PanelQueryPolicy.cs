@@ -35,6 +35,8 @@ namespace BetterGhPanel.Core
             left.SearchColumn == right.SearchColumn && left.SearchPaired == right.SearchPaired && left.BranchPath == right.BranchPath && left.BranchPrefix == right.BranchPrefix &&
             left.OnlyInvalid == right.OnlyInvalid && left.DisplayFilterValue == right.DisplayFilterValue &&
             left.BranchStats == right.BranchStats && left.StatKinds == right.StatKinds && left.CreateSet == right.CreateSet &&
+            left.GroupByData == right.GroupByData && left.GroupColumn == right.GroupColumn && left.StatsColumn == right.StatsColumn &&
+            left.TypeColumn == right.TypeColumn && left.PathColumn == right.PathColumn &&
             left.PairedStatsByData == right.PairedStatsByData && left.GroupByPaired == right.GroupByPaired && left.OutputValues == right.OutputValues;
     }
 }

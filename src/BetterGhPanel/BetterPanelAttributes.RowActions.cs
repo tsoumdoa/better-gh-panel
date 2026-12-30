@@ -320,7 +320,7 @@ namespace BetterGhPanel
             var positions = _selection.OrderedPositions(result);
             if (action == PanelRowAction.ShowBranch && _rowMenuPath != null)
             {
-                SetBranchFilter(_rowMenuPath);
+                SetBranchFilter(_rowMenuPath, dataHeading: true);
                 canvas.Invalidate();
                 return;
             }

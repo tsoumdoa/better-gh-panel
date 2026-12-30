@@ -286,10 +286,11 @@ namespace BetterGhPanel
             else if (Grasshopper.Instances.ActiveCanvas is GH_Canvas canvas) TrackSelectionCanvas(canvas);
         }
 
-        private void SetBranchFilter(string? path)
+        private void SetBranchFilter(string? path, bool dataHeading = false)
         {
             var session = PanelOwner.Session;
             var options = session.Options;
+            if (dataHeading) options.PathColumn = Guid.Empty;
             options.BranchPath = string.IsNullOrWhiteSpace(path) ? null : path!.Trim();
             options.BranchPrefix = false;
             try { options.BranchPath = PanelQueryEngine.NormalizeBranchPath(options.BranchPath); }
@@ -458,12 +459,15 @@ namespace BetterGhPanel
                     bool branchClear = BranchClearVisible;
                     DrawSearchControl(graphics, options, small, trim);
                     string typeHint = session.HasCurrentResult ? CanvasMenu.TypeHint(result, options) : "Types";
+                    if (options.TypeColumn != Guid.Empty)
+                        typeHint = PanelOwner.AnalysisTitle(options.TypeColumn) + " · " + (options.OnlyInvalid ? "Invalid" : options.TypeName ?? "Types");
                     DropdownControl(graphics, _layout.Type, typeHint, small, trim, options.TypeName != null || options.OnlyInvalid,
-                        warning: PanelQueryPolicy.InputDiagnostic(session.Snapshot, options).Length > 0);
+                        warning: session.TypeWarning != null || PanelQueryPolicy.InputDiagnostic(session.Snapshot, options).Length > 0);
                     DropdownControl(graphics, _layout.Sort, ShowingStats ? "Sort" : SortChipLabel(options), small, trim,
                         !ShowingStats && options.SortMode != PanelSortMode.SourceOrder, enabled: !ShowingStats);
                     // Only an active path is a path; the placeholder reads like Types and Sort.
-                    DropdownControl(graphics, _layout.Branch, Short(options.BranchPath ?? "Paths", 80), options.BranchPath != null ? mono : small, trim, options.BranchPath != null, branchClear ? _layout.BranchClear.Width : 0);
+                    DropdownControl(graphics, _layout.Branch, Short((options.PathColumn == Guid.Empty ? "" : PanelOwner.AnalysisTitle(options.PathColumn) + " · ") + (options.BranchPath ?? "Paths"), 80),
+                        options.BranchPath != null ? mono : small, trim, options.BranchPath != null, branchClear ? _layout.BranchClear.Width : 0, warning: session.PathWarning != null);
                     if (branchClear) DrawClear(graphics, _layout.BranchClear);
                     RenderWarnings(graphics, result, small);
                     RenderRows(graphics, result, visibleRegion, font, small, mono, trim);
@@ -647,7 +651,7 @@ namespace BetterGhPanel
                 (showTypes ? TypeColumnWidth + CellGap : 12) - 40 - setWidth));
             float valueStart = rowRenderer.GutterWidth + pathWidth;
             var measurements = new List<int>();
-            // Sets grouped by F already show their F key, so they get no F suffix.
+            // A grouped row already shows its key.
             var pairedMeasurements = options.SearchPaired && options.DisplayFilterValue && result.DisplaySet?.IsPaired != true ? new List<int>() : null;
             offset = Math.Max(0, Math.Min(Math.Max(0, Count - 1), offset));
             var clip = g.Save();
@@ -830,7 +834,7 @@ namespace BetterGhPanel
         // What D sends, in one "D …" vocabulary shared by both footer modes.
         private string OutputLabel(PanelQueryResult result)
         {
-            if (result.BranchStats != null) return result.PairedStatsByData ? "D: F stats" : "D: stats";
+            if (result.BranchStats != null) return result.ColumnStats ? "D: " + PanelOwner.AnalysisTitle(result.StatsColumn) + " stats" : "D: stats";
             int filters = ActiveFilterCount();
             if (filters > 0) return filters == 1 ? "D: 1 filter" : "D: " + filters + " filters";
             if (result.RowPositions.Count != result.Snapshot.Rows.Count || result.Statistics.BranchCount != result.Snapshot.Branches.Count)
@@ -846,7 +850,7 @@ namespace BetterGhPanel
         private string OutputPartLabel(PanelQueryResult result)
         {
             var options = PanelOwner.Session.Options;
-            if (result.BranchStats != null) return result.PairedStatsByData ? "D: F stats" : "D: stats";
+            if (result.BranchStats != null) return result.ColumnStats ? "D: " + PanelOwner.AnalysisTitle(result.StatsColumn) + " stats" : "D: stats";
             if (!BetterPanelComponent.HasFilters(options)) return OutputLabel(result);
             if (ActiveFilterCount() > 0) return OutputLabel(result) +
                 (options.SortMode != PanelSortMode.SourceOrder && SortedColumnName(options) != null ? " · " + SortChipLabel(options) : "");
@@ -992,8 +996,10 @@ namespace BetterGhPanel
             var session = PanelOwner.Session;
             int selected = PanelOwner.Locked || !session.HasCurrentResult ? 0 : DisplayListLengths ? _selection.BranchPaths(result).Count : _selection.Count;
             return PanelOwner.Locked ? "Disabled" : session.Error != null ? "Query failed: " + Short(session.Error, 150) : session.IsBusy ? "Recomputing…" :
-                session.Options.PairedStatsByData && session.Options.ShowsDataListLength ? "Turn off List length to group by D value." :
-                (session.Options.GroupByPaired || session.Options.PairedStatsByData) && PanelOwner.PairedUnavailableReason is string reason ? reason :
+                session.Options.GroupByData && session.Options.ShowsDataListLength ? "Turn off List length to group by D value." :
+                session.Options.GroupByPaired && PanelOwner.Column(session.Options.GroupColumn)?.Pair == null ? "Grouping input is missing or cannot pair with D." :
+                session.Options.StatsColumn != Guid.Empty && PanelOwner.Column(session.Options.StatsColumn)?.Pair == null ? "Statistics input is missing or cannot pair with D." :
+                session.FilterWarning is string warning ? warning :
                 _copyPending || DateTime.UtcNow < _copiedUntil ? _actionStatus :
                 DateTime.UtcNow < _referenceStatusUntil ? _referenceStatus :
                 PanelOwner.Multiline && !ShowingStats && !DisplayListLengths && _pageResult == result && _pageOffset == _offset &&
@@ -1062,7 +1068,6 @@ namespace BetterGhPanel
             Fill(g, PanelTheme.Shadow, new RectangleF(_menu.Bounds.X + 1, _menu.Bounds.Y + 2, _menu.Bounds.Width, _menu.Bounds.Height));
             Fill(g, PanelTheme.Background, _menu.Bounds);
             int visible = _menu.Visible;
-            bool searchPaired = PanelOwner.Session.Options.SearchPaired;
             using var trailing = new StringFormat(trim) { Alignment = StringAlignment.Far };
             for (int i = 0; i < visible && i + _menu.Offset < _menu.Count; i++)
             {
@@ -1070,12 +1075,6 @@ namespace BetterGhPanel
                 var item = _menu.Row(index);
                 var row = new RectangleF(_menu.Bounds.X + 1, _menu.Bounds.Y + i * 20, _menu.Bounds.Width - 2, 20);
                 var target = new RectangleF(_menu.Bounds.X, row.Y, _menu.Bounds.Width, row.Height);
-                if (item.SearchTarget)
-                {
-                    DrawSearchTarget(g, row, small, trim, searchPaired);
-                    if (TargetPainted(g, target)) _menu.MarkRowPainted(i);
-                    continue;
-                }
                 bool enabled = item.Enabled, selected = item.Selected;
                 if (enabled && (index == _menu.HoveredIndex || selected))
                     Fill(g, index == _menu.HoveredIndex ? PanelTheme.Rgb(226, 236, 226) : PanelTheme.Rgb(242, 247, 241), row);
@@ -1126,13 +1125,18 @@ namespace BetterGhPanel
             _menu.GroupingChoices = kind == CanvasMenuKind.ShowValues ? ShowValuesHasSourceMenu : pairedPresent || (kind switch
             {
                 CanvasMenuKind.ValuePalette => PanelOwner.ColourByPaired,
-                CanvasMenuKind.BranchStats => PanelOwner.BranchStatsTree && (PanelOwner.GroupByPaired || PanelOwner.PairedStatsByData),
+                CanvasMenuKind.BranchStats => PanelOwner.TableColumns.Count > 0 || PanelOwner.BranchStatsTree && (PanelOwner.GroupByPaired || PanelOwner.GroupByData || PanelOwner.StatsColumn != Guid.Empty),
                 _ => false
             });
             var modes = kind == CanvasMenuKind.SearchMode
                 ? Enum.GetValues(typeof(PanelSearchMode)).Cast<PanelSearchMode>().Where(PanelOwner.SearchSnapshot(session.Options.SearchPaired).SupportsSearchMode)
                 : null;
-            _menu.Toggle(kind, session.Snapshot, session.Options, modes, _editingSearchMode);
+            Guid source = kind == CanvasMenuKind.Type ? session.Options.TypeColumn :
+                kind == CanvasMenuKind.Branch ? session.Options.PathColumn : Guid.Empty;
+            var filterSnapshot = source == Guid.Empty ? session.Snapshot : PanelOwner.ColumnSnapshot(PanelOwner.Column(source));
+            int paths = kind == CanvasMenuKind.Branch && (source != Guid.Empty || PanelOwner.TableColumns.Count > 0)
+                ? PanelOwner.TableColumns.Count + 1 : 0;
+            _menu.Toggle(kind, session.Snapshot, session.Options, modes, _editingSearchMode, filterSnapshot, paths);
             InvalidatePaintedHits();
             LayoutMenu();
             RouteMenuInput(canvas);
@@ -1303,8 +1307,7 @@ namespace BetterGhPanel
                 RefreshMenuRows();
                 if (_menu.TrySelect(point, out var index))
                 {
-                    if (_menu.Row(index).SearchTarget) ChooseSearchTarget(point, sender);
-                    else ChooseMenu(index, sender);
+                    ChooseMenu(index, sender);
                 }
                 if (_menu.Kind == CanvasMenuKind.None)
                 {
@@ -1434,6 +1437,7 @@ namespace BetterGhPanel
                 var options = PanelOwner.Session.Options;
                 options.DisplayFilterValue = CanvasMenu.IsComparisonMode(mode) && string.IsNullOrWhiteSpace(text);
                 options.SearchMode = mode;
+                if (mode == PanelSearchMode.Condition) { options.SearchPaired = false; options.SearchColumn = Guid.Empty; }
                 options.Search = options.DisplayFilterValue ? string.Empty : text;
                 return options;
             });
@@ -1705,10 +1709,9 @@ namespace BetterGhPanel
                             e.Title = group == null ? hit.Path : hit.Path + " " + PanelTextPreview.ForTooltip(PanelValuePresentation.Visualize(group.Key.Text));
                             e.Text = group == null ? CanvasStatistics.BranchCount(result, hit.Path) : System.FormattableString.Invariant($"{group.Count:N0} {(group.Count == 1 ? "item" : "items")}");
                             if (branchStats.Note.Length > 0) e.Text += " · " + branchStats.Note;
-                            e.Description = result.PairedStatsByData && branchStats.Mixed
-                                ? "F mixes different kinds of numbers. Use one kind per group." : branchStats.Details;
-                            if (group != null && PanelOwner.PairedData?.ExtraItems is int extra && extra > 0)
-                                e.Description += extra == 1 ? " One extra F item has no D partner." : $" Across the input, {extra} extra F items have no D partner.";
+                            e.Description = result.ColumnStats && branchStats.Mixed
+                                ? PanelOwner.AnalysisTitle(result.StatsColumn) + " mixes different kinds of numbers. Use one kind per group." : branchStats.Details;
+                            e.Description += GroupExtras(result, details: true);
                             return;
                         }
                         e.Title = "Select branch " + hit.Path;
@@ -1857,7 +1860,7 @@ namespace BetterGhPanel
             var chip = _layout.Filter;
             bool mode = options.SearchMode != PanelSearchMode.Text || options.SearchPaired, placeholder = string.IsNullOrEmpty(options.Search) || options.DisplayFilterValue;
             Control(g, search, "", small, trim, !placeholder);
-            bool unavailable = options.SearchPaired && PanelOwner.SearchUnavailableReason != null;
+            bool unavailable = PanelOwner.SearchUnavailableReason(options) != null;
             var modeColor = unavailable ? PanelTheme.PairingWarning : mode ? Accent : Muted;
             if (unavailable)
             {
