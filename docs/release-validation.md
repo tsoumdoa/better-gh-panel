@@ -1,5 +1,13 @@
 # Release validation records
 
+## 0.11.0-beta
+
+[PR #137](https://github.com/tsoumdoa/better-gh-panel/pull/137) adds Rhino reference inspection and selection, optional object and layer edits, and per-input casts. Both packaged assemblies report `0.11.0-beta+e6fa750e84660079613172ce445c3e3a00694924`. The archive `panel-plus-0.11.0-beta-rh8_0-any.yak` has SHA-256 `7278374ade0094769c85e0f6721fe94d6dd6632bd31175535b2f08d36af1e759`.
+
+`npm run check` passed with 100 tests each on net48 and net8.0, the packaging test, both builds and the smoke host. The extracted net7.0 plugin passed managed capture checks and all three windowless Rhino 8.36 fixtures on Windows. Capture safety passed 20 checks, preview safety 55 and standalone compatibility 59.
+
+The checks cover reference metadata, casts after parameter IDs change, invalid rows, selection of existing objects, nested layer changes, preservation of layer styles and Rhino Undo. The host calls the refresh handler directly for attribute and layer changes. Desktop event delivery, mouse interaction, installation through Yak, Mac and the Windows .NET Framework host remain untested.
+
 ## 0.10.0-beta
 
 [PR #136](https://github.com/tsoumdoa/better-gh-panel/pull/136) adds F statistics grouped by displayed D keys. Both packaged assemblies report `0.10.0-beta+2df6147904ae2f9b9a564342d032ea4cdb91d73f`. The archive `panel-plus-0.10.0-beta-rh8_0-any.yak` has SHA-256 `2439478f06cbffc3e819c0bf1f4d2322bee4c653f1e846c055a99b17732ccbb1`.
