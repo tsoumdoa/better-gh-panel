@@ -101,11 +101,15 @@ namespace BetterGhPanel
             public override bool Contains(Point control, PointF canvas) => !PanelCanvasInput.FindingWidget &&
                 (Routing && (ReferenceEquals(_panel._paintedCanvas, Owner) || _panel.MenuContains(canvas)) ||
                 Guarding && _guardArmed && _guard.Contains(control));
-            public override bool IsTooltipRegion(PointF canvas) => Routing && _panel.MenuContains(canvas);
-            // Claiming the region without a tooltip keeps those beneath a covering widget hidden.
+            // A covering widget answers for its own area, so nothing beneath it shows a
+            // tooltip or hover. It may yield to this router, so the host would skip it.
+            private IGH_Widget? Over(PointF canvas) => PanelCanvasInput.WidgetAt(Owner, Point.Round(Owner.Viewport.ProjectPoint(canvas)));
+            public override bool IsTooltipRegion(PointF canvas) => Routing && (_panel.MenuContains(canvas) || Over(canvas) != null);
             public override void SetupTooltip(PointF canvasPoint, GH_TooltipDisplayEventArgs e)
             {
-                if (PanelCanvasInput.WidgetAt(Owner, Point.Round(Owner.Viewport.ProjectPoint(canvasPoint))) == null) _panel.SetupTooltip(canvasPoint, e);
+                var over = Over(canvasPoint);
+                if (over == null) _panel.SetupTooltip(canvasPoint, e);
+                else if (over.TooltipEnabled && over.IsTooltipRegion(canvasPoint)) over.SetupTooltip(canvasPoint, e);
             }
             // Never modify the widget list in a handler: the host is enumerating it.
             // A stopped router that is still the host's active widget releases itself.
@@ -159,18 +163,20 @@ namespace BetterGhPanel
                 _panel._menuClickForwarded = false;
                 if (_captured) return GH_ObjectResponse.Capture;
                 if (!Routing) return GH_ObjectResponse.Ignore;
-                bool covered = PanelCanvasInput.WidgetAt(sender, e.ControlLocation) != null;
-                if (!covered && _panel.MenuContains(e.CanvasLocation))
+                var over = PanelCanvasInput.WidgetAt(sender, e.ControlLocation);
+                if (over == null && _panel.MenuContains(e.CanvasLocation))
                 {
                     _panel.RespondToMouseMove(sender, e);
                     return GH_ObjectResponse.Handled;
                 }
                 // Leaving the menu clears its hover, whichever object takes the move. A
                 // covered item must not stay chosen for Enter either.
-                bool changed = _panel._menu.Kind != CanvasMenuKind.None && _panel._menu.Hover(covered ? new PointF(float.MinValue, float.MinValue) : e.CanvasLocation);
+                bool changed = _panel._menu.Kind != CanvasMenuKind.None && _panel._menu.Hover(over != null ? new PointF(float.MinValue, float.MinValue) : e.CanvasLocation);
                 if (_panel._rowMenuHovered >= 0) { _panel._rowMenuHovered = -1; changed = true; }
                 if (changed) sender.Invalidate();
-                return covered ? GH_ObjectResponse.Handled : GH_ObjectResponse.Ignore;
+                if (over == null) return GH_ObjectResponse.Ignore;
+                over.RespondToMouseMove(sender, e);
+                return GH_ObjectResponse.Handled;
             }
 
             public override GH_ObjectResponse RespondToMouseDoubleClick(GH_Canvas sender, GH_CanvasMouseEvent e) =>

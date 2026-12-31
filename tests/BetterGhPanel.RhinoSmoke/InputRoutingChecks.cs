@@ -196,8 +196,11 @@ internal static class InputRoutingChecks
             Click(row);
             tool.Active = true;
             Check(PanelFocused && ZoomAfterWheel(row) != 1 && Offset == offset && !PanelFocused, "A drawing tool takes the wheel from the panel");
+            tool.Active = false;
             Click(row);
-            Check(!PanelFocused && Selected == 1, "While drawing, a click still selects a row but does not focus the panel");
+            tool.Active = true;
+            Click(new PointF(row.X, row.Y + 40));
+            Check(!PanelFocused && Selected == 1, "While drawing, a click still selects a row but releases the panel");
         }
     }
 

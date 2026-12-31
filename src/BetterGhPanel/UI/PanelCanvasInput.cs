@@ -28,7 +28,8 @@ namespace BetterGhPanel.UI
     // keys only while one panel is explicitly focused (clicked into, drawn with a
     // focus ring). Everything else, and every gesture with that panel unfocused,
     // reaches Grasshopper's own handlers unchanged. A click elsewhere or Esc
-    // releases focus, and no panel holds it while a HopperDraw tool is active.
+    // releases focus, and so does any click, wheel or key that reaches the panel
+    // while a HopperDraw tool is active.
     // A widget drawn over the panel keeps the clicks and wheel it covers. If the
     // host handlers cannot be located safely, Panel+ leaves them untouched and
     // these conveniences are simply unavailable.
