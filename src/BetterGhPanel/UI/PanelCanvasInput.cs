@@ -4,9 +4,11 @@ using System.Drawing;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Grasshopper;
 using Grasshopper.GUI.Canvas;
+using Grasshopper.GUI.Widgets;
 
 // Grasshopper's canvas and editor are WinForms controls on Windows and Mac.
 #pragma warning disable CA1416
@@ -26,13 +28,40 @@ namespace BetterGhPanel.UI
     // keys only while one panel is explicitly focused (clicked into, drawn with a
     // focus ring). Everything else, and every gesture with that panel unfocused,
     // reaches Grasshopper's own handlers unchanged. A click elsewhere or Esc
-    // releases focus. If the host handlers cannot be located safely, Panel+
-    // leaves them untouched and these conveniences are simply unavailable.
+    // releases focus, and so does a HopperDraw tool started while it is held.
+    // A widget drawn over the panel keeps the clicks and wheel it covers. If the
+    // host handlers cannot be located safely, Panel+ leaves them untouched and
+    // these conveniences are simply unavailable.
     internal static class PanelCanvasInput
     {
         private static WeakReference<IPanelInputTarget>? _focused;
         private static readonly ConditionalWeakTable<GH_Canvas, object> HookedCanvases = new ConditionalWeakTable<GH_Canvas, object>();
         private static WeakReference<Control>? _hookedEditor;
+
+        // Hopper plugins' shared query: does the canvas have an active HopperDraw tool?
+        private static readonly int DrawingActive = Environment.OSVersion.Platform == PlatformID.Win32NT
+            ? RegisterWindowMessage("Hopper.Grasshopper.CanvasShortcut.DrawingActive.v1") : 0;
+        // The last click into the panel was made with a drawing tool already active.
+        private static bool _focusedWhileDrawing;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int RegisterWindowMessage(string name);
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+
+        // While true, Panel+'s own widgets contain nothing. Widgets that yield to any
+        // other widget, as Conduit+ cards do, then answer for themselves.
+        internal static bool FindingWidget { get; private set; }
+
+        // The widget drawn over a point, other than Panel+'s own input widgets.
+        internal static IGH_Widget? WidgetAt(GH_Canvas canvas, Point control)
+        {
+            var point = canvas.Viewport.UnprojectPoint(control);
+            FindingWidget = true;
+            try { return canvas.Widgets.LastOrDefault(widget => widget.Visible && widget.Contains(control, point)); }
+            catch (Exception) { return null; }
+            finally { FindingWidget = false; }
+        }
 
         internal static void Focus(IPanelInputTarget target, GH_Canvas canvas)
         {
@@ -42,6 +71,7 @@ namespace BetterGhPanel.UI
                 current.FocusReleased();
             }
             _focused = new WeakReference<IPanelInputTarget>(target);
+            _focusedWhileDrawing = IsDrawing(canvas);
             HookCanvas(canvas);
             HookEditor();
         }
@@ -150,7 +180,22 @@ namespace BetterGhPanel.UI
         private static void CanvasMouseDown(object? sender, MouseEventArgs e)
         {
             if (sender is not GH_Canvas canvas || !TryGetFocused(out var target)) return;
-            if (!target.OwnsCanvas(canvas) || !target.ContainsCanvasPoint(canvas.Viewport.UnprojectPoint(e.Location))) ReleaseCurrent();
+            if (!target.OwnsCanvas(canvas) || !target.ContainsCanvasPoint(canvas.Viewport.UnprojectPoint(e.Location)) ||
+                WidgetAt(canvas, e.Location) != null) ReleaseCurrent();
+            else _focusedWhileDrawing = IsDrawing(canvas);
+        }
+
+        private static bool IsDrawing(GH_Canvas canvas) => DrawingActive != 0 && canvas.IsHandleCreated &&
+            SendMessage(canvas.Handle, DrawingActive, IntPtr.Zero, IntPtr.Zero) == new IntPtr(1);
+
+        // Drawing starts from the keyboard, so no click has released the panel. It
+        // keeps focus only when clicked into after the tool was chosen.
+        private static bool ReleasedToDrawing(GH_Canvas canvas)
+        {
+            if (!IsDrawing(canvas)) { _focusedWhileDrawing = false; return false; }
+            if (_focusedWhileDrawing) return false;
+            ReleaseCurrent();
+            return true;
         }
 
         private static bool RouteWheel(GH_Canvas canvas, MouseEventArgs e)
@@ -158,7 +203,9 @@ namespace BetterGhPanel.UI
             // Modifier + wheel always reaches Grasshopper, so zooming stays one key away.
             if (Control.ModifierKeys != Keys.None && Control.ModifierKeys != Keys.Shift || !TryGetFocused(out var target)) return false;
             if (!target.OwnsCanvas(canvas)) { ReleaseCurrent(); return false; }
-            if (canvas.ActiveInteraction != null) return false;
+            if (canvas.ActiveInteraction != null || ReleasedToDrawing(canvas)) return false;
+            // Grasshopper ignores the wheel over the canvas's child controls.
+            if (canvas.GetChildAtPoint(e.Location, GetChildAtPointSkip.Invisible) != null || WidgetAt(canvas, e.Location) != null) return false;
             return target.HandleWheel(canvas, canvas.Viewport.UnprojectPoint(e.Location), e.Delta);
         }
 
@@ -169,7 +216,7 @@ namespace BetterGhPanel.UI
             if (canvas == null) return false;
             if (!target.OwnsCanvas(canvas)) { ReleaseCurrent(); return false; }
             // A text box (including Panel+'s own editors) keeps every key it receives.
-            if (!canvas.Focused || canvas.ActiveInteraction != null) return false;
+            if (!canvas.Focused || canvas.ActiveInteraction != null || ReleasedToDrawing(canvas)) return false;
             return target.HandleKey(canvas, e.KeyData);
         }
     }

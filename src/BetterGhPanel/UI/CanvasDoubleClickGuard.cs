@@ -38,7 +38,7 @@ namespace BetterGhPanel.UI
         public override Bitmap Icon_24x24 => null!;
         public override bool TooltipEnabled => false;
         public override void Render(GH_Canvas canvas) { }
-        public override bool Contains(Point control, PointF canvas) => Visible && DateTime.UtcNow < _until && _region.Contains(control);
+        public override bool Contains(Point control, PointF canvas) => !PanelCanvasInput.FindingWidget && Visible && DateTime.UtcNow < _until && _region.Contains(control);
 
         public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)
         {

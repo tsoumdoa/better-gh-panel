@@ -2,8 +2,8 @@
 param(
     [string]$PluginPath, # Default: build and test the current source.
     [ValidateRange(1, 3600)][int]$TimeoutSeconds = 60,
-    [ValidateSet('capture-safety', 'preview-safety', 'standalone-compatibility')]
-    [string[]]$Fixture = @('capture-safety', 'preview-safety', 'standalone-compatibility')
+    [ValidateSet('capture-safety', 'preview-safety', 'standalone-compatibility', 'input-routing')]
+    [string[]]$Fixture = @('capture-safety', 'preview-safety', 'standalone-compatibility', 'input-routing')
 )
 $ErrorActionPreference = 'Stop'
 if (!$PluginPath) {

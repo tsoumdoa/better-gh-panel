@@ -20,13 +20,14 @@ Keep the suite small. Add a test only when it guards a contract that is hard to 
 - the presented-number pipeline (unit conversion, formula, round-up factor, decimals) and its agreement across display, filters, statistics and outputs on net48 and net8.0;
 - query semantics (search, comparisons, regex, branch paths, sort stability, cancellation) and saved-setting compatibility;
 - the measurement queue lifecycle (cancellation, replacement, disposal) and the preview memory budget;
-- Rhino-hosted safety: capture must not mutate or hang on hostile input, and preview must release native resources.
+- Rhino-hosted safety: capture must not mutate or hang on hostile input, and preview must release native resources;
+- sharing the Grasshopper canvas with other plugins: which one gets a click, key or wheel turn, and the private host handlers Panel+ reroutes.
 
 Do not keep tests that only pinned a bug fix, a layout, a menu, a label or a performance counter once the change has shipped. Do not add test-only hooks to production code.
 
 ## Validation
 
-Core.Tests runs without Rhino on net8.0 and, on Windows, net48. `tests/BetterGhPanel.RhinoSmoke` has three native fixtures, one windowless Rhino process each: `capture-safety` (managed and native capture on hostile, grouped and cyclic input, and saved settings), `preview-safety` (preview mutation, budgets, actions, native resources and drawing) and `standalone-compatibility` (real Grasshopper solves through capture, measurement and outputs). Native Mac runtime validation remains a coverage gap.
+Core.Tests runs without Rhino on net8.0 and, on Windows, net48. `tests/BetterGhPanel.RhinoSmoke` has four native fixtures, one windowless Rhino process each: `capture-safety` (managed and native capture on hostile, grouped and cyclic input, and saved settings), `preview-safety` (preview mutation, budgets, actions, native resources and drawing), `standalone-compatibility` (real Grasshopper solves through capture, measurement and outputs) and `input-routing` (window messages through Grasshopper's canvas, with stand-ins for Conduit+ cards and an active HopperDraw tool). Native Mac runtime validation remains a coverage gap.
 
 ```powershell
 tests/BetterGhPanel.RhinoSmoke/run.ps1                      # build the plugin, then run all fixtures
@@ -38,7 +39,7 @@ tests/BetterGhPanel.RhinoSmoke/run.ps1 -PluginPath <extracted-plugin-path>
 
 Each fixture must exit cleanly and end with its `PASSED` line within `-TimeoutSeconds` (default 60). Logs are under `bin/Release/net7.0-windows/runs`. `--tree-only <plugin-path>` on the host executable runs the managed capture safety and group-cycle checks without starting Rhino.
 
-Rhino starts without a window, so a licence notice cannot block it. A windowless Rhino raises no idle event, runs `InvokeOnUiThread` callbacks on the calling thread and cannot draw a viewport directly, so the host raises idle itself, sends those callbacks to the main thread and draws through `ViewCapture`. Check window, mouse and menu behaviour by hand in a normal Rhino.
+Rhino starts without a window, so a licence notice cannot block it. A windowless Rhino raises no idle event, runs `InvokeOnUiThread` callbacks on the calling thread and cannot draw a viewport directly, so the host raises idle itself, sends those callbacks to the main thread and draws through `ViewCapture`. `input-routing` sends its messages to a hidden, unactivated editor. Check how windows, menus and dragging look and feel by hand in a normal Rhino.
 
 Run the native fixtures from one worktree at a time: they share the Windows clipboard. If Rhino does not start, check for a startup dialog or Windows Application Error, then rerun. Do not change installed runtimes, plug-ins or user settings solely because startup failed.
 

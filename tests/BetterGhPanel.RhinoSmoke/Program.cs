@@ -24,6 +24,7 @@ internal static class Program
         ["capture-safety"] = assembly => { CaptureSafetyChecks.VerifyManaged(assembly); CaptureSafetyChecks.VerifyNative(assembly); return Task.CompletedTask; },
         ["preview-safety"] = PreviewSafetyChecks.Run,
         ["standalone-compatibility"] = StandaloneCompatibilityChecks.Run,
+        ["input-routing"] = InputRoutingChecks.Run,
     };
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
