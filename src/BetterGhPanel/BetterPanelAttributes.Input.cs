@@ -34,7 +34,7 @@ namespace BetterGhPanel
 
         private void FocusPanel(GH_Canvas canvas)
         {
-            if (PanelOwner.PanelMinimized || PanelOwner.Locked || KeyboardFocused) return;
+            if (PanelOwner.PanelMinimized || PanelOwner.Locked) return;
             PanelCanvasInput.Focus(this, canvas);
             canvas.Invalidate();
         }

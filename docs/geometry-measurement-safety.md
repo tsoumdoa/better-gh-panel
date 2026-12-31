@@ -1,6 +1,6 @@
 # Geometry measurement integration
 
-The native inventory now has three fixtures (`capture-safety`, `preview-safety`, `standalone-compatibility`); most fixtures named below were removed in the November 2026 test pruning. See the [current validation instructions](../CONTRIBUTING.md#validation). Run tables and fixture references below record the historical investigations.
+The native inventory now has four fixtures (`capture-safety`, `preview-safety`, `standalone-compatibility`, `input-routing`); most fixtures named below were removed in the November 2026 test pruning. See the [current validation instructions](../CONTRIBUTING.md#validation). Run tables and fixture references below record the historical investigations.
 
 This experimental compatibility path restores deferred standalone curve length,
 surface and open Brep trimmed area, and solid Brep volume. It uses beta.7's

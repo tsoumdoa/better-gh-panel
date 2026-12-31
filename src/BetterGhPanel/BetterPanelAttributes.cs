@@ -1631,6 +1631,8 @@ namespace BetterGhPanel
         {
             if (e.Button == MouseButtons.Right && (_resizing || _scrolling || _horizontalDragging || _resizingColumn.HasValue))
                 return GH_ObjectResponse.Capture;
+            // GH offers a right release to objects before widgets, so one that covers this row may own it.
+            if (e.Button == MouseButtons.Right && PanelCanvasInput.WidgetAt(sender, e.ControlLocation) != null) return GH_ObjectResponse.Ignore;
             // GH consumes mouse-up after a pan and forwards it here for a click.
             if (e.Button == MouseButtons.Right && !PanelOwner.PanelMinimized && sender.Viewport.Zoom >= 0.5f)
             {
