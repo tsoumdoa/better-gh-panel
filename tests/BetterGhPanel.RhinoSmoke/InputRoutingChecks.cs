@@ -181,6 +181,9 @@ internal static class InputRoutingChecks
             Click(row);
             _canvas.Widgets.Remove(card);
             SecondClick();
+            // Grasshopper dispatches the separate double-click only to a widget containing the point.
+            Check(_canvas.Widgets.Any(w => w.Name == "Panel+ menu" && w.Contains(Client(row), row)),
+                "The menu guard owns the trailing double-click after the card disappears");
             Check(!PanelFocused && !MenuOpen, "Removing the declining card does not spill a double-click onto the panel");
         }
 

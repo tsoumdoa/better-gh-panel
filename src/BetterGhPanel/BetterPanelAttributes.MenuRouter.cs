@@ -120,7 +120,13 @@ namespace BetterGhPanel
                 _panel._menuClickForwarded = false;
                 if (_state == State.Guarding)
                 {
-                    if (Matches(e)) { _panel._menuClickForwarded = _guardKeepsFocus; return GH_ObjectResponse.Handled; }
+                    if (Matches(e))
+                    {
+                        // Keep the matching double-click routed here even if the covering widget vanished.
+                        _guardFromWidget = false;
+                        _panel._menuClickForwarded = _guardKeepsFocus;
+                        return GH_ObjectResponse.Handled;
+                    }
                     Finish();
                     return GH_ObjectResponse.Ignore;
                 }
