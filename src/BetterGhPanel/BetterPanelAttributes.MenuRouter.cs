@@ -101,9 +101,12 @@ namespace BetterGhPanel
             public override bool Contains(Point control, PointF canvas) => !PanelCanvasInput.FindingWidget &&
                 (Routing && (ReferenceEquals(_panel._paintedCanvas, Owner) || _panel.MenuContains(canvas)) ||
                 Guarding && _guardArmed && _guard.Contains(control));
-            public override bool IsTooltipRegion(PointF canvas) => Routing && _panel.MenuContains(canvas) &&
-                PanelCanvasInput.WidgetAt(Owner, Point.Round(Owner.Viewport.ProjectPoint(canvas))) == null;
-            public override void SetupTooltip(PointF canvasPoint, GH_TooltipDisplayEventArgs e) => _panel.SetupTooltip(canvasPoint, e);
+            public override bool IsTooltipRegion(PointF canvas) => Routing && _panel.MenuContains(canvas);
+            // Claiming the region without a tooltip keeps those beneath a covering widget hidden.
+            public override void SetupTooltip(PointF canvasPoint, GH_TooltipDisplayEventArgs e)
+            {
+                if (PanelCanvasInput.WidgetAt(Owner, Point.Round(Owner.Viewport.ProjectPoint(canvasPoint))) == null) _panel.SetupTooltip(canvasPoint, e);
+            }
             // Never modify the widget list in a handler: the host is enumerating it.
             // A stopped router that is still the host's active widget releases itself.
             public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)

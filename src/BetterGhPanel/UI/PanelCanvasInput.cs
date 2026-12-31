@@ -55,10 +55,11 @@ namespace BetterGhPanel.UI
         internal static IGH_Widget? WidgetAt(GH_Canvas canvas, Point control)
         {
             var point = canvas.Viewport.UnprojectPoint(control);
+            bool nested = FindingWidget;
             FindingWidget = true;
             try { return canvas.Widgets.LastOrDefault(widget => widget.Visible && widget.Contains(control, point)); }
             catch (Exception) { return null; }
-            finally { FindingWidget = false; }
+            finally { FindingWidget = nested; }
         }
 
         internal static void Focus(IPanelInputTarget target, GH_Canvas canvas)

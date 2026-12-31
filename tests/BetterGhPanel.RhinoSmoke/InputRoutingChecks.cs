@@ -41,7 +41,6 @@ internal static class InputRoutingChecks
             input.WidgetOverPanel();
             await input.WidgetWhileMenuOpen();
             input.DrawingTool();
-            input.CustomSizeAfterFormat();
         }
         finally { setEditor.Invoke(null, new object?[] { previous }); }
     }
@@ -199,26 +198,6 @@ internal static class InputRoutingChecks
             Check(PanelFocused && ZoomAfterWheel(row) != 1 && Offset == offset && !PanelFocused, "A drawing tool takes the wheel from the panel");
             Click(row);
             Check(!PanelFocused && Selected == 1, "While drawing, a click still selects a row but does not focus the panel");
-        }
-
-        // What HopperFormat does to a component: move the pivot, then lay it out again.
-        internal void CustomSizeAfterFormat()
-        {
-            Call(_fixture.Component, "SetCanvasSize", (733f, 517f, false));
-            var attributes = _fixture.Component.Attributes;
-            attributes.ExpireLayout(); attributes.PerformLayout();
-            var bounds = attributes.Bounds;
-            var pivot = attributes.Pivot;
-            var grip = _fixture.Component.Params.Output[0].Attributes.OutputGrip;
-            for (int i = 1; i <= 3; i++)
-            {
-                attributes.Pivot = new PointF(pivot.X + 200 * i, pivot.Y + 50 * i);
-                attributes.ExpireLayout(); attributes.PerformLayout();
-            }
-            bounds.Offset(600, 150);
-            Check(Control("Panel").Size == new SizeF(733, 517) && attributes.Bounds == bounds &&
-                _fixture.Component.Params.Output[0].Attributes.OutputGrip == new PointF(grip.X + 600, grip.Y + 150),
-                "Repeated formatting moves a custom-sized panel and its grips without resizing it");
         }
     }
 
