@@ -101,18 +101,15 @@ namespace BetterGhPanel
             public override bool Contains(Point control, PointF canvas) => !PanelCanvasInput.FindingWidget &&
                 (Routing && (ReferenceEquals(_panel._paintedCanvas, Owner) || _panel.MenuContains(canvas)) ||
                 Guarding && _guardArmed && _guard.Contains(control));
-            // A covering widget answers for its own area, so nothing beneath it shows a
-            // tooltip or hover. It may yield to this router, so the host would skip it.
+            // Nothing beneath a covering widget shows a tooltip or hover. Grasshopper's own
+            // widgets keep theirs; a card that yields to this router stays quiet.
             private IGH_Widget? Over(PointF canvas) => PanelCanvasInput.WidgetAt(Owner, Point.Round(Owner.Viewport.ProjectPoint(canvas)));
             public override bool IsTooltipRegion(PointF canvas) => Routing && (_panel.MenuContains(canvas) || Over(canvas) != null);
             public override void SetupTooltip(PointF canvasPoint, GH_TooltipDisplayEventArgs e)
             {
                 var over = Over(canvasPoint);
-                if (over == null) { _panel.SetupTooltip(canvasPoint, e); return; }
-                PanelCanvasInput.WithoutPanelWidgets(() =>
-                {
-                    if (over.TooltipEnabled && over.IsTooltipRegion(canvasPoint)) over.SetupTooltip(canvasPoint, e);
-                });
+                if (over == null) _panel.SetupTooltip(canvasPoint, e);
+                else if (over.TooltipEnabled && over.IsTooltipRegion(canvasPoint)) over.SetupTooltip(canvasPoint, e);
             }
             // Never modify the widget list in a handler: the host is enumerating it.
             // A stopped router that is still the host's active widget releases itself.
@@ -178,7 +175,8 @@ namespace BetterGhPanel
                 if (_panel._rowMenuHovered >= 0) { _panel._rowMenuHovered = -1; changed = true; }
                 if (changed) sender.Invalidate();
                 if (over == null) return GH_ObjectResponse.Ignore;
-                PanelCanvasInput.WithoutPanelWidgets(() => over.RespondToMouseMove(sender, e));
+                sender.Cursor = Cursors.Default;
+                over.RespondToMouseMove(sender, e);
                 return GH_ObjectResponse.Handled;
             }
 

@@ -56,17 +56,10 @@ namespace BetterGhPanel.UI
         internal static IGH_Widget? WidgetAt(GH_Canvas canvas, Point control)
         {
             var point = canvas.Viewport.UnprojectPoint(control);
-            IGH_Widget? found = null;
-            try { WithoutPanelWidgets(() => found = canvas.Widgets.LastOrDefault(widget => widget.Visible && widget.Contains(control, point))); }
-            catch (Exception) { }
-            return found;
-        }
-
-        internal static void WithoutPanelWidgets(Action action)
-        {
             bool nested = FindingWidget;
             FindingWidget = true;
-            try { action(); }
+            try { return canvas.Widgets.LastOrDefault(widget => widget.Visible && widget.Contains(control, point)); }
+            catch (Exception) { return null; }
             finally { FindingWidget = nested; }
         }
 
@@ -186,7 +179,7 @@ namespace BetterGhPanel.UI
 
         private static void CanvasMouseDown(object? sender, MouseEventArgs e)
         {
-            if (sender is not GH_Canvas canvas || !TryGetFocused(out var target)) return;
+            if (sender is not GH_Canvas canvas || !TryGetFocused(out var target) || ReleasedToDrawing(canvas)) return;
             if (!target.OwnsCanvas(canvas) || !target.ContainsCanvasPoint(canvas.Viewport.UnprojectPoint(e.Location)) ||
                 WidgetAt(canvas, e.Location) != null) ReleaseCurrent();
         }
