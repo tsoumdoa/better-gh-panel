@@ -18,7 +18,7 @@ using Grasshopper.Kernel.Types;
 // so this also shows whether an installed Rhino still has them.
 internal static class InputRoutingChecks
 {
-    private const int LeftDown = 0x201, LeftUp = 0x202, RightDown = 0x204, RightUp = 0x205, WheelMessage = 0x20A, KeyDownMessage = 0x100;
+    private const int LeftDown = 0x201, LeftUp = 0x202, LeftDouble = 0x203, RightDown = 0x204, RightUp = 0x205, WheelMessage = 0x20A, KeyDownMessage = 0x100;
 
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr window);
@@ -151,7 +151,37 @@ internal static class InputRoutingChecks
             Check(card.Clicks == 1 && !PanelFocused, "Clicking a card releases the panel beneath it");
             Click(row, right: true);
             Check(card.Clicks == 2 && !PanelFocused && !MenuOpen, "Right-clicking a card opens no row menu beneath it");
+
+            void SecondClick()
+            {
+                var at = Pack(Client(row));
+                SendMessage(_canvas.Handle, LeftDouble, new IntPtr(1), at);
+                SendMessage(_canvas.Handle, LeftUp, IntPtr.Zero, at);
+            }
+
+            // A widget can contain the pointer but decline a modified click.
+            // Simulate that reply without changing the user's keyboard state.
+            card.Decline = true;
+            Click(Middle(Control("Sort")));
+            Check(MenuOpen, "A menu is open before the declined click");
+            Click(row);
+            Check(!PanelFocused && !MenuOpen && Selected == 1, "A declined card click dismisses the menu without reaching the row");
+            SecondClick();
+            Check(!PanelFocused && !MenuOpen && Selected == 1, "A declined card double-click leaves the panel alone");
+
+            card.Decline = false;
+            Click(Middle(Control("Sort")));
+            Click(row);
+            SecondClick();
+            Check(card.DoubleClicks == 1 && !PanelFocused && !MenuOpen, "The card still receives its own double-click");
+
+            card.Decline = true;
+            Click(Middle(Control("Sort")));
+            Check(MenuOpen, "The menu reopens before removing the card");
+            Click(row);
             _canvas.Widgets.Remove(card);
+            SecondClick();
+            Check(!PanelFocused && !MenuOpen, "Removing the declining card does not spill a double-click onto the panel");
         }
 
         internal async Task WidgetWhileMenuOpen()
@@ -209,7 +239,8 @@ internal static class InputRoutingChecks
     {
         private bool _asking;
         internal Rectangle Area;
-        internal int Clicks;
+        internal int Clicks, DoubleClicks;
+        internal bool Decline;
         internal Card(GH_Canvas canvas, Rectangle area)
         {
             Owner = canvas; Area = area;
@@ -230,6 +261,8 @@ internal static class InputRoutingChecks
         public override GH_ObjectResponse RespondToMouseDown(GH_Canvas sender, GH_CanvasMouseEvent e)
         {
             if (!Contains(e.ControlLocation, e.CanvasLocation)) return GH_ObjectResponse.Ignore;
+            if (Decline) return GH_ObjectResponse.Ignore;
+            if (e.Clicks > 1) DoubleClicks++;
             Clicks++;
             return GH_ObjectResponse.Handled;
         }
