@@ -78,7 +78,9 @@ namespace BetterGhPanel
                 canvas.Disposed += Stopped;
                 canvas.DocumentChanged += DocumentChanged;
                 canvas.MouseUp += ArmGuard;
-                canvas.Widgets.Add(this);
+                // First in the list: once a click closes the menu, the widgets after it
+                // no longer yield to this one and take that click themselves.
+                canvas.Widgets.Insert(0, this);
                 _timer.Start();
             }
 
@@ -133,17 +135,9 @@ namespace BetterGhPanel
                 _panel.CloseRowMenu();
                 _panel.InvalidatePaintedHits();
                 sender.Invalidate();
-                // A widget that yielded to the open menu has already been passed over
-                // for this click, so offer it again now that the menu is closed.
-                var response = over?.RespondToMouseDown(sender, e) ?? GH_ObjectResponse.Ignore;
-                if (response != GH_ObjectResponse.Ignore)
-                {
-                    if (response == GH_ObjectResponse.Capture) sender.ActiveWidget = over;
-                    Finish();
-                    return GH_ObjectResponse.Handled;
-                }
                 // A right click continues to the real context menu, so nothing may contain it.
-                if (e.Button == MouseButtons.Left) Guard(e, keepFocus: false); else Finish();
+                // A widget handles its own double-click.
+                if (e.Button == MouseButtons.Left && over == null) Guard(e, keepFocus: false); else Finish();
                 return GH_ObjectResponse.Ignore;
             }
 
@@ -168,8 +162,9 @@ namespace BetterGhPanel
                     _panel.RespondToMouseMove(sender, e);
                     return GH_ObjectResponse.Handled;
                 }
-                // Leaving the menu clears its hover, whichever object takes the move.
-                bool changed = _panel._menu.Kind != CanvasMenuKind.None && _panel._menu.Hover(e.CanvasLocation);
+                // Leaving the menu clears its hover, whichever object takes the move. A
+                // covered item must not stay chosen for Enter either.
+                bool changed = _panel._menu.Kind != CanvasMenuKind.None && _panel._menu.Hover(covered ? new PointF(float.MinValue, float.MinValue) : e.CanvasLocation);
                 if (_panel._rowMenuHovered >= 0) { _panel._rowMenuHovered = -1; changed = true; }
                 if (changed) sender.Invalidate();
                 return covered ? GH_ObjectResponse.Handled : GH_ObjectResponse.Ignore;

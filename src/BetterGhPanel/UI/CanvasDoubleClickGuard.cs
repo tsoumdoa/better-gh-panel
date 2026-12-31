@@ -26,7 +26,7 @@ namespace BetterGhPanel.UI
             _timer.Tick += Stop;
             canvas.Disposed += Stop;
             canvas.DocumentChanged += DocumentChanged;
-            canvas.Widgets.Add(this);
+            canvas.Widgets.Insert(0, this); // Before widgets that yield to it, so a fresh click still reaches them.
             _timer.Start();
         }
 

@@ -18,7 +18,7 @@ using Grasshopper.Kernel.Types;
 // so this also shows whether an installed Rhino still has them.
 internal static class InputRoutingChecks
 {
-    private const int LeftDown = 0x201, LeftUp = 0x202, WheelMessage = 0x20A, KeyDownMessage = 0x100;
+    private const int LeftDown = 0x201, LeftUp = 0x202, RightDown = 0x204, RightUp = 0x205, WheelMessage = 0x20A, KeyDownMessage = 0x100;
 
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr window);
@@ -90,11 +90,11 @@ internal static class InputRoutingChecks
 
         private static IntPtr Pack(Point point) => new IntPtr(point.Y << 16 | point.X & 0xffff);
         private Point Client(PointF point) => Point.Round(_canvas.Viewport.ProjectPoint(point));
-        private void Click(PointF point)
+        private void Click(PointF point, bool right = false)
         {
             var at = Pack(Client(point));
-            SendMessage(_canvas.Handle, LeftDown, new IntPtr(1), at);
-            SendMessage(_canvas.Handle, LeftUp, IntPtr.Zero, at);
+            SendMessage(_canvas.Handle, right ? RightDown : LeftDown, new IntPtr(right ? 2 : 1), at);
+            SendMessage(_canvas.Handle, right ? RightUp : LeftUp, IntPtr.Zero, at);
             Paint();
         }
         private void Wheel(PointF point) => SendMessage(_canvas.Handle, WheelMessage, new IntPtr(-120 << 16), Pack(_canvas.PointToScreen(Client(point))));
@@ -150,6 +150,8 @@ internal static class InputRoutingChecks
             Check(ZoomAfterWheel(row) != 1 && Offset == offset, "The wheel over a card does not scroll the panel beneath it");
             Click(row);
             Check(card.Clicks == 1 && !PanelFocused, "Clicking a card releases the panel beneath it");
+            Click(row, right: true);
+            Check(card.Clicks == 2 && !PanelFocused && !MenuOpen, "Right-clicking a card opens no row menu beneath it");
             _canvas.Widgets.Remove(card);
         }
 
@@ -187,15 +189,16 @@ internal static class InputRoutingChecks
             using var tool = new DrawingPeer(_canvas.Handle);
             Key(Keys.PageDown);
             Check(PanelFocused, "An installed but idle drawing plugin leaves the panel focused");
-            tool.Active = true;
             int offset = Offset;
+            tool.Active = true;
             Key(Keys.PageUp);
             Check(Offset == offset && !PanelFocused, "A drawing tool started from the keyboard takes the keys from the panel");
+            tool.Active = false;
             Click(row);
-            offset = Offset;
-            Key(Keys.PageDown);
-            Check(PanelFocused && Offset > offset, "Clicking into the panel while drawing gives it the keys again");
-            Key(Keys.Escape); Key(Keys.Escape);
+            tool.Active = true;
+            Check(PanelFocused && ZoomAfterWheel(row) != 1 && Offset == offset && !PanelFocused, "A drawing tool takes the wheel from the panel");
+            Click(row);
+            Check(!PanelFocused && Selected == 1, "While drawing, a click still selects a row but does not focus the panel");
         }
 
         // What HopperFormat does to a component: move the pivot, then lay it out again.

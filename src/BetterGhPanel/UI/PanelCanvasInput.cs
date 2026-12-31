@@ -28,7 +28,7 @@ namespace BetterGhPanel.UI
     // keys only while one panel is explicitly focused (clicked into, drawn with a
     // focus ring). Everything else, and every gesture with that panel unfocused,
     // reaches Grasshopper's own handlers unchanged. A click elsewhere or Esc
-    // releases focus, and so does a HopperDraw tool started while it is held.
+    // releases focus, and no panel holds it while a HopperDraw tool is active.
     // A widget drawn over the panel keeps the clicks and wheel it covers. If the
     // host handlers cannot be located safely, Panel+ leaves them untouched and
     // these conveniences are simply unavailable.
@@ -41,8 +41,6 @@ namespace BetterGhPanel.UI
         // Hopper plugins' shared query: does the canvas have an active HopperDraw tool?
         private static readonly int DrawingActive = Environment.OSVersion.Platform == PlatformID.Win32NT
             ? RegisterWindowMessage("Hopper.Grasshopper.CanvasShortcut.DrawingActive.v1") : 0;
-        // The last click into the panel was made with a drawing tool already active.
-        private static bool _focusedWhileDrawing;
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int RegisterWindowMessage(string name);
@@ -65,13 +63,13 @@ namespace BetterGhPanel.UI
 
         internal static void Focus(IPanelInputTarget target, GH_Canvas canvas)
         {
+            if (ReleasedToDrawing(canvas)) return;
             if (TryGetFocused(out var current) && !ReferenceEquals(current, target))
             {
                 _focused = null;
                 current.FocusReleased();
             }
             _focused = new WeakReference<IPanelInputTarget>(target);
-            _focusedWhileDrawing = IsDrawing(canvas);
             HookCanvas(canvas);
             HookEditor();
         }
@@ -182,18 +180,13 @@ namespace BetterGhPanel.UI
             if (sender is not GH_Canvas canvas || !TryGetFocused(out var target)) return;
             if (!target.OwnsCanvas(canvas) || !target.ContainsCanvasPoint(canvas.Viewport.UnprojectPoint(e.Location)) ||
                 WidgetAt(canvas, e.Location) != null) ReleaseCurrent();
-            else _focusedWhileDrawing = IsDrawing(canvas);
         }
 
-        private static bool IsDrawing(GH_Canvas canvas) => DrawingActive != 0 && canvas.IsHandleCreated &&
-            SendMessage(canvas.Handle, DrawingActive, IntPtr.Zero, IntPtr.Zero) == new IntPtr(1);
-
-        // Drawing starts from the keyboard, so no click has released the panel. It
-        // keeps focus only when clicked into after the tool was chosen.
+        // Drawing can start from the keyboard, so no click has released the panel.
         private static bool ReleasedToDrawing(GH_Canvas canvas)
         {
-            if (!IsDrawing(canvas)) { _focusedWhileDrawing = false; return false; }
-            if (_focusedWhileDrawing) return false;
+            if (DrawingActive == 0 || !canvas.IsHandleCreated ||
+                SendMessage(canvas.Handle, DrawingActive, IntPtr.Zero, IntPtr.Zero) != new IntPtr(1)) return false;
             ReleaseCurrent();
             return true;
         }
