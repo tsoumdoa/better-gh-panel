@@ -18,7 +18,7 @@ using Grasshopper.Kernel.Types;
 // so this also shows whether an installed Rhino still has them.
 internal static class InputRoutingChecks
 {
-    private const int LeftDown = 0x201, LeftUp = 0x202, RightDown = 0x204, RightUp = 0x205, WheelMessage = 0x20A, KeyDownMessage = 0x100;
+    private const int LeftDown = 0x201, LeftUp = 0x202, RightDown = 0x204, RightUp = 0x205, MouseMoveMessage = 0x200, WheelMessage = 0x20A, KeyDownMessage = 0x100;
 
     [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr window);
@@ -163,6 +163,8 @@ internal static class InputRoutingChecks
             var card = new Card(_canvas, new Rectangle(beside.X - 60, beside.Y - 30, 120, 60));
             Click(Middle(Control("Sort")));
             Check(MenuOpen, "The sort menu opens");
+            SendMessage(_canvas.Handle, MouseMoveMessage, IntPtr.Zero, Pack(beside));
+            Check(card.Moves > 0, "A card keeps its hover while a menu is open");
             Click(Middle(source.Bounds));
             Check(card.Clicks == 1 && !MenuOpen && !PanelFocused && !source.Selected,
                 "Clicking a card closes an open menu and reaches the card, not the object beneath it");
@@ -209,7 +211,7 @@ internal static class InputRoutingChecks
     {
         private bool _asking;
         internal Rectangle Area;
-        internal int Clicks;
+        internal int Clicks, Moves;
         internal Card(GH_Canvas canvas, Rectangle area)
         {
             Owner = canvas; Area = area;
@@ -231,6 +233,12 @@ internal static class InputRoutingChecks
         {
             if (!Contains(e.ControlLocation, e.CanvasLocation)) return GH_ObjectResponse.Ignore;
             Clicks++;
+            return GH_ObjectResponse.Handled;
+        }
+        public override GH_ObjectResponse RespondToMouseMove(GH_Canvas sender, GH_CanvasMouseEvent e)
+        {
+            if (!Contains(e.ControlLocation, e.CanvasLocation)) return GH_ObjectResponse.Ignore;
+            Moves++;
             return GH_ObjectResponse.Handled;
         }
     }

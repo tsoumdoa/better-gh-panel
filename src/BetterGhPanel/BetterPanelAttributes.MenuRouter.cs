@@ -108,8 +108,11 @@ namespace BetterGhPanel
             public override void SetupTooltip(PointF canvasPoint, GH_TooltipDisplayEventArgs e)
             {
                 var over = Over(canvasPoint);
-                if (over == null) _panel.SetupTooltip(canvasPoint, e);
-                else if (over.TooltipEnabled && over.IsTooltipRegion(canvasPoint)) over.SetupTooltip(canvasPoint, e);
+                if (over == null) { _panel.SetupTooltip(canvasPoint, e); return; }
+                PanelCanvasInput.WithoutPanelWidgets(() =>
+                {
+                    if (over.TooltipEnabled && over.IsTooltipRegion(canvasPoint)) over.SetupTooltip(canvasPoint, e);
+                });
             }
             // Never modify the widget list in a handler: the host is enumerating it.
             // A stopped router that is still the host's active widget releases itself.
@@ -175,7 +178,7 @@ namespace BetterGhPanel
                 if (_panel._rowMenuHovered >= 0) { _panel._rowMenuHovered = -1; changed = true; }
                 if (changed) sender.Invalidate();
                 if (over == null) return GH_ObjectResponse.Ignore;
-                over.RespondToMouseMove(sender, e);
+                PanelCanvasInput.WithoutPanelWidgets(() => over.RespondToMouseMove(sender, e));
                 return GH_ObjectResponse.Handled;
             }
 
